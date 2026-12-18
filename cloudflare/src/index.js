@@ -212,6 +212,40 @@ export default {
         "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
         "access-control-max-age": "86400",
       } });
+      if (url.pathname === "/api/pfp" && request.method === "GET") {
+        // Generic profile-picture proxy: sandboxed embeds cannot load
+        // arbitrary image hosts (CSP, CORS). Resolve pfp URL from node
+        // user data, fetch with size cap, serve with CORS + cache.
+        const fid = url.searchParams.get("fid") || "";
+        if (!/^\d{1,19}$/.test(fid)) return json(400, { error: "bad fid" });
+        const nodeBase = env.HYPERSNAP_NODE || "https://hypersnap.castrater.xyz";
+        const ud = await fetch(nodeBase + "/v1/userDataByFid?fid=" + fid);
+        if (!ud.ok) return json(502, { error: "node read failed" });
+        const messages = (await ud.json()).messages || [];
+        let pfp = null;
+        for (const m of messages) {
+          const b = m.data && m.data.userDataBody;
+          if (b && b.type === "USER_DATA_TYPE_PFP") pfp = b.value;
+        }
+        if (!pfp) return json(404, { error: "no pfp" });
+        let target;
+        try { target = new URL(pfp); } catch { return json(502, { error: "bad pfp url" }); }
+        if (target.protocol !== "https:" ||
+            /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(target.hostname))
+          return json(502, { error: "pfp url not allowed" });
+        const img = await fetch(target, { redirect: "follow" });
+        const type = img.headers.get("content-type") || "";
+        if (!img.ok || !type.startsWith("image/"))
+          return json(502, { error: "pfp fetch failed" });
+        const buf = await img.arrayBuffer();
+        if (buf.byteLength > 2097152) return json(502, { error: "pfp too large" });
+        return new Response(buf, { headers: {
+          "content-type": type,
+          "cache-control": "public, max-age=86400",
+          "access-control-allow-origin": "*",
+          "x-content-type-options": "nosniff",
+        } });
+      }
       if (url.pathname === "/api/registration-info") {
         return json(200, await hypersnap.registrationInfo());
       }
