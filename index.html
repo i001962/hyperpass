@@ -97,7 +97,7 @@ no lock-in.</p>
 <script src="/hyperpass.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.17-1640";
+const APP_VERSION = "v2026.12.18-0940";
 /* Production: AUTH_URL is the signer origin, e.g.
    https://hyperpass.castrater.xyz/auth.html — prototype is same-folder. */
 const AUTH_URL = "auth.html";
@@ -177,16 +177,18 @@ async function signedIn(fid) {
     const live = (d.signers || []).filter(x => !x.expiresAt || x.expiresAt > now);
     const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow",6:"unfollow",11:"edit profile",12:"verify"};
     const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
+    const esc = s => String(s).replace(/[&<>"']/g, c =>
+      ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const row = x => {
       const days = x.expiresAt ? Math.ceil((x.expiresAt - now) / 86400) : null;
       return "<details class='appRow'><summary>" +
-        (labels[x.key] || x.key.slice(0, 10) + "…") +
+        esc(labels[x.key] || x.key.slice(0, 10) + "…") +
         "<br><span style='color:#aab4d8;font-size:13px'>" +
-        (x.scopes || []).map(t => WORD[t] || t).join(", ") +
+        (x.scopes || []).map(t => esc(WORD[t] || t)).join(", ") +
         (days !== null ? " · expires in " + days + (days === 1 ? " day" : " days") : "") +
         "</span></summary><div style='color:#aab4d8;font-size:13px;margin-top:8px'>Signer " +
-        x.key.slice(0, 16) + "…</div>" +
-        "<button class='revokeBtn secondary' data-key='" + x.key +
+        esc(x.key.slice(0, 16)) + "…</div>" +
+        "<button class='revokeBtn secondary' data-key='" + esc(x.key) +
         "' style='width:auto;padding:4px 10px;margin:8px 0 0'>Revoke</button></details>";
     };
     const soon = live.filter(x => x.expiresAt && x.expiresAt - now < 2 * 86400);

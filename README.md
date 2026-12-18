@@ -406,3 +406,37 @@ see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
             integrity="sha384-WixqQ7VRRwk28/i8ZtjicKNDl75yuEIO30V4eQNVpJVA/jA4hjWjxciFF8dkez4O" crossorigin="anonymous"></script>
+
+## Pairing signer for popup-less surfaces
+
+Experimental. Unaudited. Not production.
+
+Some surfaces cannot run the consent popup: sandboxed embeds,
+agents, CLIs, TVs, kiosks. For those, Hyperpass offers a pairing
+signer, the WalletConnect pattern. The requesting app mints an
+Ed25519 signer seed locally and never sends it anywhere. It POSTs
+only the public key:
+
+    POST /api/pairing-signer/request
+    { pubkey, app, context, scopes }
+    -> { id, approveUrl, expires }
+
+Scopes are limited to cast.publish, reaction.like, link.follow.
+The visitor opens approveUrl in their own tab, sees the app,
+context, and scopes in plain words, and approves with passkey.
+Custody adds the public key onchain as a scoped signer, 7-day TTL.
+The app polls:
+
+    GET /api/pairing-signer/<id>
+    -> { status: "pending"|"approved"|"denied"|"expired", fid? }
+
+Approved is reported only after the server verifies the signer is
+live onchain for that FID with the requested scopes. Requests
+expire in 5 minutes, ids are unguessable and single use, and no
+endpoint ever receives a seed or custody material. Revoke in
+Settings like any app signer.
+
+Threat model: the seed lives only in the requesting app's memory.
+Never store a raw signer seed in host-readable storage. Stored
+artifacts may only be an encrypted seed sealed under a key the host
+cannot get, a short-lived token, or nothing.
