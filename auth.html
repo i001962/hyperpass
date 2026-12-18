@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-0950";
+const APP_VERSION = "v2026.12.18-1010";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1582,7 +1582,7 @@ $("pairingDeny").onclick = async () => {
   $("pairingDone").textContent = "Denied. Nothing was granted.";
 };
 if (location.hash.startsWith("#pairing-approve=")) {
-  const id = location.hash.slice(13);
+  const id = location.hash.slice("#pairing-approve=".length);
   history.replaceState(null, "", location.pathname);
   setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
 }
