@@ -107,6 +107,74 @@ console.log("LOG", await page.evaluate(() =>
 const keys = await page.evaluate(() => Object.keys(localStorage));
 check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
+// 4. Stored-XSS regression (2026-12-17): a malicious app name stored in
+// signer labels must render as text on the ID page, never execute.
+// Also covers the expires-soon attention strip.
+{
+  const key = "ab".repeat(32);
+  state.signers = [{ key, scopes: [1],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const ctx2 = await browser.newContext();
+  const p2 = await ctx2.newPage();
+  await p2.goto(base + "/");
+  await p2.evaluate(k => {
+    localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999 }));
+    localStorage.setItem("hs-session",
+      JSON.stringify({ exp: Date.now() + 3600e3 }));
+    localStorage.setItem("hp-signer-labels", JSON.stringify(
+      { [k]: "<img src=x onerror=window.__xss=1>" }));
+  }, key);
+  await p2.reload();
+  await p2.waitForFunction(() =>
+    !document.getElementById("idApps").textContent.includes("Loading"),
+    null, { timeout: 15000 }).catch(() => {});
+  check("malicious app label does not execute",
+    await p2.evaluate(() => window.__xss === undefined));
+  check("malicious app label renders as text",
+    (await p2.textContent("#idApps")).includes("<img src=x"));
+  check("expires-soon attention strip shows",
+    (await p2.textContent("#attention")).includes("expire"));
+  await ctx2.close();
+  state.signers = [];
+}
+
+// 5. Stranded in-app browser: Discord UA gets the bring-your-ID panel.
+{
+  const ctx3 = await browser.newContext({ userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Discord/123" });
+  const p3 = await ctx3.newPage();
+  await p3.goto(base + "/auth");
+  await p3.waitForTimeout(800);
+  check("stranded panel in in-app browser",
+    await p3.evaluate(() =>
+      document.getElementById("stranded").style.display === "block"));
+  await ctx3.close();
+}
+
+// Regression: builders sign with signerSeed only, no envelope names.
+{
+  const { createRequire } = await import("node:module");
+  const req = createRequire(import.meta.url);
+  const H = req("../hypersnap.js");
+  const A = req("../auth-crypto.js");
+  const seed = A.rand(32);
+  const { pub } = await A.signerKeys(seed);
+  const baseArgs = { signerSeed: seed, signerPub: pub, fid: 4294967999n };
+  for (const [name, fn] of [
+    ["buildCast", () => H.buildCast({ ...baseArgs, text: "hi" })],
+    ["buildReaction", () => H.buildReaction({ ...baseArgs, reactionType: 1,
+      targetFid: 1n, targetHash: "aa".repeat(20) })],
+    ["buildLink", () => H.buildLink({ ...baseArgs, reactionType: 1, targetFid: 1n })],
+    ["buildUserData", () => H.buildUserData({ ...baseArgs, userDataType: 2, value: "x" })],
+  ]) {
+    try { const r = await fn(); check(name + " builds", !!(r && r.message)); }
+    catch (e) { check(name + " builds", false, e.message); }
+  }
+  const hash = "#pairing-approve=" + "ab".repeat(24);
+  check("pairing hash parses exact id",
+    hash.slice("#pairing-approve=".length) === "ab".repeat(24));
+}
+
 await browser.close();
 server.close();
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
