@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1310";
+const APP_VERSION = "v2026.12.18-1510";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1545,6 +1545,23 @@ function showPanel(id) {
     $(p).style.display = p === id ? "block" : "none";
 }
 let pairingReq = null;
+let pairingReturn = null;
+function validReturnUrl(raw) {
+  // OAuth-style return redirect. https only, no userinfo, no
+  // private/local hosts, length capped. Marker params appended by us.
+  if (!raw || raw.length > 2048) return null;
+  let u; try { u = new URL(raw); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/.test(u.hostname)) return null;
+  return u;
+}
+function pairingRedirect(status, fid) {
+  if (!pairingReturn) return;
+  const u = new URL(pairingReturn.href);
+  u.searchParams.set("hyperpass", status);
+  if (fid) u.searchParams.set("fid", String(fid));
+  setTimeout(() => { location.href = u.href; }, 800);
+}
 async function approvePairingSigner(id) {
   const r = await relay("/api/pairing-signer/" + id);
   if (r.status !== "pending") { log("pairing request " + r.status); return; }
@@ -1572,8 +1589,11 @@ $("pairingApprove").onclick = async () => {
   await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
     body: JSON.stringify({ status: "approved", fid: session.fid }) });
   $("pairingDone").style.display = "block";
-  $("pairingDone").textContent = "Approved. Go back to the post. Revoke anytime in Settings.";
+  $("pairingDone").textContent = pairingReturn
+    ? "Approved. Returning you now. Revoke anytime in Settings."
+    : "Approved. Go back to the post. Revoke anytime in Settings.";
   log("pairing signer approved for " + pairingReq.app);
+  pairingRedirect("approved", session.fid);
 };
 $("pairingDeny").onclick = async () => {
   if (!pairingReq) return;
@@ -1581,6 +1601,7 @@ $("pairingDeny").onclick = async () => {
     body: JSON.stringify({ status: "denied" }) });
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = "Denied. Nothing was granted.";
+  pairingRedirect("denied", null);
 };
 {
   // Pairing approval entry: #pairing-approve=<id> direct link, or
@@ -1591,6 +1612,7 @@ $("pairingDeny").onclick = async () => {
     ? location.hash.slice("#pairing-approve=".length)
     : q.get("request");
   if (id && /^[0-9a-f]{48}$/.test(id)) {
+    pairingReturn = validReturnUrl(q.get("return"));
     history.replaceState(null, "", location.pathname);
     setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
   }
