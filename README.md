@@ -1,5 +1,13 @@
 # Hyperpass
 
+> [!WARNING]
+> **Experimental. Unaudited. Not production.**
+> Hyperpass is a working prototype. It has not had an external security
+> review. Do not put funds on these accounts, and do not ship it to
+> production users yet. Security, post-quantum, passkey, and handoff
+> comments and PRs are welcome:
+> https://github.com/i001962/hyperpass/issues/1
+
 A passport for Hypersnap, opened by your passkey.
 
 Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
