@@ -11,7 +11,7 @@ DONE v1100 Dec 17: 5. Bundle generation stamp on export; recovery rotation force
 
 ## Next
 6. Non-extractable WebCrypto keys for signers where browser support allows; key signs but cannot be exported even by signer-origin code.
-7. SDK verifies signer page hash against signed release manifest before opening popup/iframe. Trusted code vouches for next code.
+DONE Dec 18: 7. SDK verifies signer page SHA-256 against hash pinned in SDK release before opening popup/iframe/account. SRI pins SDK, SDK pins signer page. Self-hosters set configure({authHash}). Signed manifest/transparency log remains item 11.
 DONE v1100 Dec 17: 8. Rate and anomaly limits in the signer vault; cut off signature spam from a hijacked page.
 DONE v1400 Dec 17: 9. Least-privilege device signer scopes; today device signers are broad.
 DONE v1100 Dec 17: 10. Signer metadata labels (app, device, browser) so Settings revocation is legible.
@@ -27,11 +27,11 @@ DONE v1100 Dec 17: 10. Signer metadata labels (app, device, browser) so Settings
 ## Standing facts
 - Custody key never leaves signer origin; stolen app signer is scoped and expiring, cannot mint/revoke signers or move custody.
 - Possession of a signer key is permission within scope until expiry or revocation. No second check exists today.
-- SRI pins SDK code in the app page. It does not pin the signer page itself; items 7, 11, 12 close that side.
+- SRI pins SDK code in the app page; SDK pins signer page hash (item 7 done). Items 11, 12 close release signing and federation gossip.
 
 ## Added from external audit, Dec 16 2026
 17. Bundle redundancy: encrypted bundle copies beyond one relay (user devices, second relay, content-addressed storage). Relay loss plus no export currently locks out passkey-sealed bundle.
 DONE v1320 Dec 17: 18. PoW on low-end mobile: benchmark 22-bit hashcash in in-app browsers, move mining to a worker with progress, consider difficulty UX if phones stall.
 19. Node read resilience: caching, backoff, multi-node fallback if public REST nodes rate-limit or close CORS.
 20. Popup/storage-partitioning fallback paths for sandboxed embeds where popups or postMessage fail.
-DONE v1100 Dec 17: 21. Encrypted-seed vault for silent signing under storage partitioning: vault iframe generates a keypair in its partitioned storage, connect popup encrypts the scoped app signer seed to that public key, app stores ciphertext only, iframe decrypts and signs. Removes popup flash on Croptop post (v1520 fallback) without returning seed to app storage. Croptop post lands with v1520 but double-posted; Double-post root causes: legacy device-signer path v1000 and pendingCast leak v1310, retest pending.
+DONE v1100 Dec 17: 21. Encrypted-seed vault for silent signing under storage partitioning: vault iframe generates a keypair in its partitioned storage, connect popup encrypts the scoped app signer seed to that public key, app stores ciphertext only, iframe decrypts and signs. Removes popup flash on Croptop post (v1520 fallback) without returning seed to app storage. Croptop post lands with v1520 but double-posted; double-post root causes: legacy device-signer path v1000 and pendingCast leak fixed v1310. Silent posting confirmed working by Kevin Dec 17 after v1350 sealed-path gate fixes; double post gone.

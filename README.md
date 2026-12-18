@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-WixqQ7VRRwk28/i8ZtjicKNDl75yuEIO30V4eQNVpJVA/jA4hjWjxciFF8dkez4O" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-UNEILE5L59UQCzJMoH5CBI8pDBDDcxgTuUKDye13+HCZgsaSNkBfW43YMa53imBW" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -405,7 +405,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-WixqQ7VRRwk28/i8ZtjicKNDl75yuEIO30V4eQNVpJVA/jA4hjWjxciFF8dkez4O" crossorigin="anonymous"></script>
+            integrity="sha384-UNEILE5L59UQCzJMoH5CBI8pDBDDcxgTuUKDye13+HCZgsaSNkBfW43YMa53imBW" crossorigin="anonymous"></script>
 
 ## Pairing signer for popup-less surfaces
 
