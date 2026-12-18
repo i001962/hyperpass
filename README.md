@@ -433,8 +433,10 @@ The app polls:
 Approved is reported only after the server verifies the signer is
 live onchain for that FID with the requested scopes. Requests
 expire in 5 minutes, ids are unguessable and single use, and no
-endpoint ever receives a seed or custody material. Revoke in
-Settings like any app signer.
+endpoint ever receives a seed or custody material. Request creation
+is rate limited (10 per 5 minutes per IP, 3 per 5 minutes per
+signer pubkey, HTTP 429 with retryAfterSeconds past that). Revoke
+in Settings like any app signer.
 
 Threat model: the seed lives only in the requesting app's memory.
 Never store a raw signer seed in host-readable storage. Stored
