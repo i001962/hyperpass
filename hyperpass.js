@@ -15,16 +15,42 @@
   // own via configure({ authHash }); null disables for local dev.
   let authHash = "3a44b982bfffdd0cf234bc0a9b19123c68f3fbda7d129514129ef9be5895ffdf";
   let authVerified = null;
+  // Signed release manifest, off by default on the dev channel.
+  // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
+  // turns on enforcement: SDK fetches
+  // /.well-known/hyperpass-manifest.json from the signer origin,
+  // verifies the Ed25519 signature, and requires the signer page
+  // hash to match the manifest. Release key never lives on server.
+  let manifestKey = null;
   async function verifySignerPage() {
     if (!authHash) return true;
     if (authVerified === origin) return true;
+    let expected = authHash;
+    if (manifestKey) {
+      const mr = await fetch(origin + "/.well-known/hyperpass-manifest.json",
+        { cache: "no-store" });
+      if (!mr.ok) throw new Error("release manifest unreachable");
+      const m = await mr.json();
+      if (!m.sig) throw new Error("release manifest unsigned");
+      const canonical = JSON.stringify(
+        { version: m.version, files: m.files, issued: m.issued },
+        ["files", "issued", "version"]);
+      const pub = await crypto.subtle.importKey("raw",
+        Uint8Array.from(atob(manifestKey), c => c.charCodeAt(0)),
+        { name: "Ed25519" }, false, ["verify"]);
+      const ok = await crypto.subtle.verify("Ed25519", pub,
+        Uint8Array.from(atob(m.sig), c => c.charCodeAt(0)),
+        new TextEncoder().encode(canonical));
+      if (!ok) throw new Error("release manifest signature invalid");
+      expected = (m.files["auth.html"] || "").replace("sha256:", "");
+    }
     const r = await fetch(origin + "/auth", { cache: "no-store" });
     if (!r.ok) throw new Error("signer page unreachable");
     const buf = await r.arrayBuffer();
     const digest = await crypto.subtle.digest("SHA-256", buf);
     const hex = [...new Uint8Array(digest)]
       .map(b => b.toString(16).padStart(2, "0")).join("");
-    if (hex !== authHash)
+    if (hex !== expected)
       throw new Error("signer page hash mismatch, refusing to open");
     authVerified = origin;
     return true;
@@ -107,6 +133,7 @@
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
       if (opts && opts.node) node = opts.node.replace(/\/$/, "");
       if (opts && "authHash" in opts) { authHash = opts.authHash; authVerified = null; }
+      if (opts && "manifestKey" in opts) { manifestKey = opts.manifestKey; authVerified = null; }
     },
     // Public reads go straight to a Hypersnap node REST API, never
     // through the Hyperpass relay. Any node works; configure({node}).
