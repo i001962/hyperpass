@@ -1,0 +1,13 @@
+services:
+  hypersnap-auth:
+    build: .
+    container_name: hypersnap-auth
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4471:4471"
+    environment:
+      - BUNDLES_PATH=/data/bundles.json
+    volumes:
+      - hyperpass-data:/data
+volumes:
+  hyperpass-data:

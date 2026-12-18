@@ -1,0 +1,25 @@
+import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "../..");
+const publicDir = path.resolve(here, "../public");
+const assets = [
+  "index.html", "auth.html", "sdk-demo.html", "hyperpass.js",
+  "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
+  "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
+];
+
+await rm(publicDir, { recursive: true, force: true });
+await mkdir(publicDir, { recursive: true });
+for (const asset of assets) {
+  await copyFile(path.join(root, asset), path.join(publicDir, asset));
+}
+await writeFile(path.join(publicDir, "_headers"), `/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; base-uri 'none'; form-action 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cache-Control: no-cache, no-transform
+`);
+console.log(`copied ${assets.length} public assets`);

@@ -1,0 +1,400 @@
+# Hyperpass
+
+A passport for Hypersnap, opened by your passkey.
+
+Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
+JavaScript run: a webpage, an X post, a game, a comment section. One
+script tag adds Sign in with Hyperpass to any app. No wallet, no seed
+phrase, no signup form. Users approve scoped permissions once, then the
+app signs silently with an expiring, revocable signer.
+
+The first wedge is player identity for games: mint once, get on the
+community leaderboard under an identity that is provably yours. Snap
+Compute will eventually hold leaderboard state; Hyperpass is the identity
+layer that signs score submissions into it. X Player Cards are one
+surface where that matters, not the boundary of the thing.
+
+Live demo: https://hyperpass.castrater.xyz
+
+SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
+
+## What it does
+
+1. **Mint** — the app opens a signer-origin popup. The popup
+   creates a passkey, generates custody + device signer keys locally,
+   mines the 22-bit hashcash, registers a native FID (4294967296+), and
+   adds the device signer via gasless KEY_ADD. The FID belongs to the
+   custody key, independent of any app. Each device-browser mints its
+   own device signer on passkey unlock, so revoking one device actually
+   cuts that device off.
+2. **Seal** — the custody key is encrypted into a bundle under a WebAuthn PRF
+   derived key, plus a recovery-code sealed copy. Passkeys without
+   WebAuthn PRF support get a visible warning at setup and can seal
+   the bundle with a passphrase instead (PBKDF2, domain-separated from
+   recovery codes; neither passphrase nor recovery code ever reaches
+   the server). The server stores
+   ciphertext only. Plaintext keys never leave the popup,
+   except a signer-only browser session (7 days, localStorage; custody
+   is never persisted, custody actions need a fresh passkey).
+3. **Cast** — the card itself is the composer once signed in. Post cast
+   opens the popup, which signs, submits, read-back verifies, reports
+   hash/text/FID to the card, and closes.
+4. **Verify X** — trustless external-account verification. The signer
+   signs `hypersnap-x-link-v1 fid=<fid> handle=<handle>` locally, the
+   user posts it from X, anyone can verify author + signature against
+   the FID's registered signers. The relay check is stateless; durable
+   record is UserData TWITTER (lowercase handle) plus a cast of the
+   proof post URL. No server is trusted.
+5. **Recover / move** — recovery code + encrypted bundle, QR bundle
+   transfer to another device, create a passkey on the new device,
+   24-word seed phrase export (standard BIP39/BIP32 m/44'/60'/0'/0/0, imports to the custody address in MetaMask; pre-standard accounts are labeled legacy in the UI)
+   and custody private key export for other Hypersnap clients.
+
+## SDK: drop-in script for any app
+
+Any static page, game, cast wrapper, or X Player Card can use
+Hypersnap identity with one script tag. No backend. Hosted version:
+
+```html
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-WixqQ7VRRwk28/i8ZtjicKNDl75yuEIO30V4eQNVpJVA/jA4hjWjxciFF8dkez4O" crossorigin="anonymous"></script>
+```
+
+Self-hosting is one line, everything else identical:
+
+```js
+Hyperpass.configure({ origin: "https://pass.example.com",
+  node: "https://haatz.quilibrium.com" }); // node = public reads
+```
+
+Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html
+
+### Standard bar: Connect / Disconnect + Settings
+
+Most apps should not hand-roll connect state. `Hyperpass.bar` is the
+standard flow, and the demo page uses it exactly as any app would:
+
+```js
+Hyperpass.button({
+  el: document.getElementById("hpbar"),
+  app: "my-game",
+  scopes: ["cast.publish", "reaction.like", "link.follow"],
+  sections: ["account", "security", "move"], // optional, default all
+});
+```
+
+Disconnected it renders Connect alone. Connected it renders
+Disconnect + Settings, nothing else. Settings opens the account
+panel (`Hyperpass.account({ sections })`), host-themed via the CSS
+variables below, with a Close affordance and no cast composer.
+Section names are `account`, `security`, and `move`; omit one to
+hide it. Disconnect is immediate, no confirmation modal.
+
+### Connect and delegated app signers
+
+```js
+const id = await Hyperpass.connect({
+  app: "my-game",
+  scopes: ["cast.publish", "reaction.like", "link.follow", "profile.update"],
+});
+// id = { fid, custody, displayName, handle, verified, appSigner }
+```
+
+Connect opens the Hyperpass popup once, one step at a time: first
+consent, then passkey. The semantics are **silent signing**, not
+trusting an app with your identity: you still start each action in
+the app, Hyperpass just stops asking for your passkey for the actions
+you allow, from that app on that device and browser, until the time
+you choose ends. The app requests a ceiling; you can turn any scope
+off and dial the duration down to 1 or 7 days instead of 30. (Handing
+a key to an agent that acts while you are absent is a different grant,
+with stronger trust language; same signer mechanism underneath.)
+
+On approval the popup unlocks custody with your passkey and issues a
+**delegated app signer**: an Ed25519 keypair generated in the
+browser, authorized by the custody key via gasless KEY_ADD with only
+the approved message-type scopes and the chosen expiry. The app signer
+is cached per app + scopes and reused until near expiry, so
+reconnecting does not issue another KEY_ADD (Hypersnap rate-limits
+KEY_ADD to 1/min/FID); only a first grant, a scope change, or an
+expired signer needs a new one. A cached grant is only reused while
+its signer is still live onchain: revoke the signer in Settings and
+the next connect shows consent again instead of silently reissuing.
+The signer seed is returned to the app and stored by the SDK in the app origin's
+localStorage. The Hyperpass server never sees it; it only relays
+signed messages. After connect, granted actions sign directly in the
+app: no popup, no iframe, no storage partitioning issues.
+
+`Hyperpass.session()` returns the cached identity synchronously (or
+null) for rendering connected state. `Hyperpass.disconnect()` clears
+the cache and app signer locally. Revocation onchain is KEY_REMOVE by
+custody; expiry also ends it.
+
+Scope names map to Hypersnap message types: `cast.publish` 1,
+`cast.remove` 2, `reaction.like`/`cast.recast` 3, `reaction.remove` 4,
+`link.follow` 5, `link.unfollow` 6, `profile.update` 11.
+
+### Calls
+
+All calls are `await Hyperpass.request({ type, app, ... })` and return
+promises. Granted scopes execute silently; ungranted scopes fall back
+to a consent popup. Errors reject with an Error.
+
+| Type | Params | Returns |
+|---|---|---|
+| `identity.read` | `scopes?` | identity object, via connect |
+| `profile.read` | `fid` | `{ fid, profile }`, no popup, public read |
+| `profile.update` | `displayName? bio? pfp? url? location? banner?` | `{ fid, hash }` |
+| `cast.publish` | `text`, `parentFid? parentHash?` for replies, `quoteFid? quoteHash?` for quotes | `{ hash, fid, text }` |
+| `cast.recast` | `targetFid targetHash` | `{ hash, fid }` |
+| `cast.remove` | `targetHash` | `{ hash, fid }` |
+| `reaction.like` | `targetFid targetHash` | `{ hash, fid }` |
+| `reaction.remove` | `targetFid targetHash` | `{ hash, fid }` |
+| `link.follow` | `targetFid` | `{ hash, fid }` |
+| `link.unfollow` | `targetFid` | `{ hash, fid }` |
+
+Theming: SDK elements inherit host font and colors via CSS variables
+`--hyperpass-bg`, `--hyperpass-on-bg` (text on `--hyperpass-bg` buttons),
+`--hyperpass-fg` (text on `--hyperpass-surface`), `--hyperpass-surface`,
+`--hyperpass-border`, `--hyperpass-radius`, `--hyperpass-font`.
+Set them on `:root` or the mount element. The popup reads the same variables from the host page and themes itself.
+Headless: skip bar(), render your own UI from
+`Hyperpass.session()`, `Hyperpass.connect()`, `Hyperpass.disconnect()`,
+and `Hyperpass.onChange(session => ...)` for state updates.
+The popup is consent only;
+composing happens in the host page.
+
+Reads are not Hyperpass infrastructure. Public Hypersnap data is served
+by node REST APIs, no auth, CORS open. The SDK is only a helper:
+`Hyperpass.node("/v1/castsByFid?fid=...")` fetches any node endpoint,
+`Hyperpass.casts({ parentUrl })` or `Hyperpass.casts({ parentFid, parentHash })`
+returns reply casts `[{ fid, hash, text, timestamp, parentFid, parentHash, parentUrl }]`
+newest first, and `profile.read` reads UserData, all direct from the
+configured node (default `https://hypersnap.castrater.xyz`), never
+through the Hyperpass relay. Presentation, refresh, and polling choices
+belong to the app.
+
+Commenting is an example use of the SDK, not an SDK feature. There is
+no comments widget. `examples/croptop-comments.js` shows the pattern
+Croptop uses: read the thread with `Hyperpass.casts`, render it however
+the site wants, post with `Hyperpass.request({ type: "cast.publish" })`.
+
+Notes for agents integrating this:
+
+- Username, twitter, and github are claim fields owned by verification
+  flows, not profile edits. `profile.update` rejects them by omission.
+- `pfp` and `banner` are image URLs.
+- Cast text max 320 chars. Hashes are 20-byte hex, no `0x` prefix.
+- Request only the scopes the app needs at connect. Asking later for a
+  new scope triggers a consent popup, and popups outside a user
+  gesture may be blocked.
+- The app signer seed in localStorage can act within its scopes until
+  expiry or revocation. Treat app origin XSS as signer compromise
+  within those scopes. Custody is never exposed to the app.
+  Compute leaderboards.
+
+### Example
+
+```js
+const id = await Hyperpass.connect({ app: "banny-pac",
+  scopes: ["cast.publish", "reaction.like"] });
+const cast = await Hyperpass.request({ type: "cast.publish",
+  app: "banny-pac", text: "new high score on Banny Pac" });
+await Hyperpass.request({ type: "reaction.like", app: "banny-pac",
+  targetFid: cast.fid, targetHash: cast.hash });
+```
+
+## Architecture
+
+```
+X post (Player Card iframe, sandboxed, no identity from X)
+  index.html        card: composer when signed in, Enter when locked
+    |  window.open + postMessage (origin-checked)
+    v
+auth.html           signer popup: passkey, keys, signing, settings
+  auth-crypto.js    secp256k1, Ed25519, Keccak, HKDF/PBKDF2, AES-GCM
+  hypersnap.js      SHA-256, BLAKE3, protobuf, EIP-712, PoW, messages
+  bip39.js          seed phrase wordlist
+  qrcode.min.js     QR rendering (vendored)
+    |  HTTPS, signed messages only
+    v
+relay.py            static server + API + gRPC forwarding
+  proto_gen/        Hypersnap protobuf/gRPC stubs
+  bundles.json      encrypted bundles, the only server state
+    |
+    v
+Hypersnap node      grpc.castrater.xyz:3383 (SubmitMessage),
+                    https://hypersnap.castrater.xyz (reads)
+```
+
+Trust model: self-custodial with a trusted web application delivery
+layer. The relay cannot decrypt bundles and bundle writes must be
+signer-signed (relay verifies Ed25519 over the bundle hash, rejects
+signer changes and stale versions, writes atomically), but users do
+depend on the integrity of the delivered JavaScript. X verification
+needs no trusted middle party; the proof post plus signer keys are
+sufficient forever. Auto-posting a cast from the card only happens
+when the popup was opened by the card; casts arriving from a bare
+link require explicit confirmation.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html` | Player Card page, composer, Enter/Settings |
+| `auth.html` | Signer popup, all account flows |
+| `auth-crypto.js` | Dependency-free crypto, browser + Node |
+| `hypersnap.js` | Message building, PoW, EIP-712, browser + Node |
+| `relay.py` | Relay server, stdlib HTTP + gRPC client |
+| `proto_gen/` | Generated Hypersnap protobuf stubs |
+| `bip39.js`, `qrcode.min.js` | Vendored wordlist / QR renderer |
+| `player.png`, `og.png` | Card posters (480x480 player, wide OG) |
+| `SPEC.md` | Design spec: key custody, flows, phases |
+| `test.js` | Crypto cross-checks, `node test.js` |
+| `cloudflare/` | Cloudflare Worker + Durable Objects deploy option |
+
+## Run locally
+
+```sh
+python3 relay.py            # serves http://localhost:8765
+```
+
+Passkeys require HTTPS or exactly `localhost`. Open
+`http://localhost:8765/index.html`. Needs `grpcio` and `protobuf`.
+
+## Deploy
+
+One frontend, one SDK, two interchangeable relay backends behind the
+same origin and API. Apps only choose an origin; they cannot tell which
+backend serves it. Our live system runs the Cloudflare option at
+https://hyperpass.castrater.xyz.
+
+### Option A: Cloudflare (what we run)
+
+One Worker serves the static pages and SDK, Durable Objects hold
+encrypted bundles and device-pairing state, and a small HTTP/2 client
+forwards signed messages to a Hypersnap node over gRPC. No VPS, no
+Docker, no Caddy, no TLS cert management.
+
+```sh
+cd cloudflare
+npm install
+npx wrangler login
+npm run deploy
+```
+
+Set your own custom domain in `cloudflare/wrangler.jsonc` before
+deploying. It currently contains our `hyperpass.castrater.xyz`.
+Passkeys are bound to the hostname that created them, so pick the
+domain you intend to keep: moving to a different subdomain means users
+create a new passkey there.
+
+### Option B: your own server (Docker)
+
+`relay.py` plus the static files in one container, behind your own
+HTTPS reverse proxy:
+
+```sh
+docker compose up -d --build   # 127.0.0.1:4471
+```
+
+Point your proxy at it, keep the bundle volume backed up, and set
+`HS_GRPC` to your Hypersnap node gRPC endpoint. `install.sh` and
+`Caddyfile.snippet` show one first-time setup. Same passkey hostname
+warning as above.
+
+## Relay API
+
+Identity and write plumbing only. Public reads (casts, profiles, feeds)
+are node REST, see above; the relay has no read endpoints for app data.
+Registration info, native account, and signer scopes stay here because
+they are native-registration state the public REST API does not expose
+in this shape.
+
+- `GET /api/registration-info` — anchor, difficulty, window
+- `GET /api/native-account?custody=0x...` — FID for custody address
+- `GET /api/signers?fid=` — registered signers, scopes, expiry
+- `GET|PUT /api/bundle/<credentialId>` — encrypted bundle store
+- `POST /api/submit {message: hex}` — forward signed message via gRPC
+- `POST /api/x-check {fid, url}` — stateless X proof verification
+
+## Agent notes
+
+- UX is state-driven: one primary action per state, completed setup
+  disappears, errors surface where the user is looking. Do not add
+  disclosures that mix one-time setup with repeat actions.
+- Copy must say this creates a **new** Hypersnap account; it does not
+  connect an existing one. Existing-FID flow is not built yet.
+- X iframe sandbox blocks `confirm()` and downloads: use inline
+  confirmations and copy-box export. Card localStorage is partitioned
+  from the popup's inside X posts.
+- UserData TWITTER values must match `^[a-z0-9_]{0,15}$`: lowercase
+  handles before writing.
+- Session restore and QR import run at top-level init in `auth.html`,
+  not inside profile refresh. Card cast handoff is `#cast=<text>`;
+  popup auto-posts and closes, card clears composer on `hs-cast-done`.
+- Bump `APP_VERSION` in both HTML files on every build.
+- Never commit bundle stores, keys, or recovery codes. Bundle
+  ciphertext is safe to move; recovery codes and seed phrases are not.
+
+## Status
+
+Working prototype, proven live Dec 2026: FIDs minted in-post, passkey
+unlock, casting from the card, trustless X verification, recovery and
+seed export. Next: signed score submission for game leaderboards,
+existing-FID flow, signer-origin separation, code pinning + CSP.
+
+
+### Standard sign-in affordance
+
+`Hyperpass.button({ el, app, scopes })` renders the standard
+"Sign in with Hyperpass" button: mark and label signed out, pfp and
+name signed in, with Switch account, Settings, and Disconnect in its
+menu. `Hyperpass.bar(...)` is the same affordance inline, kept for
+compatibility. Theme it with `--hyperpass-surface`, `--hyperpass-fg`,
+`--hyperpass-border`, `--hyperpass-radius`, and `--hyperpass-font`;
+pass `label` to override the signed-out text.
+
+`Hyperpass.identityChip(el, { prefix: "Posting as" })` renders pfp,
+name, and FID for the connected account and updates on change. Put it
+at the point of action, such as above a comment composer, so the user
+knows who is about to speak. Apps own layout and presentation around
+these affordances; the SDK owns the sign-in identity surface.
+
+## Give this to your agent
+
+Copy this prompt into a coding agent to wire Hyperpass into an app:
+
+```text
+Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
+
+1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+2. Add the standard sign-in button where sign-in belongs:
+   <span id="hyperpass"></span>
+   <script>
+     Hyperpass.button({ el: document.getElementById("hyperpass"),
+       app: "my-app-name", scopes: ["cast.publish"] });
+   </script>
+   Signed out it renders "Sign in with Hyperpass". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
+3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
+4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
+5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
+6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
+7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.
+8. The sign-in mark is inline SVG, dark tile by default. Pass
+mark: "light" for the transparent inverse mark on light surfaces, or
+mark: "auto" to follow prefers-color-scheme. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
+
+Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
+Source, MIT, self-hostable: https://github.com/i001962/hyperpass
+Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.
+```
+
+
+## Subresource Integrity
+
+Pin the SDK script with SRI so a compromised host cannot slip tampered
+code into your page. Current hash (regenerate on every SDK release,
+see INTEGRITY.txt):
+
+    <script src="https://hyperpass.castrater.xyz/hyperpass.js"
+            integrity="sha384-WixqQ7VRRwk28/i8ZtjicKNDl75yuEIO30V4eQNVpJVA/jA4hjWjxciFF8dkez4O" crossorigin="anonymous"></script>

@@ -1,0 +1,221 @@
+import { DurableObject } from "cloudflare:workers";
+import { Hypersnap, GrpcError } from "./hypersnap.js";
+import { fromHex } from "./proto.js";
+
+const MAX_BODY = 262144;
+const BROAD_SCOPES = [1, 2, 3, 4, 5, 6, 11, 12];
+
+function json(status, value) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "Content-Type",
+      "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
+    },
+  });
+}
+
+async function readJson(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > MAX_BODY) throw new Error("body too large");
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new Error("body too large");
+  return JSON.parse(text);
+}
+
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyEd25519(publicKeyHex, message, signatureHex) {
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw", fromHex(publicKeyHex), { name: "Ed25519" }, false, ["verify"],
+    );
+    return await crypto.subtle.verify(
+      { name: "Ed25519" }, key, fromHex(signatureHex), new TextEncoder().encode(message),
+    );
+  } catch {
+    return false;
+  }
+}
+
+// One Durable Object per credential ID. Single-threaded object +
+// transactional storage gives the bundle write the compare-and-swap
+// semantics bundles.json only approximated with a process lock.
+export class BundleStore extends DurableObject {
+  async get() {
+    return (await this.ctx.storage.get("bundle")) || null;
+  }
+
+  async put(rec) {
+    const old = await this.get();
+    if (old) {
+      if (old.signerPub !== rec.signerPub) return { status: 403, error: "signer mismatch" };
+      if (Number(rec.updatedAt || 0) < Number(old.updatedAt || 0)) {
+        return { status: 409, error: "stale bundle version" };
+      }
+    }
+    await this.ctx.storage.put("bundle", rec);
+    return { status: 200, stored: rec.credentialId };
+  }
+}
+
+// One Durable Object per pairing ID. Holds only public keys and the
+// sealed payload, expires by alarm, sealed payload is single-read.
+export class PairingRoom extends DurableObject {
+  async request({ role, pub }) {
+    const pair = (await this.ctx.storage.get("pair")) || {};
+    pair.exp = Date.now() + 300000;
+    if (role === "desktop") pair.desktopPub = pub;
+    else {
+      pair.requested = true;
+      pair.pub = pub;
+    }
+    await this.ctx.storage.put("pair", pair);
+    await this.ctx.storage.setAlarm(pair.exp);
+    return { ok: true };
+  }
+
+  async seal({ sealed, pub }) {
+    const pair = (await this.ctx.storage.get("pair")) || {};
+    pair.exp = Date.now() + 300000;
+    pair.sealed = sealed;
+    pair.sealPub = pub;
+    await this.ctx.storage.put("pair", pair);
+    await this.ctx.storage.setAlarm(pair.exp);
+    return { ok: true };
+  }
+
+  async poll() {
+    const pair = await this.ctx.storage.get("pair");
+    if (!pair || pair.exp < Date.now()) {
+      await this.ctx.storage.deleteAll();
+      return null;
+    }
+    if (pair.sealed) {
+      const result = { sealed: pair.sealed, pub: pair.sealPub };
+      await this.ctx.storage.deleteAll();
+      return result;
+    }
+    return {
+      requested: Boolean(pair.requested),
+      pub: pair.pub,
+      desktopPub: pair.desktopPub,
+    };
+  }
+
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+async function bundleWrite(request, env, cid, hypersnap) {
+  const { recJson, sig } = await readJson(request);
+  const rec = JSON.parse(recJson);
+  if (rec.credentialId !== cid || !(rec.prfSealed || rec.recoverySealed)) {
+    return json(403, { error: "bundle write not authorized" });
+  }
+  const statement = `hyperpass-bundle-v1 cid=${cid} sha256=${await sha256Hex(recJson)}`;
+  let ok = await verifyEd25519(rec.signerPub, statement, sig);
+  if (!ok && rec.fid) {
+    const signers = await hypersnap.signers(rec.fid);
+    for (const signer of signers) {
+      if (BROAD_SCOPES.every((scope) => signer.scopes.includes(scope)) &&
+          await verifyEd25519(signer.key, statement, sig)) {
+        ok = true;
+        break;
+      }
+    }
+  }
+  if (!ok) return json(403, { error: "bundle write not authorized" });
+  const stub = env.BUNDLES.getByName(cid);
+  const result = await stub.put(rec);
+  return json(result.status, result.error ? { error: result.error } : { stored: result.stored });
+}
+
+async function xVerify(request, hypersnap) {
+  const { fid, url } = await readJson(request);
+  if (!/^https:\/\/(x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d+/.test(String(url))) {
+    return json(400, { error: "paste the post URL, like https://x.com/you/status/123" });
+  }
+  const response = await fetch(
+    `https://publish.twitter.com/oembed?url=${encodeURIComponent(url)}`,
+  );
+  if (!response.ok) return json(502, { error: "could not read that post" });
+  const post = await response.json();
+  const handle = String(post.author_url || "").replace(/\/$/, "").split("/").pop();
+  const match = String(post.html || "").match(/\b([0-9a-fA-F]{128})\b/);
+  if (!handle || !match) return json(400, { error: "no proof signature found in that post" });
+  const statement = `hypersnap-x-link-v1 fid=${fid} handle=${handle.toLowerCase()}`;
+  const signers = await hypersnap.signers(fid);
+  for (const signer of signers) {
+    if (await verifyEd25519(signer.key, statement, match[1])) {
+      return json(200, { verified: true, fid: String(fid), handle, postUrl: url });
+    }
+  }
+  return json(400, { error: `signature in that post does not match FID ${fid} and @${handle}` });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const hypersnap = new Hypersnap(env);
+    try {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "Content-Type",
+        "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
+        "access-control-max-age": "86400",
+      } });
+      if (url.pathname === "/api/registration-info") {
+        return json(200, await hypersnap.registrationInfo());
+      }
+      if (url.pathname === "/api/native-account") {
+        return json(200, await hypersnap.nativeAccount(url.searchParams.get("custody")));
+      }
+      if (url.pathname === "/api/signers") {
+        return json(200, { signers: await hypersnap.signers(url.searchParams.get("fid")) });
+      }
+      if (url.pathname.startsWith("/api/bundle/")) {
+        const cid = decodeURIComponent(url.pathname.slice("/api/bundle/".length));
+        if (request.method === "GET") {
+          const bundle = await env.BUNDLES.getByName(cid).get();
+          return bundle ? json(200, bundle) : json(404, { error: "no bundle" });
+        }
+        if (request.method === "PUT") return bundleWrite(request, env, cid, hypersnap);
+      }
+      if (url.pathname === "/api/pair-request" && request.method === "POST") {
+        const body = await readJson(request);
+        return json(200, await env.PAIRS.getByName(String(body.id).slice(0, 128)).request(body));
+      }
+      if (url.pathname === "/api/pair-seal" && request.method === "POST") {
+        const body = await readJson(request);
+        return json(200, await env.PAIRS.getByName(String(body.id).slice(0, 128)).seal(body));
+      }
+      if (url.pathname.startsWith("/api/pair/") && request.method === "GET") {
+        const pid = decodeURIComponent(url.pathname.slice("/api/pair/".length));
+        const pair = await env.PAIRS.getByName(pid).poll();
+        return pair ? json(200, pair) : json(404, { error: "pairing expired" });
+      }
+      if (url.pathname === "/api/x-verify" && request.method === "POST") {
+        return xVerify(request, hypersnap);
+      }
+      if (url.pathname === "/api/submit" && request.method === "POST") {
+        const { message } = await readJson(request);
+        return json(200, await hypersnap.submit(fromHex(message)));
+      }
+      return json(404, { error: "not found" });
+    } catch (error) {
+      if (error instanceof GrpcError) {
+        const status = error.status === 5 ? 404 : 502;
+        return json(status, { error: error.message });
+      }
+      return json(502, { error: String(error?.message || error) });
+    }
+  },
+};

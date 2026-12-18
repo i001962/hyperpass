@@ -1,0 +1,1 @@
+{"dependencies":{"hpack":"1.0.0"},"devDependencies":{"wrangler":"^4.175.0"},"name":"hyperpass-cloudflare","private":true,"scripts":{"build":"node scripts/build.mjs","deploy":"npm run build && wrangler deploy","dev":"npm run build && wrangler dev","test":"node --test test/*.test.mjs"},"type":"module"}

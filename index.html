@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="icon" href="/player.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyperpass — passkey sign-in for Hypersnap</title>
+<meta name="description" content="One passkey gets you a real Hypersnap identity you own and can take anywhere. No wallet, no seed phrase.">
+<link rel="canonical" href="https://hyperpass.castrater.xyz/index.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hyperpass">
+<meta property="og:description" content="Press play to set up a new Hypersnap account with a passkey, right inside this post.">
+<meta property="og:url" content="https://hyperpass.castrater.xyz/index.html">
+<meta property="og:image" content="https://hyperpass.castrater.xyz/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="player">
+<meta name="twitter:site" content="@publicproof">
+<meta name="twitter:title" content="Hyperpass">
+<meta name="twitter:description" content="Press play to set up a new Hypersnap account with a passkey, right inside this post.">
+<meta name="twitter:image" content="https://hyperpass.castrater.xyz/player.png">
+<meta name="twitter:player" content="https://hyperpass.castrater.xyz/index.html?embed=1">
+<meta name="twitter:player:width" content="480">
+<meta name="twitter:player:height" content="480">
+<script>if(new URLSearchParams(location.search).has("embed")||window.self!==window.top)
+document.documentElement.classList.add("embed");</script>
+<style>
+body{margin:0;background:#0b0e1a;color:#eef1ff;font-family:ui-monospace,Menlo,monospace}
+.wrap{max-width:560px;margin:0 auto;padding:24px 18px;text-align:center}
+h1{font-size:34px;text-transform:uppercase;margin:6px 0}h1 span{color:#ffd23f}
+.sub{color:#aab4d8;line-height:1.55;font-size:14px}
+button{display:block;width:100%;margin:12px 0;padding:15px;font:inherit;font-weight:bold;
+ background:#ffd23f;color:#141414;border:0;border-radius:10px;cursor:pointer}
+button.secondary{background:#141a30;color:#cdd8ff;border:2px solid #2a3460}
+button:disabled{opacity:.4;cursor:default}
+#status{white-space:pre-wrap;word-break:break-all;background:#05070f;
+ border:1px solid #2a3460;border-radius:10px;padding:12px;font-size:12px;
+ line-height:1.6;text-align:left;min-height:96px}
+html.embed .wrap{max-width:none;padding:4vw}
+html.embed h1{font-size:7vw}
+html.embed .sub{font-size:3vw}
+html.embed button{font-size:3.4vw;padding:3.4vw}
+html.embed #status{font-size:2.4vw}
+.logo{width:72px;height:72px;border-radius:16px}
+.door{background:#111830;border:1px solid #2a3460;border-radius:14px;padding:18px;margin:14px 0;text-align:left}
+.door h2{margin:0 0 6px;font-size:18px}.door p{color:#aab4d8;font-size:14px;line-height:1.55;margin:0 0 8px}
+.door a{display:inline-block;margin:8px 12px 0 0;color:#ffd23f;font-weight:bold}
+html.embed .door.dev,html.embed .logo{display:none}
+.spin{display:inline-block;width:14px;height:14px;border:3px solid rgba(0,0,0,.25);
+ border-top-color:#141414;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+button.busy{opacity:.75;pointer-events:none}
+details.appRow{border:1px solid #2a3460;border-radius:10px;padding:10px;margin:8px 0}
+details.appRow summary{cursor:pointer}
+#attention{display:none;background:#3a2b00;border:1px solid #ffd23f;border-radius:10px;padding:12px;margin:12px 0}
+</style></head><body><div class="wrap">
+<img class="logo" src="/logo.svg" alt="">
+<h1 id="headline"><span>Hyperpass</span></h1>
+<p class="sub" id="sub">One passkey gets you a real Hypersnap identity
+you own and can take anywhere.</p>
+<div class="door"><h2>For people</h2>
+<p>No wallet. No seed phrase. Your passkey is the key, and the account
+is yours.</p>
+<div id="composer" style="display:none">
+<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
+ style="width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<button id="postCast">Post cast</button>
+</div>
+<div id="idPage" style="display:none;text-align:left">
+<div id="idCard" style="display:flex;gap:14px;align-items:center;margin:14px 0">
+<img id="idPfp" alt="" style="width:64px;height:64px;border-radius:50%;background:#141a30">
+<div><div id="idName" style="font-size:20px;font-weight:bold">Your Hypersnap account</div>
+<div id="idFid" style="color:#aab4d8"></div><div id="idBio" style="color:#aab4d8;font-size:14px"></div></div></div>
+<p style="color:#aab4d8;font-size:14px">This is you, everywhere. Every app that connects with Hyperpass sees this same account.</p>
+<details id="editDetails"><summary style="cursor:pointer;color:#ffd23f;font-weight:bold">Edit profile</summary>
+<input id="editName" placeholder="Display name" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
+<input id="editBio" placeholder="Bio" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
+<input id="editPfp" placeholder="Profile picture URL" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
+<button id="saveProfile">Save profile</button></details>
+<div id="attention"></div>
+<h2 style="font-size:16px">Your apps</h2><div id="idApps">Loading…</div>
+<h2 style="font-size:16px">Your devices</h2><div id="idDevices">Loading…</div>
+<h2 style="font-size:16px">Recovery</h2><div id="idRecovery" style="color:#aab4d8;font-size:14px"></div>
+<h2 style="font-size:16px">Accounts on this device</h2><div id="idAccounts" style="color:#aab4d8;font-size:14px"></div>
+</div>
+<button id="connect">Continue with Hyperpass</button>
+<div id="status">Takes about a minute. The proof of work is the slow part.</div>
+</div>
+<div class="door dev"><h2>For builders</h2>
+<p>One script tag adds Sign in with Hyperpass to your app. Users approve
+scoped permissions once, then actions sign silently. MIT, self-hostable,
+no lock-in.</p>
+<a href="/sdk-demo">SDK demo</a>
+<a href="/sdk-demo">Give this to your agent</a>
+<a href="https://github.com/i001962/hyperpass">GitHub</a>
+</div>
+<div id="version" style="opacity:.45;font-size:12px;margin-top:18px;text-align:center"></div>
+</div>
+<script src="/hyperpass.js"></script>
+<script>
+"use strict";
+const APP_VERSION = "v2026.12.17-1640";
+/* Production: AUTH_URL is the signer origin, e.g.
+   https://hyperpass.castrater.xyz/auth.html — prototype is same-folder. */
+const AUTH_URL = "auth.html";
+const AUTH_ORIGIN = location.origin;
+let popup = null, seq = 0;
+const $ = id => document.getElementById(id);
+try { $("version").textContent = APP_VERSION; } catch (e) {}
+const status = m => { $("status").textContent = m; };
+function busy(btn, label) {
+  const old = btn.innerHTML;
+  btn.classList.add("busy"); btn.innerHTML = '<span class="spin"></span>' + label;
+  return done => { btn.classList.remove("busy"); btn.innerHTML = done || old; };
+}
+
+function openPopup(hash) {
+  if (matchMedia("(pointer: coarse)").matches) {
+    location.href = AUTH_URL + (hash || "");
+    return window;
+  }
+  popup = window.open(AUTH_URL + (hash || ""), "hs-auth", "width=480,height=760");
+  if (!popup) location.href = AUTH_URL + (hash || "");
+  return popup;
+}
+$("connect").onclick = () => {
+  openPopup("");
+  status("Continue there.");
+};
+$("saveProfile").onclick = async () => {
+  const doneBusy = busy($("saveProfile"), "Saving…");
+  try {
+    await Hyperpass.connect({ app: "Hyperpass ID", scopes: ["profile.update"] });
+    await Hyperpass.request({ type: "profile.update",
+      displayName: $("editName").value, bio: $("editBio").value, pfp: $("editPfp").value });
+    doneBusy("Saved ✓"); setTimeout(() => doneBusy(), 1600);
+    status("Profile saved. Every app sees the update.");
+    $("editDetails").open = false;
+    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
+    if (rec && rec.fid) signedIn(rec.fid);
+  } catch (e) { doneBusy(); status("Profile save failed: " + e.message); }
+};
+$("postCast").onclick = async () => {
+  const text = $("castText").value.trim();
+  if (!text) return status("Write something first.");
+  const doneBusy = busy($("postCast"), "Posting…");
+  try {
+    await Hyperpass.connect({ app: "Hyperpass ID", scopes: ["cast.publish", "profile.update"] });
+    const r = await Hyperpass.request({ type: "cast.publish", text });
+    $("castText").value = "";
+    doneBusy("Posted ✓"); setTimeout(() => doneBusy(), 1600);
+    status("Cast posted as FID " + r.fid + " (hash " + String(r.hash).slice(0, 10) + "…)");
+  } catch (e) { doneBusy(); status("Cast failed: " + e.message); }
+};
+async function signedIn(fid) {
+  $("sub").textContent = "Your Hypersnap account. This is you, everywhere.";
+  $("composer").style.display = "block";
+  $("connect").textContent = "Settings";
+  $("idPage").style.display = "block";
+  $("idFid").textContent = "FID " + fid;
+  status("");
+  try {
+    const r = await fetch("https://hypersnap.castrater.xyz/v1/userDataByFid?fid=" + fid);
+    const d = await r.json();
+    const get = t => { const m = (d.messages || []).find(x =>
+      x.data && x.data.userDataBody && x.data.userDataBody.type === t);
+      return m ? m.data.userDataBody.value : ""; };
+    if (get("USER_DATA_TYPE_DISPLAY")) $("idName").textContent = get("USER_DATA_TYPE_DISPLAY");
+    if (get("USER_DATA_TYPE_PFP")) $("idPfp").src = get("USER_DATA_TYPE_PFP");
+    $("idBio").textContent = get("USER_DATA_TYPE_BIO") || "";
+    $("editName").value = get("USER_DATA_TYPE_DISPLAY") || "";
+    $("editBio").value = get("USER_DATA_TYPE_BIO") || "";
+    $("editPfp").value = get("USER_DATA_TYPE_PFP") || "";
+  } catch (e) {}
+  try {
+    const r = await fetch("/api/signers?fid=" + fid);
+    const d = await r.json();
+    const now = Math.floor(Date.now() / 1000);
+    const live = (d.signers || []).filter(x => !x.expiresAt || x.expiresAt > now);
+    const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow",6:"unfollow",11:"edit profile",12:"verify"};
+    const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
+    const row = x => {
+      const days = x.expiresAt ? Math.ceil((x.expiresAt - now) / 86400) : null;
+      return "<details class='appRow'><summary>" +
+        (labels[x.key] || x.key.slice(0, 10) + "…") +
+        "<br><span style='color:#aab4d8;font-size:13px'>" +
+        (x.scopes || []).map(t => WORD[t] || t).join(", ") +
+        (days !== null ? " · expires in " + days + (days === 1 ? " day" : " days") : "") +
+        "</span></summary><div style='color:#aab4d8;font-size:13px;margin-top:8px'>Signer " +
+        x.key.slice(0, 16) + "…</div>" +
+        "<button class='revokeBtn secondary' data-key='" + x.key +
+        "' style='width:auto;padding:4px 10px;margin:8px 0 0'>Revoke</button></details>";
+    };
+    const soon = live.filter(x => x.expiresAt && x.expiresAt - now < 2 * 86400);
+    if (soon.length) {
+      $("attention").style.display = "block";
+      $("attention").textContent = soon.length + " permission" +
+        (soon.length > 1 ? "s expire" : " expires") +
+        " within 2 days. Reconnect in the app to renew, or revoke below.";
+    }
+    const apps = live.filter(x => (x.scopes || []).length < 7);
+    const devices = live.filter(x => (x.scopes || []).length >= 7);
+    $("idApps").innerHTML = apps.length ? apps.map(row).join("") : "No apps connected yet.";
+    $("idDevices").innerHTML = devices.length ? devices.map(row).join("") : "No device signers.";
+    document.querySelectorAll(".revokeBtn").forEach(b => b.onclick = () => {
+      try { localStorage.setItem("hp-revoke-key", b.dataset.key); } catch (e) {}
+      openPopup("#settings=1");
+      status("Confirm the revoke in Settings with your passkey.");
+    });
+  } catch (e) { $("idApps").textContent = "Could not load signers."; }
+  try {
+    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
+    $("idRecovery").textContent = rec
+      ? "Bundle on this device · recovery generation " + (rec.recoveryGen || 1) +
+        (rec.passphraseSealed ? " · passphrase set" : "") +
+        ". Manage in Settings."
+      : "No bundle on this device.";
+    const known = JSON.parse(localStorage.getItem("hp-accounts") || "[]");
+    $("idAccounts").textContent = known.length
+      ? known.map(a => "FID " + (a.fid || "?")).join(" · ") + ". Switch in Settings."
+      : "FID " + fid;
+  } catch (e) {}
+}
+window.addEventListener("message", e => {
+  if (e.origin !== AUTH_ORIGIN) return;
+  const d = e.data || {};
+  if (d.type === "hs-cast-done") {
+    $("castText").value = "";
+    status("Cast posted as FID " + d.fid + ": \u201c" + d.text + "\u201d (hash " + String(d.hash).slice(0, 10) + "\u2026)");
+  }
+  if (d.type === "hs-auth-session") {
+    $("connect").textContent = "Continue with Hyperpass";
+    if (d.fid) signedIn(d.fid);
+    else {
+      status("Keys ready. Register your FID in the popup to finish.");
+    }
+  }
+});
+try {
+  const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
+  const sess = JSON.parse(localStorage.getItem("hs-session") || "null");
+  if (rec && rec.fid && sess && sess.exp > Date.now()) signedIn(rec.fid);
+  else if (rec && rec.fid) {
+    $("sub").textContent = "Welcome back to Hyperpass.";
+    status("Your Hypersnap account, FID " + rec.fid + ", is on this device. Continue to unlock it.");
+  }
+} catch (e) {}
+</script></body></html>

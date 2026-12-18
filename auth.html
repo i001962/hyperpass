@@ -1,0 +1,1992 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="icon" href="/player.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hypersnap Auth — signer origin prototype</title>
+<style>
+body{margin:0;background:#0b0e1a;color:#eef1ff;font-family:ui-monospace,Menlo,monospace;padding:20px}
+h1{font-size:22px;text-transform:uppercase}h1 span{color:#ffd23f}
+p{color:#aab4d8;line-height:1.55;font-size:14px}
+button{display:block;width:100%;margin:10px 0;padding:14px;font:inherit;font-weight:bold;
+ background:#ffd23f;color:#141414;border:0;border-radius:10px;cursor:pointer}
+button.secondary{background:#141a30;color:#cdd8ff;border:2px solid #2a3460}
+button:disabled{opacity:.4;cursor:default}
+input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;
+ color:#eef1ff;border:2px solid #2a3460;border-radius:10px}
+#log{white-space:pre-wrap;word-break:break-all;background:#05070f;border:1px solid #2a3460;
+ border-radius:10px;padding:12px;font-size:12px;line-height:1.6;min-height:120px}
+#recovery{display:none;background:#2a1a05;border:2px dashed #ffd23f;border-radius:10px;
+ padding:14px;margin:12px 0;text-align:center}
+#recovery b{font-size:20px;letter-spacing:2px;color:#ffd23f}
+.warn{color:#ff5d73}
+</style></head><body>
+<h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
+<p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
+
+<p id="statusLine" style="background:var(--hp-surface,#141a30);border-radius:10px;padding:10px 14px;color:var(--hp-fg,#ffd23f)"></p>
+<div id="stepStart">
+<p id="startTitle"><b>Get your Hyperpass ID</b></p>
+<p id="ftueNote">One ID for every app, protected by your passkey.</p>
+<button id="create">Create my Hyperpass ID</button>
+<button id="unlock" class="secondary">I already have a Hyperpass ID</button>
+<button id="haveElsewhere" class="secondary">My Hyperpass ID is on another device</button>
+<div id="accountSwitch"></div>
+<button id="switchAccount" class="secondary">Use a different account</button>
+<p id="startHint"></p>
+<p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
+<a href="/auth.html" target="_blank" style="color:#ffd23f">Open this page in Safari</a>
+and unlock there, or use your recovery code below.</p>
+<div id="stranded" style="display:none;background:var(--hp-surface,#141a30);border:2px solid var(--hp-border,#2a3460);border-radius:10px;padding:14px;margin:12px 0">
+<p id="strandedHead"><b>Bring your Hyperpass ID here</b></p>
+<button id="openInBrowser">Open app in Safari</button>
+<button id="copyAppLink" class="secondary">Copy app link</button>
+<button id="bringAccount">Add my account to this device</button>
+<button id="copyPairLink" class="secondary" style="display:none">Copy pairing link</button>
+<div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
+<p id="bringNote"></p>
+<a id="strandedBrowserLink" href="/auth.html" target="_blank" style="color:#ffd23f">Open Hyperpass in your browser instead</a>
+</div>
+<button id="approvePair" style="display:none">Approve pairing for my other device</button>
+<details id="otherWays"><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
+<input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+<button id="recover" class="secondary">Unlock with recovery code</button>
+<input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password">
+<button id="passUnlock" class="secondary">Unlock with passphrase</button>
+<input id="importJson" placeholder="Paste existing bundle JSON to import">
+<button id="import" class="secondary">Import bundle</button>
+</details>
+</div>
+<div id="stepRegister" style="display:none">
+<p><b>Step 2 of 4: register</b> (one time)<br>
+Mines a small proof of work and mints your FID. About a minute.</p>
+<button id="register" disabled>Register my new FID</button>
+<div id="mineBox" style="display:none;margin-top:14px">
+<p id="mineNote">Solving the anti-bot puzzle that mints your FID. Usually under a minute, occasionally longer. Keep this page open.</p>
+<div style="background:var(--hp-surface,#141a30);border-radius:8px;height:14px;overflow:hidden">
+<div id="mineBar" style="height:100%;width:2%;background:#ffd23f;transition:width .5s"></div></div>
+<p id="mineStats" style="opacity:.8"></p>
+</div>
+</div>
+<div id="stepProfile" style="display:none">
+<p><b>Step 3 of 4: who are you?</b> (one time, editable later)</p>
+<input id="displayName" placeholder="Display name" maxlength="32">
+<input id="bio" placeholder="Bio (optional)" maxlength="256">
+<button id="profile" class="secondary" disabled>Save profile</button>
+</div>
+<div id="stepHome" style="display:none">
+<p><b>Your account</b></p>
+<button id="returnIndex">Go to your Hyperpass ID</button>
+<button id="menuVerify" class="secondary">Verify my X account</button>
+<button id="menuKeys" class="secondary">Settings</button>
+<p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
+<button id="menuSwitch" class="secondary">Switch account</button>
+<button id="menuLock" class="secondary">Lock</button>
+</div>
+<div id="stepPairDone" style="display:none">
+<p><b>You're in.</b><br>One last step: create a passkey on this device so you can unlock here next time.</p>
+<button id="pairPasskey">Create a passkey on this device</button>
+<button id="pairContinue" class="secondary" style="display:none">Continue to app without a passkey here</button>
+<button class="secondary backHome">Later</button>
+</div>
+<div id="stepCast" style="display:none">
+<p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
+<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
+ style="width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<button id="cast" disabled>Post cast</button>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="stepVerify" style="display:none">
+<p><b>Optional, one time: verify your X account</b><br>
+1. Enter your handle. 2. Post the signed proof we make here.
+3. Paste the post URL back. The post itself is the proof:
+no server record, anyone can re-check it.</p>
+<input id="xHandle" placeholder="Your X handle, e.g. publicproof">
+<button id="xStart" class="secondary" disabled>Make my signed proof post</button>
+<div id="xStep">
+<p id="xInstructions">Already posted your proof? Paste the post URL and check it.</p>
+<input id="xPostUrl" placeholder="Paste your post URL">
+<button id="xCheck">Check my post</button>
+<button id="xReset" class="secondary">Reset verification</button>
+</div>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="stepKeys" style="display:none">
+<p><b>Settings</b> <button id="closeSettings" class="secondary" style="float:right;width:auto;padding:6px 12px">Close</button></p>
+<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
+<button id="settingsSwitch" class="secondary">Switch account</button>
+<button id="showQr" class="secondary">Send this account to another device</button>
+<div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
+<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
+<details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
+<div id="signerList">Loading signers…</div></details>
+<details><summary><b>Custody and recovery</b></summary>
+<p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
+<button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
+<input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
+<button id="exportKeys" class="secondary">Export seed phrase for another client</button>
+<textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
+<button id="downloadBundle" class="secondary">Show encrypted bundle backup</button>
+<textarea id="bundleOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<button id="copyBundle" class="secondary" style="display:none">Copy bundle</button>
+</details>
+<p id="keysNote"></p>
+<button class="secondary backHome">Back</button>
+</div>
+<div id="noPrf" style="display:none;background:#2a1a05;border:2px dashed #ff5d73;border-radius:10px;padding:14px;margin:12px 0">
+<p><b>This passkey cannot seal your keys.</b> It does not support the
+WebAuthn PRF extension, so the passkey alone will not unlock this
+account. Set a passphrase now, or rely on the recovery code below.
+The passphrase is never sent to the server.</p>
+<input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<button id="setPassphrase">Seal with passphrase</button>
+<p id="passNote"></p></div>
+<div id="recovery"><p>Save this recovery code. It is the only other way
+into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
+<div id="confirmBox" style="display:none;background:var(--hp-surface,#141a30);color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#ffd23f);border-radius:10px;padding:14px;margin:12px 0">
+<p id="confirmText" style="white-space:pre-wrap"></p>
+<div id="confirmScopes"></div>
+<button id="confirmYes">Yes, do it</button>
+<button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
+<button id="confirmNo" class="secondary">Cancel</button>
+</div>
+<details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Details log</summary>
+<div id="log"></div></details>
+
+<script src="qrcode.min.js"></script>
+<script src="bip39.js"></script>
+<script src="auth-crypto.js"></script>
+<script src="hypersnap.js"></script>
+<script>
+"use strict";
+const APP_VERSION = "v2026.12.17-1640";
+const A = window.HSAuth;
+const H = window.HSHypersnap;
+const STORE = "hs-auth-v1";
+const PRF_SALT = A.enc.encode("hypersnap-auth-prf-v1");
+/* Production: the card lives on another origin. Allowlist it here and
+   point the card's AUTH_URL at this origin. Prototype: same origin. */
+const ALLOWED_ORIGINS = [location.origin];
+const ORIGIN_OK = location.protocol === "https:" || location.hostname === "localhost";
+function originGuard() {
+  if (ORIGIN_OK) return true;
+  log("passkeys cannot run on this origin: " + location.origin);
+  log("Serve the folder and open http://localhost:8765/index.html exactly.");
+  log("Not file://, not 127.0.0.1, not an in-app preview. Or use HTTPS.");
+  return false;
+}
+let session = null; // {custodyPriv, signerSeed, custody, signerPub, fid}
+const $ = id => document.getElementById(id);
+try { $("version").textContent = APP_VERSION; } catch (e) {}
+const log = m => { $("log").textContent += m + "\n"; };
+const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
+function knownAccounts() { try { return JSON.parse(localStorage.getItem("hp-accounts") || "[]"); } catch (e) { return []; } }
+function rememberAccount(r) {
+  if (!r || !r.custody || !r.credentialId) return;
+  const list = knownAccounts().filter(a => a.custody !== r.custody);
+  list.unshift({ fid: r.fid || null, custody: r.custody, credentialId: r.credentialId });
+  try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
+}
+const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
+
+let profileDone = false;
+let currentPanel = null;
+let pendingCast = null;
+let pendingParent = null;
+function readPendingCast() {
+  if (!location.hash.startsWith("#cast=")) return;
+  try { pendingCast = decodeURIComponent(location.hash.slice(6)).slice(0, 320); }
+  catch (e) { pendingCast = null; }
+  if (pendingCast) history.replaceState(null, "", location.pathname);
+}
+function applyPendingCast() {
+  if (!pendingCast || !session || !session.fid) return;
+  $("castText").value = pendingCast;
+  showPanel("stepCast");
+  log("posting cast from the card");
+  setTimeout(() => $("cast").click(), 50);
+}
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#pair-approve=")) {
+  const token = location.hash.slice(14);
+  history.replaceState(null, "", location.pathname);
+  setTimeout(() => approvePairing(token).catch(e => log("pairing failed: " + e.message)), 100);
+}
+readPendingCast(); applyPendingCast(); });
+
+let sdkReq = null;
+let sdkStage = null; // consent | passkey | account-options
+let sdkHandling = false;
+function applyTheme(t) {
+  if (!t) return;
+  const r = document.documentElement.style;
+  if (t.bg) r.setProperty("--hp-bg", t.bg);
+  if (t.onBg) r.setProperty("--hp-on-bg", t.onBg);
+  if (t.fg) r.setProperty("--hp-fg", t.fg);
+  if (t.surface) r.setProperty("--hp-surface", t.surface);
+  if (t.border) r.setProperty("--hp-border", t.border);
+  if (t.surface) document.body.style.background = t.surface;
+  if (t.fg) document.body.style.color = t.fg;
+  if (t.font) document.body.style.fontFamily = t.font;
+  const st = document.createElement("style");
+  st.textContent =
+    "p{color:inherit;opacity:.82}" +
+    (t.bg ? "button{background:" + t.bg + ";color:" + (t.onBg || "#fff") + "}" : "") +
+    (t.surface ? "button.secondary,input,textarea,#log{background:" + t.surface + ";color:" + (t.fg || "inherit") + "}" : "") +
+    (t.border ? "button.secondary,input,textarea,#log{border-color:" + t.border + "}" : "") +
+    (t.radius ? "button,input,textarea{border-radius:" + t.radius + "}" : "") +
+    "summary{color:inherit!important}";
+  document.head.appendChild(st);
+}
+function readSdkReq() {
+  if (location.hash.includes("sections=")) {
+    const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
+    const map = { account:["reverify"], security:["reseal","newRecovery","settingsPassphrase","setPassphraseSettings","exportKeys"],
+      move:["showQr","downloadBundle"] };
+    for (const [name, ids] of Object.entries(map))
+      if (!secs.includes(name)) for (const id of ids) { const el=$(id); if (el) el.style.display="none"; }
+  }
+  if (location.hash.includes("theme=")) {
+    try {
+      const raw = location.hash.split("theme=")[1].split("&")[0]
+        .replace(/-/g, "+").replace(/_/g, "/");
+      applyTheme(JSON.parse(atob(raw)));
+    } catch (e) {}
+  }
+  if (!location.hash.startsWith("#sdk=")) return;
+  try {
+    const raw = location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/");
+    sdkReq = JSON.parse(atob(raw));
+    if (sdkReq.theme) applyTheme(sdkReq.theme);
+    history.replaceState(null, "", location.pathname);
+  } catch (e) { sdkReq = null; }
+  if (sdkReq) {
+    document.querySelector("h1").textContent =
+      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    $("authIntro").textContent =
+      "Sign in with your Hypersnap account.";
+    for (const id of ["stepHome","stepCast","stepVerify","stepKeys","stepProfile"])
+      $(id).style.display = "none";
+  }
+}
+const SDK_IFRAME = window.parent !== window;
+const NODE = (sdkReq && /^https:\/\//.test(sdkReq.node || ""))
+  ? sdkReq.node.replace(/\/$/, "") : "https://hypersnap.castrater.xyz";
+async function nodeProfile(fid) {
+  const r = await fetch(NODE + "/v1/userDataByFid?fid=" + encodeURIComponent(fid));
+  if (!r.ok) throw new Error("node profile read failed " + r.status);
+  const j = await r.json();
+  const names = { USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
+    USER_DATA_TYPE_BIO: "bio", USER_DATA_TYPE_URL: "url",
+    USER_DATA_TYPE_USERNAME: "username", USER_DATA_TYPE_LOCATION: "location",
+    USER_DATA_TYPE_TWITTER: "twitter", USER_DATA_TYPE_GITHUB: "github",
+    USER_DATA_TYPE_BANNER: "banner" };
+  const profile = {};
+  for (const m of j.messages || []) {
+    const b = m.data && m.data.userDataBody;
+    if (b) profile[names[b.type] || b.type] = b.value;
+  }
+  return { fid: String(fid), profile };
+}
+async function nodeCast(fid, hash) {
+  const h = String(hash).startsWith("0x") ? hash : "0x" + hash;
+  const r = await fetch(NODE + "/v1/castById?fid=" + encodeURIComponent(fid) +
+    "&hash=" + encodeURIComponent(h));
+  if (!r.ok) throw new Error("cast not found yet");
+  const m = await r.json();
+  return { fid: String(m.data.fid), text: m.data.castAddBody.text,
+    hash: String(m.hash).replace(/^0x/, "") };
+}
+function sdkReply(result, error) {
+  const target = SDK_IFRAME ? window.parent : window.opener;
+  if (target) target.postMessage(
+    { type: "hyperpass-result", id: sdkReq.id, result, error }, "*");
+  sdkReq = null;
+  if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
+}
+
+function sdkGrantKey(app, scope) {
+  let origin = "unknown";
+  try { origin = new URL(document.referrer).origin; } catch (e) {}
+  return origin + "|" + app + "|" + scope + "|" + (session ? session.custody : "none");
+}
+function sdkGranted(app, scope) {
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    return grants[sdkGrantKey(app, scope)] > Date.now();
+  } catch (e) { return false; }
+}
+function callerOrigin() {
+  try { return new URL(document.referrer).origin; } catch (e) { return "unknown"; }
+}
+function appSignerMeta(signer) {
+  return signer ? { pub: signer.pub, scopes: signer.scopes, exp: signer.exp } : null;
+}
+// Signer vault: resolve the scoped app signer for this app+origin from
+// Hyperpass-origin storage. The seed never leaves this origin. Returns
+// null when no grant, no live scoped signer, or signer revoked, so the
+// caller escalates to consent instead of signing with the device signer.
+async function vaultSigner(app, scope) {
+  // Rate limit: a hijacked app page gets cut off, not unlimited signing.
+  try {
+    const now = Date.now();
+    const hits = (JSON.parse(localStorage.getItem("hp-vault-rate") || "[]"))
+      .filter(t => now - t < 60000);
+    if (hits.length >= 30) return null;
+    hits.push(now);
+    localStorage.setItem("hp-vault-rate", JSON.stringify(hits));
+  } catch (e) {}
+  const sealed = await openSealedAppSigner(app, scope);
+  if (sealed) {
+    if (!session || !session.fid) session = { fid: sealed.fid, custody: sealed.custody };
+    log("vault: sealed signer opened, signing silently");
+    return sealed;
+  }
+  if (!sdkGranted(app, scope)) return null;
+  const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
+  let found = null;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(prefix)) continue;
+      const v = JSON.parse(localStorage.getItem(k) || "null");
+      if (v && v.seed && v.exp > Date.now() && (v.scopes || []).includes(scope)) found = v;
+    }
+  } catch (e) {}
+  if (!found) return null;
+  try {
+    const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+    if (!live.some(x => x.key === found.pub &&
+        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
+  } catch (e) { return null; }
+  return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
+}
+async function vaultKeyPair() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("hp-vault-key") || "null");
+    if (saved) return {
+      privateKey: await crypto.subtle.importKey("jwk", saved.priv,
+        { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]),
+      publicKey: await crypto.subtle.importKey("jwk", saved.pub,
+        { name: "ECDH", namedCurve: "P-256" }, true, []) };
+  } catch (e) {}
+  const kp = await ecdhKeyPair();
+  try { localStorage.setItem("hp-vault-key", JSON.stringify({
+    priv: await crypto.subtle.exportKey("jwk", kp.privateKey),
+    pub: await crypto.subtle.exportKey("jwk", kp.publicKey) })); } catch (e) {}
+  return kp;
+}
+async function sealAppSigner(signer, app, vaultPubB64) {
+  if (!signer || !vaultPubB64) return null;
+  try {
+    const kp = await ecdhKeyPair();
+    const shared = await ecdhShared(kp.privateKey, vaultPubB64);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
+    const plain = A.enc.encode(JSON.stringify({ seed: signer.seed, pub: signer.pub,
+      scopes: signer.scopes, exp: signer.exp, app, custody: session.custody,
+      fid: session.fid, origin: callerOrigin() }));
+    return { sealed: await A.seal(key, plain, "vault:" + app),
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
+  } catch (e) { return null; }
+}
+async function openSealedAppSigner(app, scope) {
+  const sealed = sdkReq && sdkReq.sealedAppSigner;
+  if (!sealed || !sealed.sealed || !sealed.pub) { log("vault: no sealed signer in request"); return null; }
+  try {
+    const kp = await vaultKeyPair();
+    const shared = await ecdhShared(kp.privateKey, sealed.pub);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
+    const data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed, "vault:" + app)));
+    if (data.app !== app || data.origin !== callerOrigin() ||
+        (session && data.custody !== session.custody) || data.exp < Date.now() ||
+        !(data.scopes || []).includes(scope)) {
+      log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +
+        " here=" + callerOrigin() + " exp=" + data.exp + " scopes=" + data.scopes);
+      return null;
+    }
+    const live = (await relay("/api/signers?fid=" + data.fid)).signers || [];
+    if (!live.some(x => x.key === data.pub &&
+        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
+    return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid, custody: data.custody };
+  } catch (e) { log("vault: sealed open failed " + e.message); return null; }
+}
+async function sdkApprove(app, scope, message) {
+  if (sdkGranted(app, scope)) return true;
+  if (SDK_IFRAME) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
+  if (!(await askConfirm(message))) return false;
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    grants[sdkGrantKey(app, scope)] = Date.now() + 30 * 24 * 3600 * 1000;
+    localStorage.setItem("hp-grants", JSON.stringify(grants));
+  } catch (e) {}
+  return true;
+}
+// Consent with per-scope checkboxes. Returns the chosen scope list,
+// or null if the user cancels. Identity (FID, name, verified handle)
+// is the sign-in itself, so it is stated, not a checkbox.
+function askScopeConsent(app, scopes, labels) {
+  sdkStage = "consent"; showStep();
+  return new Promise(resolve => {
+    const box = $("confirmScopes");
+    box.innerHTML = "";
+    $("confirmText").textContent =
+      (scopes.length
+        ? "Sign in to " + app + " as FID " + session.fid +
+          " on this device and browser.\n\n"
+        : "You are signed in to Hyperpass as FID " + session.fid +
+          ". Continue to " + app + " as this account, or switch.\n\n") +
+      app + " sees your FID, name, and verified X handle." +
+      (scopes.length
+        ? "\n\nAllow silent signing from " + app + " on this device" +
+          " and browser for the actions below. You will still start" +
+          " each action there; Hyperpass will not ask for your passkey" +
+          " again until the time you choose ends. Turn any action off" +
+          " and it may not work there." +
+          "\n\nNext, your passkey authorizes silent signing." +
+          " Revoke anytime in Settings."
+        : "");
+    const checks = scopes.map(scope => {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;gap:10px;align-items:center;" +
+        "padding:10px 12px;margin:8px 0;background:var(--hp-surface,#0b0e1a);" +
+        "color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#2a3460);border-radius:10px;cursor:pointer";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = true;
+      cb.style.cssText = "width:20px;height:20px;flex:none;accent-color:#ffd23f";
+      const text = document.createElement("span");
+      text.textContent = labels[scope] || scope;
+      row.appendChild(cb); row.appendChild(text);
+      box.appendChild(row);
+      return { scope, cb };
+    });
+    let chosenDays = 7;
+    if (scopes.length) {
+      const dur = document.createElement("div");
+      dur.innerHTML = "<p><b>Ask for passkey again after</b></p>";
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin:8px 0";
+      for (const days of [1, 7, 30]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = days === 1 ? "1 day" : days + " days";
+        b.className = days === chosenDays ? "" : "secondary";
+        b.style.cssText = "flex:1;width:auto;margin:0;padding:10px";
+        b.onclick = () => { chosenDays = days;
+          [...row.children].forEach(x => x.className = "secondary"); b.className = ""; };
+        row.appendChild(b);
+      }
+      dur.appendChild(row); box.appendChild(dur);
+    }
+    const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
+    sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch account";
+    const sync = () => {
+      const n = checks.filter(c => c.cb.checked).length;
+      yes.textContent = !scopes.length ? "Continue as FID " + session.fid
+        : n === scopes.length ? "Allow silent signing"
+        : n === 0 ? "Sign in only"
+        : "Allow fewer actions";
+    };
+    checks.forEach(c => c.cb.onchange = sync);
+    sync();
+    $("confirmBox").style.display = "block";
+    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    const done = value => {
+      sdkStage = null;
+      $("confirmBox").style.display = "none";
+      box.innerHTML = ""; yes.textContent = "Yes, do it"; sw.style.display = "none";
+      resolve(value);
+    };
+    yes.onclick = () => done({ scopes: checks.filter(c => c.cb.checked).map(c => c.scope), days: chosenDays });
+    no.onclick = () => done(null);
+    sw.onclick = () => done("switch");
+  });
+}
+async function handleSdkReq() {
+  if (sdkHandling) return;
+  sdkHandling = true;
+  try { return await handleSdkReqInner(); }
+  finally { sdkHandling = false; }
+}
+async function handleSdkReqInner() {
+  if (!sdkReq) return;
+  if (sdkReq.type === "vault.pubkey") {
+    const kp = await vaultKeyPair();
+    return sdkReply({ vaultPub: A.b64(new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey))) });
+  }
+  // Context binding: reject malformed request shapes before signing.
+  if (sdkReq.targetHash && !/^(0x)?[0-9a-fA-F]{40}$/.test(String(sdkReq.targetHash)))
+    return sdkReply(null, "bad target hash");
+  if (sdkReq.targetFid && !/^\d+$/.test(String(sdkReq.targetFid)))
+    return sdkReply(null, "bad target fid");
+  if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
+    if (SDK_IFRAME) sdkReply(null, "consent-required");
+    return;
+  }
+  const app = String(sdkReq.app || "an app").slice(0, 64);
+  if (sdkReq.type === "identity.read") {
+    const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
+    const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
+      "reaction.like":"like", "reaction.remove":"remove likes",
+      "cast.remove":"delete your casts",
+      "link.follow":"follow", "link.unfollow":"unfollow",
+      "profile.update":"update your profile" };
+    const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
+      "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
+      "link.unfollow": 6, "profile.update": 11 };
+    const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
+    let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
+    let cachedSigner = null;
+    // Reuse any cached signer whose scopes cover the request. A connect
+    // asking only cast.publish must not re-consent because the live
+    // signer was issued for cast+like+follow.
+    try {
+      const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(prefix)) continue;
+        const v = JSON.parse(localStorage.getItem(k) || "null");
+        if (v && v.exp > Date.now() && scopes.every(x => (v.scopes || []).includes(x))) {
+          cachedSigner = v; cacheKey = k; break;
+        }
+      }
+    } catch (e) {}
+    let cachedLive = false;
+    if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
+      try {
+        const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+        cachedLive = live.some(x => x.key === cachedSigner.pub &&
+          (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
+      } catch (e) {}
+      if (!cachedLive) {
+        try { localStorage.removeItem(cacheKey); } catch (e) {}
+        cachedSigner = null;
+      }
+    }
+    // Consent is owed when sign-in is new here, any requested scope is
+    // not already granted, or the signer behind a prior grant was
+    // revoked. Revocation must not silently resurrect permission from
+    // cached grants on another device.
+    let chosen = scopes;
+    let chosenDays = 7;
+    const needsConsent = !sdkGranted(app, "identity.read") ||
+      scopes.some(scope => !sdkGranted(app, scope)) ||
+      (scopes.length > 0 && !cachedLive);
+    if (needsConsent) {
+      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      const consent = await askScopeConsent(app, scopes, LABEL);
+      if (consent === "switch") { switchAccount(); return; }
+      if (consent === null) return sdkReply(null, "user rejected");
+      chosen = consent.scopes; chosenDays = consent.days;
+    } else if (sdkReq.prompt === "select_account") {
+      // Account chooser only. Permissions for this FID are already
+      // granted and its app signer is live, so no scope checkboxes.
+      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      const consent = await askScopeConsent(app, [], LABEL);
+      if (consent === "switch") { switchAccount(); return; }
+      if (consent === null) return sdkReply(null, "user rejected");
+    }
+    try {
+      const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+      grants[sdkGrantKey(app, "identity.read")] =
+        Date.now() + chosenDays * 24 * 3600 * 1000;
+      for (const scope of chosen)
+        grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
+      localStorage.setItem("hp-grants", JSON.stringify(grants));
+    } catch (e) {}
+    let profile = {};
+    try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
+    let appSigner = null;
+    if (chosen.length) {
+      const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
+      const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
+      // A live cached signer for exactly the chosen scopes needs no
+      // passkey. Custody is only for issuing a new signer.
+      if (cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x))) {
+        log("reusing app signer for " + app);
+        return sdkReply({ fid: session.fid, custody: session.custody,
+          displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
+          verified: !!profile.twitter, app, appSigner: appSignerMeta(cachedSigner),
+          sealedAppSigner: await sealAppSigner(cachedSigner, app, sdkReq.vaultPub) });
+      }
+      if (!(await requireCustody())) {
+        log("choose an account above to continue connecting " + app);
+        window.__sdkRetry = () => handleSdkReq();
+        return;
+      }
+      const seed = A.rand(32);
+      const { pub } = await A.signerKeys(seed);
+      const nonce = Math.floor(Date.now() / 1000);
+      log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
+      try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+        signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
+        scopes: chosenTypes, ttl: chosenDays * 86400, nonce })).message); }
+      catch (e) {
+        if (String(e.message).includes("rate_limit")) {
+          $("statusLine").textContent = "Too many new app permissions in a minute. Wait 60 seconds and connect again.";
+          return sdkReply(null, "rate limited, retry in 60 seconds");
+        }
+        throw e;
+      }
+      appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
+        exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
+      try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
+        const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
+        labels[appSigner.pub] = app + " app signer · " + new Date().toLocaleDateString();
+        localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
+      } catch (e) {}
+    }
+    return sdkReply({ fid: session.fid, custody: session.custody,
+      displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
+      verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner),
+      sealedAppSigner: await sealAppSigner(appSigner, app, sdkReq.vaultPub) });
+  }
+  if (sdkReq.type === "cast.publish") {
+    const text = String(sdkReq.text || "").slice(0, 320);
+    if (!text) return sdkReply(null, "empty cast");
+    pendingParent = {
+      ...(sdkReq.parentFid && sdkReq.parentHash
+        ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
+      ...(sdkReq.quoteFid && sdkReq.quoteHash
+        ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}),
+    };
+    {
+      const vault = await vaultSigner(app, "cast.publish");
+      if (!vault) return sdkReply(null, "consent-required");
+      const built = await H.buildCast({ signerSeed: vault.seed, signerPub: vault.pub,
+        fid: BigInt(session.fid), text,
+        ...(sdkReq.parentFid && sdkReq.parentHash
+          ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
+        ...(sdkReq.parentUrl ? { parentUrl: sdkReq.parentUrl } : {}),
+        ...(sdkReq.embedUrl && !sdkReq.parentFid ? { embedUrl: sdkReq.embedUrl } : {}),
+        ...(sdkReq.quoteFid ? { quoteFid: BigInt(sdkReq.quoteFid), quoteHash: sdkReq.quoteHash } : {}) });
+      const r = await submit(built.message);
+      return sdkReply({ hash: r.hash || A.hex(built.hash), text, fid: session.fid });
+    }
+    // SDK casts sign only with the scoped vault signer. The legacy
+    // device-signer cast panel must never also fire for an SDK
+    // request: that was the double-post, one cast per signer.
+    return sdkReply(null, "consent-required");
+  }
+  const submitSdk = async (built) => {
+    const r = await submit(built.message);
+    return { hash: r.hash || A.hex(built.hash), fid: session.fid };
+  };
+  if (sdkReq.type === "profile.read") {
+    const fid = Number(sdkReq.fid || session.fid);
+    const profile = (await nodeProfile(fid)).profile || {};
+    return sdkReply({ fid, profile });
+  }
+  if (sdkReq.type === "profile.update") {
+    const fields = [[1,"pfp",sdkReq.pfp],[2,"display name",sdkReq.displayName],
+      [3,"bio",sdkReq.bio],[5,"url",sdkReq.url],[7,"location",sdkReq.location],
+      [10,"banner",sdkReq.banner]]
+      .filter(f => typeof f[2] === "string" && f[2].length);
+    if (!fields.length) return sdkReply(null, "no profile fields");
+    const vault = await vaultSigner(app, "profile.update");
+    if (!vault) return sdkReply(null, "consent-required");
+    for (const [type,,value] of fields) {
+      await submit((await H.buildUserData({ signerSeed: vault.seed,
+        signerPub: vault.pub, fid: BigInt(session.fid),
+        userDataType: type, value: String(value).slice(0, 256) })).message);
+      await sleep(1100);
+    }
+    const profile = (await nodeProfile(session.fid)).profile || {};
+    return sdkReply({ fid: session.fid, profile });
+  }
+  if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||
+      sdkReq.type === "reaction.remove") {
+    const verb = sdkReq.type === "reaction.like" ? "like"
+      : sdkReq.type === "cast.recast" ? "recast" : "remove your reaction from";
+    const vault = await vaultSigner(app, sdkReq.type);
+    if (!vault) return sdkReply(null, "consent-required");
+    return sdkReply(await submitSdk(await H.buildReaction({
+      signerSeed: vault.seed, signerPub: vault.pub,
+      fid: BigInt(session.fid),
+      reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
+      targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
+      remove: sdkReq.type === "reaction.remove" })));
+  }
+  if (sdkReq.type === "link.follow" || sdkReq.type === "link.unfollow") {
+    const verb = sdkReq.type === "link.follow" ? "follow" : "unfollow";
+    const vault = await vaultSigner(app, sdkReq.type);
+    if (!vault) return sdkReply(null, "consent-required");
+    return sdkReply(await submitSdk(await H.buildLink({
+      signerSeed: vault.seed, signerPub: vault.pub,
+      fid: BigInt(session.fid), targetFid: BigInt(sdkReq.targetFid),
+      remove: sdkReq.type === "link.unfollow" })));
+  }
+  if (sdkReq.type === "cast.remove") {
+    const vault = await vaultSigner(app, "cast.remove");
+    if (!vault) return sdkReply(null, "consent-required");
+    return sdkReply(await submitSdk(await H.buildCastRemove({
+      signerSeed: vault.seed, signerPub: vault.pub,
+      fid: BigInt(session.fid), targetHash: sdkReq.targetHash })));
+  }
+  return sdkReply(null, "unknown request type");
+}
+function showStep() {
+  const accountMode = location.hash.includes("account=1");
+  const stage = session && !session.fid ? "stepRegister"
+    : sdkStage === "consent" ? "none"
+    : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
+    : sdkReq ? "stepStart"
+    : !session ? "stepStart"
+    : accountMode ? "stepKeys"
+    : !profileDone ? "stepProfile" : "stepHome";
+  for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
+                    "stepCast","stepVerify","stepKeys","stepPairDone"])
+    $(id).style.display = id === stage ? "block" : "none";
+  const hasBundle = !!load();
+  $("unlock").style.display = "block";
+  // Known account here: creating another invites orphan FIDs.
+  $("create").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
+  $("create").className = hasBundle ? "secondary" : "";
+  if (hasBundle || knownAccounts().length) $("create").style.display = "none";
+  $("ftueNote").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
+  $("unlock").textContent = (hasBundle || knownAccounts().length)
+    ? "Continue with passkey" : "I already have a Hyperpass ID";
+  $("haveElsewhere").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
+  $("otherWays").style.display = sdkReq && sdkStage !== "account-options" ? "none" : "";
+  $("startTitle").innerHTML = sdkReq
+    ? (sdkStage === "passkey" ? "<b>Authorize this device and browser</b>"
+       : (hasBundle || knownAccounts().length) ? "<b>Confirm it's you</b>" : "<b>Get your Hyperpass ID</b>")
+    : hasBundle ? "<b>Welcome back</b>" : "<b>Get your Hyperpass ID</b>";
+  if (sdkReq) {
+    $("authHeadline").textContent =
+      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    $("authIntro").textContent = session && !session.fid
+      ? "Your passkey and keys are ready. Register to mint your FID, then connect."
+      : sdkStage === "consent"
+      ? "Choose what " + String(sdkReq.app || "this app").slice(0, 64) + " can do."
+      : sdkStage === "passkey"
+      ? "Your passkey unlocks custody to issue the app signer you just approved."
+      : session && session.fid
+      ? "Signed in to Hyperpass as FID " + session.fid + "."
+      : "";
+  } else if (location.hash.includes("account=1")) {
+    $("authHeadline").innerHTML = "Account <span>settings</span>";
+    $("authIntro").textContent = session && session.fid
+      ? "FID " + session.fid : "Unlock to manage your account.";
+  } else {
+    $("authHeadline").innerHTML = hasBundle
+      ? "Your <span>Hypersnap</span> account" : "Hyper<span>pass</span>";
+    $("authIntro").textContent = hasBundle
+      ? (session ? "Signed in." : "Welcome back. Unlock to continue.")
+      : "";
+  }
+  $("startHint").textContent = "";
+  renderAccountSwitch();
+  $("statusLine").style.display = !session ? "none" : "";
+  $("statusLine").textContent = !session ? ""
+    : !session.fid ? "Keys ready. One step left: register."
+    : "Signed in as FID " + session.fid;
+}
+async function refreshProfile() {
+  if (!session || !session.fid) return;
+  try {
+    const r = await nodeProfile(session.fid);
+    profileDone = !!(r.profile && r.profile.display);
+    const xs = $("xStatus");
+    if (xs) xs.textContent = r.profile && r.profile.twitter
+      ? "X verified: @" + r.profile.twitter : "X: not verified";
+    if (r.profile && r.profile.twitter) {
+      $("menuVerify").style.display = "none";
+      $("xVerifiedNote").style.display = "block";
+      $("xVerifiedNote").textContent = "X verified: @" + r.profile.twitter +
+        ". Re-verify lives in Settings.";
+      try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+        sv.verified = true; sv.handle = r.profile.twitter;
+        localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+    }
+    if (profileDone && !$("displayName").value) {
+      $("displayName").value = r.profile.display;
+      $("bio").value = r.profile.bio || "";
+    }
+  } catch (e) { /* relay offline: keep current stage */ }
+  showStep();
+  applyPendingCast();
+}
+function setSession(s, how) {
+  session = s;
+  try {
+    if (s) localStorage.setItem("hs-session", JSON.stringify({
+      signerSeed: A.hex(s.signerSeed),
+      custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
+      exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+    else localStorage.removeItem("hs-session");
+  } catch (e) {}
+  if (!s) profileDone = false;
+  showStep();
+  applyPendingCast();
+  if (s && s.fid) { refreshProfile(); handleSdkReq();
+    if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
+
+  $("register").disabled = !(s && !s.fid);
+  $("cast").disabled = !(s && s.fid);
+  $("profile").disabled = !(s && s.fid);
+  $("reseal").disabled = !s;
+  $("xStart").disabled = !(s && s.fid);
+  if (s) {
+    log("unlocked via " + how);
+    log("custody " + s.custody);
+    log("signer  " + A.hex(s.signerPub));
+    log("fid     " + (s.fid || "pending registration"));
+    if (window.opener) window.opener.postMessage(
+      { type: "hs-auth-session", custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null },
+      ALLOWED_ORIGINS[0]);
+  }
+}
+
+function askConfirm(message) {
+  return new Promise(resolve => {
+    $("confirmText").textContent = message;
+    $("confirmScopes").innerHTML = "";
+    $("confirmYes").textContent = "Yes, do it";
+    $("confirmBox").style.display = "block";
+    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };
+    $("confirmNo").onclick = () => { $("confirmBox").style.display = "none"; resolve(false); };
+  });
+}
+async function prfOutput(credentialId) {
+  const opts = { publicKey: {
+    challenge: A.rand(32), rpId: location.hostname,
+    userVerification: "required", timeout: 120000,
+    extensions: { prf: { eval: { first: PRF_SALT } } } } };
+  opts.publicKey.hints = ["hybrid", "client-device"];
+  if (credentialId) opts.publicKey.allowCredentials =
+    [{ type: "public-key", id: A.unb64(credentialId),
+       transports: ["internal", "hybrid", "usb", "ble", "nfc"] }];
+  const cred = await navigator.credentials.get(opts);
+  const ext = cred.getClientExtensionResults();
+  const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
+  return { credentialId: A.b64(new Uint8Array(cred.rawId)),
+           prf: out ? new Uint8Array(out) : null };
+}
+async function bundleFromKeys(custodyPriv, entropy) {
+  const custody = A.custodyAddress(custodyPriv);
+  const j = { v: 2, custodyPriv: A.hex(custodyPriv) };
+  if (entropy) j.entropy = A.hex(entropy);
+  return { custody, plain: A.enc.encode(JSON.stringify(j)) };
+}
+const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
+function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
+async function ensureDeviceSigner(s) {
+  if (!s || !s.custodyPriv) return s;
+  const key = deviceSignerKey(s.custody);
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
+  if (!local || !local.seed || !local.pub) {
+    const seed = A.rand(32), kp = await A.signerKeys(seed);
+    local = { seed: A.hex(seed), pub: A.hex(kp.pub), exp: 0,
+      created: new Date().toISOString(), label: navigator.userAgent.slice(0, 80) };
+    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+  }
+  const legacySeed = s.signerSeed, legacyPub = s.signerPub;
+  s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
+  if (!s.fid) return s;
+  try {
+    const live = (await relay("/api/signers?fid=" + s.fid)).signers || [];
+    const mine = live.find(x => x.key === local.pub);
+    if (mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now() + 86400000)) {
+      local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
+      try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      log("device signer active " + local.pub.slice(0,10) + "…");
+      return s;
+    }
+    log("minting device signer for this device and browser…");
+    await submit((await H.buildKeyAdd({ custodyPriv: s.custodyPriv,
+      signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
+      scopes: DEVICE_SCOPES, ttl: 7 * 86400,
+      nonce: Math.floor(Date.now() / 1000) })).message);
+    local.exp = Date.now() + 30 * 86400000;
+    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    log("device signer minted " + local.pub.slice(0,10) + "…");
+  } catch (e) {
+    log("device signer deferred: " + e.message);
+    if (legacySeed && legacyPub && A.hex(legacyPub) !== local.pub) {
+      s.signerSeed = legacySeed; s.signerPub = legacyPub;
+      log("using legacy shared signer until device signer can be minted");
+    }
+  }
+  return s;
+}
+async function hmacSha512(key, data) {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
+}
+const SECP_N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
+async function custodyFromEntropy(entropy) {
+  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0, same as MetaMask, so the
+  // seed phrase imports to this custody address in standard wallets.
+  const phrase = await mnemonicFromEntropy(entropy);
+  const seedKey = await crypto.subtle.importKey("raw", A.enc.encode(phrase),
+    "PBKDF2", false, ["deriveBits"]);
+  const seed = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: A.enc.encode("mnemonic"), iterations: 2048, hash: "SHA-512" },
+    seedKey, 512));
+  let I = await hmacSha512(A.enc.encode("Bitcoin seed"), seed);
+  let priv = I.slice(0, 32), chain = I.slice(32);
+  const path = [44, 60, 0, 0, 0];
+  for (let depth = 0; depth < path.length; depth++) {
+    const idx = path[depth];
+    const hardened = depth < 3;
+    const data = new Uint8Array(37);
+    if (hardened) { data.set(priv, 1); }
+    else {
+      data.set(A.custodyPubkey(priv), 0);
+    }
+    new DataView(data.buffer).setUint32(33, hardened ? idx + 0x80000000 : idx);
+    I = await hmacSha512(chain, data);
+    const child = (BigInt("0x" + A.hex(I.slice(0, 32))) + BigInt("0x" + A.hex(priv))) % SECP_N;
+    priv = A.unhex(child.toString(16).padStart(64, "0"));
+    chain = I.slice(32);
+  }
+  return priv;
+}
+async function sessionFromBundle(plain, meta) {
+  const j = JSON.parse(A.dec.decode(plain));
+  const s = { custodyPriv: A.unhex(j.custodyPriv),
+           signerSeed: j.signerSeed ? A.unhex(j.signerSeed) : null,
+           entropy: j.entropy ? A.unhex(j.entropy) : null,
+           custody: meta.custody,
+           signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
+           fid: meta.fid || null, legacyBundle: !!j.signerSeed };
+  return ensureDeviceSigner(s);
+}
+
+$("create").onclick = async () => {
+  if (!originGuard()) return;
+  try {
+    if (load() && !(await askConfirm("A bundle already exists here. Replace it? The old keys are gone."))) return;
+    log("creating passkey...");
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: A.rand(32),
+      rp: { name: "Hypersnap Auth (prototype)" },
+      user: { id: A.rand(16), name: "hyperpass-new-account", displayName: "Hyperpass new account" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: PRF_SALT } } } } });
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    const prfEnabled = !!(ext.prf && ext.prf.enabled);
+    log("passkey created, PRF enabled: " + prfEnabled + ", asking for PRF output...");
+    const { prf } = await prfOutput(credentialId);
+    const entropy = A.rand(32);
+    const custodyPriv = await custodyFromEntropy(entropy);
+    const { custody, plain } = await bundleFromKeys(custodyPriv, entropy);
+    const device = await ensureDeviceSigner({ custodyPriv, entropy, custody, fid: null });
+    const signerSeed = device.signerSeed, signerPub = device.signerPub;
+    const salt = A.rand(16), code = A.recoveryCode();
+    const rec = { v: 2, credentialId, salt: A.b64(salt), custody,
+                  signerPub: A.hex(signerPub), fid: null,
+                  created: new Date().toISOString(), prfSealed: null,
+                  recoverySealed: null, passphraseSealed: null };
+    if (prf) {
+      const key = await A.aesKeyFromSecret(prf, salt, "hs-auth-bundle-v1");
+      rec.prfSealed = await A.seal(key, plain, "custody:" + custody);
+      log("bundle sealed with passkey PRF key");
+    } else {
+      log("WARNING: this passkey provider returned no PRF output.");
+      log("Bundle is recovery-code only until a passphrase is set.");
+      $("noPrf").style.display = "block";
+    }
+    const rkey = await A.aesKeyFromRecovery(code, salt);
+    rec.recoverySealed = await A.seal(rkey, plain, "custody:" + custody);
+    save(rec);
+    $("codeOut").textContent = code;
+    $("recovery").style.display = "block";
+    setSession({ custodyPriv, signerSeed, custody, signerPub, entropy }, "create");
+    await uploadBundle(rec);
+  } catch (e) { log("create failed: " + e.message); }
+};
+
+async function resolveFid(rec) {
+  if (rec.fid) return rec;
+  try {
+    const r = await relay("/api/native-account?custody=" + rec.custody);
+    if (r.fid) { rec.fid = r.fid; save(rec); log("recovered FID " + r.fid + " for this custody"); }
+  } catch (e) {}
+  return rec;
+}
+async function unlockWithPasskey(onlyCredentialId) {
+  if (!originGuard()) return;
+  try {
+    let rec = load();
+    // No local bundle (incognito, new browser profile, cleared storage):
+    // discoverable passkey assertion, then fetch the encrypted bundle the
+    // relay stores under that credential ID. Ciphertext only, PRF decrypts.
+    const { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
+    if (!prf) return log("no PRF output from this passkey provider.");
+    if (!rec || rec.credentialId !== credentialId) {
+      rec = await relay("/api/bundle/" + credentialId);
+      save(rec);
+      log("found your account bundle for this passkey");
+    }
+    if (!rec.prfSealed) {
+      log("this bundle has no PRF seal. Use your passphrase or recovery code.");
+      $("startHint").textContent =
+        "This passkey cannot unlock the account (no PRF support). " +
+        "Open Other ways in and use your passphrase or recovery code.";
+      return false;
+    }
+    const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
+    const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
+    const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+    if (unlocked.legacyBundle) {
+      const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
+      rec.v = 2;
+      rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
+      save(rec);
+      log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
+    }
+    setSession(unlocked, "passkey");
+    uploadBundle(rec); // keep relay copy current so incognito discovery works
+    return true;
+  } catch (e) {
+    log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
+    if (sdkReq) sdkStage = "account-options";
+    showPanel("stepStart"); showStep();
+    if (typeof isInAppBrowser === "function" && isInAppBrowser()) {
+      $("startHint").textContent =
+        "No passkey found here. Bring your account from another device, open this in your browser, or use recovery below. Creating a new account makes a second FID.";
+      $("stranded").style.display = "block";
+    } else {
+      $("startHint").textContent = "";
+    }
+    if (sdkReq && sdkReq.app) {
+      $("copyAppLink").textContent = "Copy " + sdkReq.app + " link";
+      $("openInBrowser").textContent = "Open " + sdkReq.app + " in Safari";
+    }
+    return false;
+  }
+}
+$("unlock").onclick = () => unlockWithPasskey();
+$("haveElsewhere").onclick = () => {
+  $("stranded").style.display = "block";
+  $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("bringAccount").click();
+};
+function renderAccountSwitch() {
+  const box = $("accountSwitch"); if (!box) return;
+  rememberAccount(load());
+  const current = load();
+  const others = knownAccounts().filter(a => !current || a.custody !== current.custody);
+  box.innerHTML = "";
+  for (const a of others) {
+    const b = document.createElement("button");
+    b.className = "secondary";
+    b.textContent = "Switch to FID " + (a.fid || a.custody.slice(0, 10) + "...");
+    b.onclick = async () => {
+      session = null; setSession(null);
+      const ok = await unlockWithPasskey(a.credentialId);
+      if (!ok) renderAccountSwitch();
+    };
+    box.appendChild(b);
+  }
+  $("switchAccount").style.display =
+    (others.length || (!current && !knownAccounts().length)) ? "none" : "";
+  if (!current && !knownAccounts().length) return;
+  const bring = document.createElement("button");
+  bring.className = "secondary";
+  bring.textContent = "Add an account to this device from another device";
+  bring.onclick = () => {
+    $("stranded").style.display = "block";
+    $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("bringAccount").click();
+  };
+  box.appendChild(bring);
+}
+function switchAccount() {
+  session = null; setSession(null);
+  try { localStorage.removeItem(STORE); } catch (e) {}
+  showPanel("stepStart"); showStep(); renderAccountSwitch();
+  $("startHint").textContent = "Pick the passkey for the account you want. Each FID has its own passkey here, no code or phrase needed.";
+  unlockWithPasskey();
+}
+$("switchAccount").onclick = switchAccount;
+$("menuSwitch").onclick = switchAccount;
+$("settingsSwitch").onclick = switchAccount;
+async function requireCustody() {
+  if (session && session.custodyPriv) return true;
+  log("confirm with your passkey to continue");
+  if (sdkReq) { sdkStage = "passkey"; showStep(); }
+  const ok = await unlockWithPasskey();
+  if (ok && sdkReq) sdkStage = null;
+  return ok;
+}
+
+async function sealWithPassphrase(passphrase) {
+  if (!session || !session.custodyPriv) throw new Error("unlock first");
+  if (!passphrase || passphrase.length < 12)
+    throw new Error("passphrase needs 12+ characters");
+  const rec = load();
+  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+  const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt));
+  rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  save(rec);
+  await uploadBundle(rec);
+  log("bundle sealed with passphrase (passphrase itself never leaves this popup)");
+}
+$("setPassphrase").onclick = async () => {
+  try {
+    await sealWithPassphrase($("newPassphrase").value);
+    $("newPassphrase").value = "";
+    $("passNote").textContent = "Passphrase set. You can unlock with it under Other ways in.";
+  } catch (e) { $("passNote").textContent = e.message; }
+};
+$("setPassphraseSettings").onclick = async () => {
+  try {
+    if (!(await requireCustody())) return;
+    await sealWithPassphrase($("settingsPassphrase").value);
+    $("settingsPassphrase").value = "";
+    $("keysNote").textContent = "Passphrase set. It unlocks under Other ways in and is never sent to the server.";
+    showPanel("stepKeys");
+  } catch (e) { $("keysNote").textContent = e.message; }
+};
+$("passUnlock").onclick = async () => {
+  try {
+    const rec = load();
+    if (!rec) return log("no bundle here yet.");
+    if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
+    const key = await A.aesKeyFromPassphrase($("passphrase").value, A.unb64(rec.salt));
+    const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
+    $("passphrase").value = "";
+    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passphrase");
+  } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
+};
+
+$("recover").onclick = async () => {
+  try {
+    const rec = load();
+    if (!rec) return log("no bundle here yet.");
+    const code = $("code").value.trim().toUpperCase();
+    const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
+    const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
+    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "recovery code");
+  } catch (e) { log("recovery failed: wrong code or damaged bundle"); }
+};
+
+
+async function relay(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("relay " + r.status));
+  return j;
+}
+async function uploadBundle(rec) {
+  try {
+    if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
+    rec.updatedAt = Date.now();
+    const recJson = JSON.stringify(rec);
+    const digest = A.hex(new Uint8Array(await crypto.subtle.digest("SHA-256", A.enc.encode(recJson))));
+    const statement = "hyperpass-bundle-v1 cid=" + rec.credentialId + " sha256=" + digest;
+    const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
+    await relay("/api/bundle/" + rec.credentialId, { method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recJson, sig }) });
+    log("ciphertext stored locally + relay");
+  } catch (e) { log("ciphertext stored locally; relay upload failed: " + e.message); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function submit(message) {
+  return relay("/api/submit", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: A.hex(message) }) });
+}
+function mineInWorker(custody, anchorHash, bits) {
+  return new Promise((resolve, reject) => {
+    const src = "importScripts('" + location.origin + "/auth-crypto.js','" +
+      location.origin + "/hypersnap.js');" +
+      "onmessage=e=>{const d=e.data;const t=Date.now();" +
+      "const nonce=HSHypersnap.minePow(HSAuth.unhex(d.custody),HSAuth.unhex(d.anchor),d.bits," +
+      "n=>postMessage({progress:n}));postMessage({nonce,ms:Date.now()-t});};";
+    let w;
+    try { w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); }
+    catch (e) { return reject(e); }
+    const started = Date.now();
+    $("mineBox").style.display = "block";
+    w.onmessage = e => {
+      if (e.data.progress) {
+        const n = e.data.progress;
+        // Expected tries 2^bits; bar shows chance solved by now.
+        const pct = Math.min(97, Math.round(100 * (1 - Math.exp(-n / Math.pow(2, bits)))));
+        $("mineBar").style.width = Math.max(2, pct) + "%";
+        $("mineStats").textContent = n.toLocaleString() + " tries · " +
+          Math.round((Date.now() - started) / 1000) + "s · " + pct + "% of the way there on average";
+      } else {
+        w.terminate();
+        $("mineBar").style.width = "100%";
+        $("mineStats").textContent = "Puzzle solved. Minting your FID…";
+        resolve(e.data);
+      }
+    };
+    w.onerror = e => { w.terminate(); reject(new Error(e.message || "worker failed")); };
+    w.postMessage({ custody, anchor: anchorHash, bits });
+  });
+}
+$("register").onclick = async () => {
+  if (!session || session.fid) return;
+  if (!(await requireCustody())) return;
+  showStep();
+  if (!(await askConfirm("Register a real Hypersnap FID for custody " + session.custody +
+      "?\n\nOne FID per custody address, no rotation in the current release. " +
+      "This is the identity your passkey bundle controls."))) return;
+  $("register").disabled = true;
+  try {
+    let fid = null;
+    try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+    catch (e) { /* not registered yet */ }
+    if (!fid) {
+      const info = await relay("/api/registration-info");
+      if (!info.active) throw new Error("native registration not active on relay node");
+      log("anchor height " + info.anchorBlockHeight + ", mining " +
+          info.minDifficultyBits + "-bit proof of work...");
+      const { nonce, ms } = await mineInWorker(session.custody.slice(2),
+        info.anchorBlockHash, info.minDifficultyBits);
+      log("PoW mined: nonce " + nonce + " in " + (ms / 1000).toFixed(1) + "s");
+      const onboard = H.buildNativeOnboard({ custodyPriv: session.custodyPriv,
+        anchorHeight: info.anchorBlockHeight, anchorHash: A.unhex(info.anchorBlockHash),
+        bits: info.minDifficultyBits, nonce });
+      const r = await submit(onboard.message);
+      log("NativeOnboard submitted, hash " + r.hash + "; polling for FID...");
+      for (let i = 0; i < 90 && !fid; i++) {
+        await sleep(1000);
+        try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+        catch (e) { /* not yet */ }
+      }
+      if (!fid) throw new Error("FID not assigned within 90s; press Register again to resume");
+    }
+    log("*** FID " + fid + " ***");
+    session.fid = fid;
+    const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
+    log("adding signer via gasless KEY_ADD...");
+    const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+      signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
+      scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
+    await submit(ka.message);
+    let active = false;
+    for (let i = 0; i < 90 && !active; i++) {
+      await sleep(1000);
+      const r = await relay("/api/signers?fid=" + fid).catch(() => ({ signers: [] }));
+      active = r.signers.some(x => x.key === A.hex(session.signerPub));
+    }
+    log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
+    setSession(session, "registration");
+    if (await askConfirm("Create a passkey labeled fid-" + fid + " now?\n\nYour first passkey was made before the FID existed, so it has a generic label. This one shows the FID in your passkey picker.")) {
+      await $("reseal").onclick();
+    }
+  } catch (e) {
+    log("register failed: " + e.message);
+    $("register").disabled = !(session && !session.fid);
+  }
+};
+$("cast").onclick = async () => {
+  if (!session || !session.fid) return;
+  const text = $("castText").value.trim();
+  if (!text) return log("cast text is empty");
+  if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
+  try {
+    const c = await H.buildCast({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid), text,
+      ...(pendingParent || {}) });
+    const r = await submit(c.message);
+    log("cast submitted, hash " + r.hash + "; reading back...");
+    // SDK callers get their answer on submit. Waiting for read-back here
+    // risks the SDK timing out and repeating the cast via the popup.
+    if (sdkReq) { sdkReply({ hash: r.hash, text, fid: session.fid }); return; }
+    for (let i = 0; i < 60; i++) {
+      await sleep(1000);
+      try {
+        const got = await nodeCast(session.fid, r.hash);
+        log('read-back ok: FID ' + got.fid + ' "' + got.text + '"');
+        $("castText").value = ""; pendingCast = null;
+        if (sdkReq) sdkReply({ hash: r.hash, text: got.text, fid: got.fid });
+        else if (window.opener) { window.opener.postMessage({ type: "hs-cast-done", hash: r.hash, text: got.text, fid: got.fid }, "*"); window.close(); }
+        return;
+      } catch (e) { /* not yet */ }
+    }
+    log("cast not readable within 60s; it may still land");
+  } catch (e) { log("cast failed: " + e.message); }
+};
+
+$("profile").onclick = async () => {
+  if (!session || !session.fid) return;
+  const fields = [[2, $("displayName").value.trim(), "display name"],
+                  [3, $("bio").value.trim(), "bio"]].filter(f => f[1]);
+  if (!fields.length) return log("enter a display name first");
+  if (!(await askConfirm("Set profile on FID " + session.fid + "?\n\n" +
+      fields.map(f => f[2] + ": " + f[1]).join("\n")))) return;
+  try {
+    for (const [type, value, label] of fields) {
+      const m = await H.buildUserData({ signerSeed: session.signerSeed,
+        signerPub: session.signerPub, fid: BigInt(session.fid),
+        userDataType: type, value });
+      await submit(m.message);
+      log(label + " submitted: " + value);
+      await sleep(1100);
+    }
+    for (let i = 0; i < 30; i++) {
+      await sleep(1000);
+      const r = await nodeProfile(session.fid).catch(() => null);
+      if (r && fields.every(f => Object.values(r.profile).includes(f[1]))) {
+        log("profile read-back ok: " + JSON.stringify(r.profile));
+        profileDone = true; showStep();
+        return;
+      }
+    }
+    log("profile not readable within 30s; it may still land");
+  } catch (e) { log("profile failed: " + e.message); }
+};
+
+$("import").onclick = () => {
+  try {
+    const rec = JSON.parse($("importJson").value.trim());
+    if (!rec.custody || !rec.signerPub || !rec.recoverySealed)
+      throw new Error("not a bundle record");
+    save(rec);
+    log("bundle imported for custody " + rec.custody + " fid " + (rec.fid || "pending"));
+    log("unlock with your recovery code, then create a passkey on this device");
+  } catch (e) { log("import failed: " + e.message); }
+};
+$("reseal").onclick = async () => {
+  if (!session) return;
+  if (!originGuard()) return;
+  try {
+    if (!session.custodyPriv && !(await requireCustody())) return;
+    log("creating passkey for " + location.hostname + "...");
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: A.rand(32),
+      rp: { name: "Hypersnap Auth" },
+      user: { id: A.rand(16), name: "fid-" + (session.fid || "pending"),
+              displayName: "Hypersnap FID " + (session.fid || "") },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "required" },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: PRF_SALT } } } } });
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    const { prf } = await prfOutput(credentialId);
+    if (!prf) {
+      log("no PRF output; bundle unchanged, recovery code still works");
+      $("noPrf").style.display = "block";
+      $("noPrf").scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const rec = load();
+    const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+    const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
+    rec.credentialId = credentialId;
+    rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
+    rec.fid = session.fid || rec.fid;
+    save(rec);
+    log("bundle re-sealed with passkey for " + location.hostname);
+    await uploadBundle(rec);
+  } catch (e) { log("re-seal failed: " + e.message); }
+};
+
+$("xStart").onclick = async () => {
+  if (!session || !session.fid) return;
+  const handle = $("xHandle").value.trim().replace(/^@/, "");
+  if (!handle) return log("enter your X handle first");
+  try {
+    // Signed locally by the FID's signer. No code is issued and nothing
+    // is stored on any server: the X post carries the whole proof.
+    const statement = "hypersnap-x-link-v1 fid=" + session.fid +
+      " handle=" + handle.toLowerCase();
+    const sig = A.hex(await A.signerSign(session.signerSeed, A.enc.encode(statement)));
+    const postText = "Linking my Hypersnap FID " + session.fid + " to @" +
+      handle + ". Proof: " + sig;
+    $("xStep").style.display = "block";
+    $("xInstructions").innerHTML = "Post this from @" + handle +
+      ", then paste the post URL below:<br><b>" + postText + "</b><br>" +
+      '<a target="_blank" style="color:#ffd23f" href="https://x.com/intent/post?text=' +
+      encodeURIComponent(postText) + '">Tap to post it on X</a>';
+    localStorage.setItem("hs-x-verify", JSON.stringify({ handle, postText }));
+    log("signed X-link proof for @" + handle + " (nothing stored server-side)");
+  } catch (e) {
+    log("X proof failed: " + e.message);
+    $("xInstructions").innerHTML = "<b style='color:#ff7b7b'>Could not make proof: " +
+      e.message + "</b>";
+  }
+};
+$("xCheck").onclick = async () => {
+  const fid = (session && session.fid) || (load() && load().fid);
+  if (!fid) return log("no FID yet: finish setup first");
+  try {
+    const r = await relay("/api/x-verify", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fid, url: $("xPostUrl").value.trim() }) });
+    log("X account verified: @" + r.handle + " for FID " + r.fid);
+    try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+      sv.verified = true; sv.handle = r.handle;
+      localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+    if (!session) {
+      $("stepVerify").innerHTML = "<p><b>X account verified: @" + r.handle +
+        "</b><br>Unlock with your passkey to write it to your profile.</p>";
+      return;
+    }
+    const m = await H.buildUserData({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid),
+      userDataType: 8, value: r.handle.toLowerCase() });
+    await submit(m.message);
+    log("twitter handle written to profile: " + r.handle);
+    await sleep(1100);
+    const cast = await H.buildCast({ signerSeed: session.signerSeed,
+      signerPub: session.signerPub, fid: BigInt(session.fid),
+      text: "X account linked: @" + r.handle + " " + r.postUrl });
+    const cr = await submit(cast.message);
+    log("link cast posted: " + cr.hash);
+    $("stepVerify").innerHTML = "<p><b>X account verified: @" + r.handle +
+      "</b><br>Linked to FID " + r.fid + ". The handle is now on your Hypersnap profile.</p>";
+  } catch (e) {
+    log("X verify failed: " + e.message);
+    $("xInstructions").innerHTML += "<br><b style='color:#ff7b7b'>Check failed: " +
+      e.message + "</b>";
+  }
+};
+
+function goHome() {
+  try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "null");
+    if (sv && sv.verified) $("menuVerify").style.display = "none"; } catch (e) {}
+  showStep();
+}
+document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
+  if (location.hash.includes("account=1")) window.close(); else goHome();
+});
+if (location.hash.includes("account=1"))
+  document.querySelectorAll(".backHome").forEach(b => b.style.display = "none");
+async function loadSigners() {
+  const el = $("signerList"); if (!el) return;
+  if (!session || !session.fid) {
+    el.textContent = "Unlock your account to see permissions.";
+    log("permissions: no session yet"); return;
+  }
+  el.textContent = "Loading signers for FID " + session.fid + "…";
+  log("permissions: loading signers");
+  try {
+    const r = await Promise.race([relay("/api/signers?fid=" + session.fid), new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))]);
+    const now = Math.floor(Date.now()/1000);
+    const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
+    el.innerHTML = live.length ? "" : "No active app signers.";
+    $("signerCount").textContent = live.length ? "(" + live.length + " active)" : "";
+    const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
+    const mine = session.signerPub ? A.hex(session.signerPub) : "";
+    if (live.length > 1) {
+      const all = document.createElement("button");
+      all.textContent = "Revoke all except this device";
+      all.onclick = async () => {
+        if (!(await requireCustody())) return;
+        let done = 0;
+        for (const sg of live) {
+          if (sg.key === mine) continue;
+          try {
+            await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+              signerSeed: session.signerSeed, signerPub: session.signerPub,
+              fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+            done++; log("revoked " + sg.key.slice(0,10) + "… (" + done + ")");
+          } catch (e) { log("revoke failed " + sg.key.slice(0,10) + "…: " + e.message); break; }
+          await sleep(1100);
+        }
+        log("revoke all done: " + done + " removed");
+        loadSigners();
+      };
+      el.appendChild(all);
+    }
+    for (const sg of live) {
+      const row = document.createElement("div");
+      const exp = sg.expiresAt ? new Date(sg.expiresAt*1000).toLocaleDateString() : "no expiry";
+      const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
+      row.textContent = (sg.key === mine ? "This device · " : labels[sg.key] ? labels[sg.key] + " · " : (sg.scopes||[]).length >= 8 ? "Other device · " : "App · ") +
+        sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
+        " until " + exp + " ";
+      const b = document.createElement("button");
+      b.textContent = "Revoke"; b.className = "secondary";
+      b.style.cssText = "width:auto;padding:6px 12px";
+      b.onclick = async () => {
+        if (!(await requireCustody())) return;
+        await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+          signerSeed: session.signerSeed, signerPub: session.signerPub,
+          fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+        log("revoked " + sg.key.slice(0,10) + "…"); row.remove(); loadSigners();
+      };
+      row.appendChild(b); el.appendChild(row);
+    }
+  } catch (e) { el.textContent = "Could not load signers: " + e.message;
+    log("signers load failed: " + e.message); }
+}
+loadSigners();
+if (location.hash.includes("settings=1")) showPanel("stepKeys");
+if (location.hash.includes("profile=1")) {
+  try {
+    const draft = JSON.parse(localStorage.getItem("hp-profile-draft") || "null");
+    if (draft) {
+      if (draft.displayName) $("displayName").value = draft.displayName;
+      if (draft.bio) $("bio").value = draft.bio;
+    }
+  } catch (e) {}
+  showPanel("stepProfile");
+  const save = $("profile"); if (save) save.disabled = false;
+}
+const closeBtn = $("closeSettings");
+if (closeBtn) closeBtn.onclick = () => window.close();
+function showPanel(id) {
+  currentPanel = id;
+  if (id === "stepKeys") loadSigners();
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone"])
+    $(p).style.display = p === id ? "block" : "none";
+}
+$("pairPasskey").onclick = async () => {
+  await $("reseal").onclick();
+  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
+  else showPanel("stepHome");
+};
+$("pairContinue").onclick = () => {
+  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
+  else showPanel("stepHome");
+};
+$("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
+$("returnIndex").onclick = () => {
+  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
+  else location.href = "index.html";
+};
+$("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
+$("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
+function verifyState() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("hs-x-verify") || "null"); } catch (e) {}
+  const codeOut = !!(saved && saved.code && !saved.verified);
+  $("xHandle").style.display = codeOut ? "none" : "block";
+  $("xStart").style.display = codeOut ? "none" : "block";
+  $("xReset").style.display = codeOut ? "block" : "none";
+  if (saved && saved.verified) {
+    $("stepVerify").querySelector("p").innerHTML =
+      "<b>X account verified: @" + saved.handle + "</b><br>Linked to your FID.";
+  }
+}
+$("xReset").onclick = () => {
+  localStorage.removeItem("hs-x-verify");
+  $("xHandle").value = ""; $("xPostUrl").value = "";
+  $("xInstructions").textContent = "Start again: enter your handle and get a code.";
+  verifyState();
+};
+$("downloadBundle").onclick = () => {
+  const rec = load(); if (!rec) return;
+  const text = JSON.stringify({ ...rec, exportedAt: new Date().toISOString(),
+    recoveryGen: rec.recoveryGen || 1 }, null, 2);
+  $("bundleOut").value = text;
+  $("bundleOut").style.display = "block";
+  $("copyBundle").style.display = "block";
+  try {
+    const blob = new Blob([text], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "hypersnap-bundle-fid-" + (rec.fid || "pending") + ".json";
+    a.click();
+  } catch (e) {}
+  $("keysNote").textContent = "Your encrypted bundle is shown below. " +
+    "Save it somewhere safe. On another device: import it, unlock " +
+    "with your recovery code, then create a passkey on that device.";
+};
+$("copyBundle").onclick = async () => {
+  $("bundleOut").select();
+  try { await navigator.clipboard.writeText($("bundleOut").value);
+    $("keysNote").textContent = "Bundle copied.";
+  } catch (e) {
+    document.execCommand && document.execCommand("copy");
+    $("keysNote").textContent = "Bundle selected. Copy it with Cmd+C.";
+  }
+};
+$("newRecovery").onclick = async () => {
+  if (!session) return;
+  if (!(await requireCustody())) return;
+  if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
+  const code = A.recoveryCode();
+  const rec = load();
+  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+  rec.v = 2;
+  const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
+  rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
+  rec.recoveryGen = (rec.recoveryGen || 1) + 1;
+  save(rec); uploadBundle(rec);
+  $("codeOut").textContent = code;
+  $("recovery").style.display = "block";
+  showPanel("stepKeys");
+  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh bundle too: older bundles need the older code. Generation " + rec.recoveryGen + ".";
+  $("downloadBundle").click();
+  $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+$("exportKeys").onclick = async () => {
+  if (!session) return;
+  if (!(await requireCustody())) return;
+  if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
+  const phrase = await mnemonicFromEntropy(session.entropy || session.custodyPriv);
+  $("keysOut").value =
+    "Seed phrase (24 words):\n" + phrase + "\n\n" +
+    "FID: " + (session.fid || "not registered") + "\n" +
+    "Custody address: " + session.custody + "\n" +
+    "Custody private key: 0x" + A.hex(session.custodyPriv) + "\n" +
+    "Signer public key: " + A.hex(session.signerPub);
+  showPanel("stepKeys");
+  $("keysOut").style.display = "block";
+  $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("keysNote").textContent = session.entropy
+    ? "Write the seed phrase down offline. It is a standard BIP39 phrase: " +
+      "importing it in MetaMask or another Farcaster client recovers this custody account. Keep it secret."
+    : "Write the seed phrase down offline. This account predates standard derivation: " +
+      "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
+      "Use the private key in standard wallets. Keep both secret.";
+};
+
+async function mnemonicFromEntropy(entropy) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
+  const bits = [];
+  for (const b of entropy) for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
+  for (let i = 7; i >= 0; i--) bits.push((hash[0] >> i) & 1);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 11) {
+    let idx = 0;
+    for (let j = 0; j < 11; j++) idx = (idx << 1) | bits[i + j];
+    words.push(window.BIP39_WORDS[idx]);
+  }
+  return words.join(" ");
+}
+
+async function ecdhKeyPair() {
+  return crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+}
+async function ecdhShared(priv, pubB64) {
+  const pub = await crypto.subtle.importKey("raw", A.unb64(pubB64),
+    { name: "ECDH", namedCurve: "P-256" }, false, []);
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "ECDH", public: pub }, priv, 256));
+}
+async function pairCode(shared, pairId) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256",
+    A.concat(shared, A.enc.encode(pairId))));
+  return String(((h[0] << 16) | (h[1] << 8) | h[2]) % 1000000).padStart(6, "0");
+}
+async function pairIdFor(token) {
+  return A.hex(new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", A.enc.encode(token)))).slice(0, 32);
+}
+$("openInBrowser").onclick = () => {
+  const url = (sdkReq && sdkReq.appUrl) || document.referrer || location.origin;
+  // Escape the in-app webview. x-safari-https forces Safari on iOS;
+  // if the scheme is ignored, the copy button below is the fallback.
+  location.href = url.replace(/^https:\/\//, "x-safari-https://");
+  setTimeout(() => { $("openInBrowser").textContent =
+    "Still here? Copy the link below and paste in Safari"; }, 1500);
+};
+$("copyAppLink").onclick = async () => {
+  const url = (sdkReq && sdkReq.appUrl) || document.referrer || location.origin;
+  try { await navigator.clipboard.writeText(url);
+    $("copyAppLink").textContent = "Copied. Paste it in Safari or Chrome"; }
+  catch (e) { $("copyAppLink").textContent = url; }
+};
+$("bringAccount").onclick = async () => {
+  try {
+    const token = A.b64(A.rand(24));
+    const pairId = await pairIdFor(token);
+    const kp = await ecdhKeyPair();
+    await relay("/api/pair-request", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: pairId,
+        pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+    const url = location.origin + location.pathname + "#pair-approve=" + token;
+    const ownScreen = matchMedia("(pointer: coarse)").matches && innerWidth < 700;
+    if (!ownScreen) {
+      const qr = qrcode(0, "M"); qr.addData(url); qr.make();
+      $("bringQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+      $("bringQr").style.display = "block";
+    }
+    $("bringAccount").disabled = true;
+    for (const id of ["openInBrowser", "copyAppLink", "strandedBrowserLink"]) $(id).style.display = "none";
+    $("bringAccount").textContent = "Waiting for your other device…";
+    $("bringNote").innerHTML =
+      "Open the link on the device that has your Hyperpass ID and approve there. " +
+      "Stay here, this page finishes by itself. Expires in 5 minutes." +
+      (ownScreen ? "" : "<br><br>Or scan this code with that device:");
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      navigator.share({ title: "Add my Hyperpass account to this device", url }).catch(() => {});
+    } else {
+      try { await navigator.clipboard.writeText(url);
+        $("bringNote").innerHTML += " Link copied, paste it on your other device."; } catch (e) {}
+    }
+    const cp = $("copyPairLink"); cp.style.display = "block";
+    cp.onclick = async () => {
+      try { await navigator.clipboard.writeText(url); cp.textContent = "Pairing link copied"; }
+      catch (e) { cp.textContent = url; }
+    };
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      cp.textContent = "Share pairing link";
+      cp.onclick = () => navigator.share({ title: "Hyperpass pairing", url }).catch(() => {});
+    }
+    let sealed = null, otherPub = null, shown = false;
+    for (let i = 0; i < 150 && !sealed; i++) {
+      await sleep(2000);
+      const st = await relay("/api/pair/" + pairId).catch(() => null);
+      if (st && st.desktopPub && !shown) {
+        shown = true;
+        const sh = await ecdhShared(kp.privateKey, st.desktopPub);
+        $("bringNote").innerHTML = "Your other device is here. Code <b style='font-size:28px'>" +
+          await pairCode(sh, pairId) + "</b><br>Approve there if the codes match.";
+      }
+      if (st && st.sealed) { sealed = st.sealed; otherPub = st.pub; }
+    }
+    if (!sealed) { $("bringAccount").disabled = false;
+      $("bringAccount").textContent = "Add my account to this device";
+      return log("pairing expired. Tap Add my account to this device again."); }
+    const shared = await ecdhShared(kp.privateKey, otherPub);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-pair-v1");
+    const data = JSON.parse(A.dec.decode(await A.open(key, sealed, "pair:" + pairId)));
+    save(data.rec);
+    localStorage.removeItem("hs-session");
+    setSession(await ensureDeviceSigner({ custodyPriv: A.unhex(data.keys.custodyPriv),
+      signerSeed: null, entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
+      custody: data.rec.custody, signerPub: null, fid: data.rec.fid }), "pairing");
+    log("account added to this device as FID " + data.rec.fid);
+    $("bringAccount").disabled = false;
+    showPanel("stepPairDone");
+    if (sdkReq) {
+      $("pairContinue").style.display = "block";
+      $("pairContinue").onclick = () => handleSdkReq();
+    }
+  } catch (e) { log("bring account failed: " + e.message); }
+};
+let pendingPairApprove = null;
+async function approvePairing(token) {
+  const pairId = await pairIdFor(token);
+  const kp = await ecdhKeyPair();
+  await relay("/api/pair-request", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, role: "desktop",
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  let otherPub = null;
+  for (let i = 0; i < 150 && !otherPub; i++) {
+    const st = await relay("/api/pair/" + pairId).catch(() => null);
+    if (st && st.pub) otherPub = st.pub;
+    else await sleep(2000);
+  }
+  if (!otherPub) return log("pairing expired. Show the QR again on the other device.");
+  const shared = await ecdhShared(kp.privateKey, otherPub);
+  const code = await pairCode(shared, pairId);
+  if (!session || !session.fid) {
+    pendingPairApprove = token;
+    $("approvePair").style.display = "block";
+    return log("Unlock your account here, then tap Approve pairing. Code " + code + " must match the other device.");
+  }
+  if (!(await askConfirm("Send FID " + session.fid + " to your other device?\n\nConfirm it shows code " + code + ".")))
+    return log("pairing denied");
+  if (!(await requireCustody())) return;
+  const rec = load();
+  const plain = A.enc.encode(JSON.stringify({
+    rec: { ...rec, fid: session.fid },
+    keys: { custodyPriv: A.hex(session.custodyPriv),
+            entropy: session.entropy ? A.hex(session.entropy) : null } }));
+  const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-pair-v1");
+  const sealed = await A.seal(key, plain, "pair:" + pairId);
+  await relay("/api/pair-seal", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, sealed,
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  $("approvePair").style.display = "none";
+  log("Approved. Now go back to the app page on your other device or in-app browser. It finishes connecting there by itself. Nothing else to do here.");
+}
+$("approvePair").onclick = async () => {
+  if (!pendingPairApprove) return;
+  $("approvePair").textContent = "Unlocking…";
+  if (!session || !session.fid) {
+    const ok = await unlockWithPasskey();
+    if (!ok) { $("approvePair").textContent = "Approve pairing for my other device"; return; }
+  }
+  $("approvePair").textContent = "Approve pairing for my other device";
+  approvePairing(pendingPairApprove);
+};
+$("showQr").onclick = async () => {
+  const rec = load(); if (!rec || !session) return;
+  const token = A.b64(A.rand(24));
+  const pairId = A.hex(await crypto.subtle.digest("SHA-256", A.enc.encode(token))
+    .then(b => new Uint8Array(b))).slice(0, 32);
+  const kp = await ecdhKeyPair();
+  await relay("/api/pair-request", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, role: "desktop",
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  const url = location.origin + location.pathname + "#pair=" + token;
+  const qr = qrcode(0, "M"); qr.addData(url); qr.make();
+  $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+  $("qrBox").style.display = "block";
+  $("keysNote").textContent = "Scan with your phone. Then approve here. Expires in 5 minutes.";
+  let phonePub = null;
+  for (let i = 0; i < 150; i++) {
+    await sleep(2000);
+    const st = await relay("/api/pair/" + pairId).catch(() => null);
+    if (st && st.requested && st.pub) { phonePub = st.pub; break; }
+    if (i === 149) return log("pairing expired, show QR again");
+  }
+  const shared = await ecdhShared(kp.privateKey, phonePub);
+  const code = await pairCode(shared, pairId);
+  if (!(await askConfirm("A phone wants to join FID " + session.fid +
+      ".\n\nConfirm the phone shows code " + code + ". Approve?")))
+    return log("pairing denied");
+  if (!(await requireCustody())) return;
+  const plain = A.enc.encode(JSON.stringify({
+    rec: { ...rec, fid: session.fid },
+    keys: { custodyPriv: A.hex(session.custodyPriv),
+            entropy: session.entropy ? A.hex(session.entropy) : null } }));
+  const key = await A.aesKeyFromSecret(shared,
+    new Uint8Array(16), "hyperpass-pair-v1");
+  const sealed = await A.seal(key, plain, "pair:" + pairId);
+  await relay("/api/pair-seal", { method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: pairId, sealed,
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+  $("keysNote").textContent = "Sent. Finish on your phone: create a passkey there.";
+  log("pairing sent to phone");
+};
+
+$("reverify").onclick = () => {
+  try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
+    delete sv.verified; delete sv.code;
+    localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
+  $("xPostUrl").value = "";
+  showPanel("stepVerify"); verifyState();
+  $("xInstructions").textContent = "Re-verifying does not create a new FID. " +
+    "Make a signed proof post for the same or a different X handle, post it, paste the URL.";
+};
+async function signAction(message) {
+  const sig = await A.signerSign(session.signerSeed, A.enc.encode(message));
+  log("signed: " + message);
+  log("sig " + A.hex(sig));
+  return A.hex(sig);
+}
+
+window.addEventListener("message", async e => {
+  if (!ALLOWED_ORIGINS.includes(e.origin)) return;
+  const d = e.data || {};
+  if (d.type === "hs-sign-request") {
+    if (!session) return e.source.postMessage(
+      { type: "hs-sign-result", id: d.id, error: "locked" }, e.origin);
+    if (!(await askConfirm("Sign this action as your Hypersnap signer?\n\n" + d.message)))
+      return e.source.postMessage(
+        { type: "hs-sign-result", id: d.id, error: "denied" }, e.origin);
+    const sig = await signAction(d.message);
+    e.source.postMessage({ type: "hs-sign-result", id: d.id, sig,
+      signerPub: A.hex(session.signerPub), custody: session.custody }, e.origin);
+  }
+});
+log("version " + APP_VERSION);
+log("origin " + location.origin + (ORIGIN_OK ? " (passkey-capable)" : " (NOT passkey-capable)"));
+try {
+  const saved = JSON.parse(localStorage.getItem("hs-x-verify") || "null");
+  if (saved) {
+    $("xHandle").value = saved.handle;
+    if (saved.postText) $("xInstructions").innerHTML =
+      "Your signed proof post for @" + saved.handle +
+      " is ready above the fold in step order. Post it, then paste the post URL below.";
+  }
+} catch (e) {}
+  if (/iPhone|iPad/.test(navigator.userAgent)) $("iosHint").style.display = "block";
+const IN_APP_BROWSER = /Discord|Twitter|Instagram|Telegram|Farcaster|Warpcast|FBAN|FBAV|; wv\)/.test(navigator.userAgent) ||
+  (/iPhone|iPad/.test(navigator.userAgent) && !/Safari/.test(navigator.userAgent));
+if (IN_APP_BROWSER && !load()) {
+  $("stranded").style.display = "block";
+  if (sdkReq && sdkReq.app) {
+    $("copyAppLink").textContent = "Copy " + sdkReq.app + " link";
+    $("openInBrowser").textContent = "Open " + sdkReq.app + " in Safari";
+  }
+  log("in-app browser detected: passkeys may not be visible here");
+}
+try {
+  if (location.hash.startsWith("#import=")) {
+    const raw = location.hash.slice(8).replace(/-/g, "+").replace(/_/g, "/");
+    const rec = JSON.parse(atob(raw));
+    if (rec.custody && rec.recoverySealed) {
+      save(rec);
+      localStorage.removeItem("hs-session");
+      history.replaceState(null, "", location.pathname);
+      log("bundle imported from QR for FID " + (rec.fid || "pending"));
+      log("unlock with your recovery code below, then create a passkey on this device");
+    }
+  }
+} catch (e) { log("QR import failed: " + e.message); }
+readPendingCast();
+readSdkReq();
+if (location.hash.startsWith("#pair=")) {
+  const token = location.hash.slice(6);
+  history.replaceState(null, "", location.pathname);
+  (async () => {
+    try {
+      log("pairing: waiting for approval on your other device...");
+      const pairId = A.hex(new Uint8Array(await crypto.subtle.digest(
+        "SHA-256", A.enc.encode(token)))).slice(0, 32);
+      const kp = await ecdhKeyPair();
+      await relay("/api/pair-request", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: pairId,
+          pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) }) });
+      let sealed = null, desktopPub = null, shownCode = false;
+      for (let i = 0; i < 150 && !sealed; i++) {
+        await sleep(2000);
+        const st = await relay("/api/pair/" + pairId).catch(() => null);
+        if (st && st.desktopPub && !shownCode) {
+          shownCode = true;
+          const sh = await ecdhShared(kp.privateKey, st.desktopPub);
+          const c = await pairCode(sh, pairId);
+          document.querySelector("h1").textContent = "Pairing code " + c;
+          log("confirm desktop shows code " + c + ", then approve there");
+        }
+        if (st && st.sealed) { sealed = st.sealed; desktopPub = st.pub; }
+      }
+      if (!sealed) return log("pairing expired. Show the QR again on desktop.");
+      const shared = await ecdhShared(kp.privateKey, desktopPub);
+      const code = await pairCode(shared, pairId);
+      log("pairing code " + code + " (desktop should have shown the same)");
+      const key = await A.aesKeyFromSecret(shared,
+        new Uint8Array(16), "hyperpass-pair-v1");
+      const plain = await A.open(key, sealed, "pair:" + pairId);
+      const data = JSON.parse(A.dec.decode(plain));
+      save(data.rec);
+      localStorage.removeItem("hs-session");
+      setSession(await ensureDeviceSigner({ custodyPriv: A.unhex(data.keys.custodyPriv),
+        signerSeed: data.keys.signerSeed ? A.unhex(data.keys.signerSeed) : null,
+        entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
+        custody: data.rec.custody,
+        signerPub: data.rec.signerPub ? A.unhex(data.rec.signerPub) : null,
+        fid: data.rec.fid }), "pairing");
+      log("paired as FID " + data.rec.fid);
+      showPanel("stepPairDone");
+    } catch (e) { log("pairing failed: " + e.message); }
+  })();
+}
+try {
+  const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
+  const bundleRec = load();
+  if (saved && saved.exp > Date.now() &&
+      (!bundleRec || bundleRec.custody === saved.custody)) {
+    setSession({ custodyPriv: null,
+      signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
+      signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
+    log("session restored, no passkey needed");
+  } else if (saved) localStorage.removeItem("hs-session");
+} catch (e) {}
+handleSdkReq();
+if (location.hash.startsWith("#pair-approve=")) {
+  const token = location.hash.slice(14);
+  history.replaceState(null, "", location.pathname);
+  $("statusLine").textContent = "Your other device wants this account. Approving here sends it there.";
+  setTimeout(() => approvePairing(token).catch(e =>
+    log("pairing failed: " + e.message)), 100);
+}
+showStep();
+if (sdkReq && sdkReq.type === "identity.read" && !session) {
+  for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display="none"; }
+  setTimeout(() => unlockWithPasskey().catch(() => {
+    for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display=""; }
+  }), 50);
+}
+log(load() ? "bundle found. Unlock to continue." : "no bundle yet. Create a passkey to start.");
+if (!ORIGIN_OK) originGuard();
+if (window.opener) window.opener.postMessage({ type: "hs-auth-ready" }, ALLOWED_ORIGINS[0]);
+</script></body></html>

@@ -1,0 +1,37 @@
+# Hyperpass security backlog
+
+From Dec 16, 2026 review discussion. Ordered by risk reduction per effort.
+
+## Now
+1. DONE v1510 Dec 16: Signer iframe vault: app signer seed moves out of app-origin localStorage into a hidden iframe on the Hyperpass origin. App sends sign requests via postMessage, receives signatures only. Deletes app-XSS key exfiltration; XSS becomes temporary misuse while page is open, bounded by scope.
+DONE v1100 Dec 17: 2. Context binding in the vault: sign only for the granted app origin and scopes, validate message shape per scope.
+DONE v1400 Dec 17: 3. Shorter default app-signer TTL once silent signing no longer needs long-lived keys in app storage.
+DONE v1100 Dec 17: 4. SRI hashes for the SDK script tag, published per release, documented for app devs and in the agent prompt.
+DONE v1100 Dec 17: 5. Bundle generation stamp on export; recovery rotation forces fresh export. (v1/v2 mismatch lesson, Dec 16.)
+
+## Next
+6. Non-extractable WebCrypto keys for signers where browser support allows; key signs but cannot be exported even by signer-origin code.
+7. SDK verifies signer page hash against signed release manifest before opening popup/iframe. Trusted code vouches for next code.
+DONE v1100 Dec 17: 8. Rate and anomaly limits in the signer vault; cut off signature spam from a hijacked page.
+DONE v1400 Dec 17: 9. Least-privilege device signer scopes; today device signers are broad.
+DONE v1100 Dec 17: 10. Signer metadata labels (app, device, browser) so Settings revocation is legible.
+
+## Later, parked
+11. Reproducible builds, signed release manifest, transparency log of release hashes.
+12. Relay federation: auth relay / relay host naming, signed host roster, gossip hash-checking of served signer code, byte-identical signer code across hosts, differentiation on service only.
+13. Host economics: apps pay hosts per connect/submit in SNAP, users never pay; hosts likely Hypersnap validators. Free/self-host path always exists.
+14. Cross-domain bundle handoff (QR/popup sealed transfer) and related-origin passkey lane for cooperating hosts.
+15. Existing-FID delegation flow.
+16. External security review before promoting to production users.
+
+## Standing facts
+- Custody key never leaves signer origin; stolen app signer is scoped and expiring, cannot mint/revoke signers or move custody.
+- Possession of a signer key is permission within scope until expiry or revocation. No second check exists today.
+- SRI pins SDK code in the app page. It does not pin the signer page itself; items 7, 11, 12 close that side.
+
+## Added from external audit, Dec 16 2026
+17. Bundle redundancy: encrypted bundle copies beyond one relay (user devices, second relay, content-addressed storage). Relay loss plus no export currently locks out passkey-sealed bundle.
+DONE v1320 Dec 17: 18. PoW on low-end mobile: benchmark 22-bit hashcash in in-app browsers, move mining to a worker with progress, consider difficulty UX if phones stall.
+19. Node read resilience: caching, backoff, multi-node fallback if public REST nodes rate-limit or close CORS.
+20. Popup/storage-partitioning fallback paths for sandboxed embeds where popups or postMessage fail.
+DONE v1100 Dec 17: 21. Encrypted-seed vault for silent signing under storage partitioning: vault iframe generates a keypair in its partitioned storage, connect popup encrypts the scoped app signer seed to that public key, app stores ciphertext only, iframe decrypts and signs. Removes popup flash on Croptop post (v1520 fallback) without returning seed to app storage. Croptop post lands with v1520 but double-posted; Double-post root causes: legacy device-signer path v1000 and pendingCast leak v1310, retest pending.
