@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
+import { rateDecision } from "./ratelimit.js";
 
 const MAX_BODY = 262144;
 const BROAD_SCOPES = [1, 2, 3, 4, 5, 6, 11, 12];
@@ -132,6 +133,25 @@ export class PairingRoom extends DurableObject {
     await this.ctx.storage.put("pairing", rec);
     return rec;
   }
+
+  // Rate-limit buckets reuse this class under "ratelimit:" names, one
+  // object per bucket. Peek both buckets before recording either, so a
+  // refusal by one does not burn quota in the other. The small race
+  // between peek and record is acceptable for abuse control.
+  async ratePeek({ limit, windowMs }) {
+    const now = Date.now();
+    const decision = rateDecision(await this.ctx.storage.get("hits"), limit, now, windowMs);
+    await this.ctx.storage.put("hits", decision.hits);
+    return { ok: decision.ok, retryAfterMs: decision.retryAfterMs };
+  }
+  async rateRecord({ windowMs }) {
+    const now = Date.now();
+    const hits = rateDecision(await this.ctx.storage.get("hits"), Infinity, now, windowMs).hits;
+    hits.push(now);
+    await this.ctx.storage.put("hits", hits);
+    await this.ctx.storage.setAlarm(now + windowMs);
+    return { ok: true };
+  }
 }
 
 async function bundleWrite(request, env, cid, hypersnap) {
@@ -229,6 +249,24 @@ export default {
         if (!/^[0-9a-fA-F]{64}$/.test(String(body.pubkey || "")) ||
             !scopes.length || scopes.some(x => !allowed.includes(x)))
           return json(400, { error: "bad pubkey or scope" });
+        // Unauthenticated endpoint, so cap request creation: 10 per
+        // 5 minutes per IP, 3 per 5 minutes per signer pubkey. The
+        // pubkey cap doubles as the pending-request cap, since
+        // requests expire in 5 minutes. Raw IPs are never stored,
+        // only their hash names the bucket.
+        const ip = request.headers.get("cf-connecting-ip") ||
+          String(request.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+          "unknown";
+        const buckets = [
+          { stub: env.PAIRS.getByName("ratelimit:ip:" + await sha256Hex(ip)), limit: 10 },
+          { stub: env.PAIRS.getByName("ratelimit:pubkey:" + String(body.pubkey).toLowerCase()), limit: 3 },
+        ];
+        for (const bucket of buckets) {
+          const peek = await bucket.stub.ratePeek({ limit: bucket.limit, windowMs: 300000 });
+          if (!peek.ok) return json(429, { error: "rate limited",
+            retryAfterSeconds: Math.ceil(peek.retryAfterMs / 1000) });
+        }
+        for (const bucket of buckets) await bucket.stub.rateRecord({ windowMs: 300000 });
         const id = [...crypto.getRandomValues(new Uint8Array(24))]
           .map(b => b.toString(16).padStart(2, "0")).join("");
         const rec = { status: "pending", pubkey: String(body.pubkey).toLowerCase(),
