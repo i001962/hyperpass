@@ -232,8 +232,8 @@
     const data = concat(pVar(1, type), pVar(2, fid), pVar(3, timestamp || nowFc()),
       pVar(4, 1), pBytes(bodyField, body));
     const hash = blake3_20(data);
-    const sig = await signerSign(envelopeSeed || signerSeed, hash);
-    return envelope(data, sig, envelopePub || signerPub);
+    const sig = await signerSign(signerSeed, hash);
+    return envelope(data, sig, signerPub);
   }
   const castId = (fid, hash) => concat(pVar(1, fid), pBytes(2, unhex(hash)));
 
@@ -248,8 +248,8 @@
     const data = concat(pVar(1, 1), pVar(2, fid), pVar(3, timestamp || nowFc()),
       pVar(4, 1), pBytes(5, body));
     const hash = blake3_20(data);
-    const sig = await signerSign(envelopeSeed || signerSeed, hash);
-    return envelope(data, sig, envelopePub || signerPub);
+    const sig = await signerSign(signerSeed, hash);
+    return envelope(data, sig, signerPub);
   }
 
   async function buildUserData({ signerSeed, signerPub, fid, userDataType, value, timestamp }) {
@@ -257,8 +257,8 @@
     const data = concat(pVar(1, 11), pVar(2, fid), pVar(3, timestamp || nowFc()),
       pVar(4, 1), pBytes(12, body));
     const hash = blake3_20(data);
-    const sig = await signerSign(envelopeSeed || signerSeed, hash);
-    return envelope(data, sig, envelopePub || signerPub);
+    const sig = await signerSign(signerSeed, hash);
+    return envelope(data, sig, signerPub);
   }
 
   // Reaction type 1=like 2=recast. Message type 3=add 4=remove.
