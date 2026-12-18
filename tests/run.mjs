@@ -162,6 +162,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const baseArgs = { signerSeed: seed, signerPub: pub, fid: 4294967999n };
   for (const [name, fn] of [
     ["buildCast", () => H.buildCast({ ...baseArgs, text: "hi" })],
+    ["buildCast empty anchor", () => H.buildCast({ ...baseArgs, text: "",
+      parentUrl: "https://example.com/post/1", embedUrl: "https://example.com/post/1" })],
     ["buildReaction", () => H.buildReaction({ ...baseArgs, reactionType: 1,
       targetFid: 1n, targetHash: "aa".repeat(20) })],
     ["buildLink", () => H.buildLink({ ...baseArgs, reactionType: 1, targetFid: 1n })],

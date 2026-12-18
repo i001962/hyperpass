@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-smzQkI0U5XiqOJ6FocSWQB23LEIWfKpi8HdSJQ3Y3byB0Mr/YnWYRPZMnDJK0q92" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-ZmO6wvodLQS8GOlCQldaXT9dp+C1pkZZ0HSlCIKyv+8lqC0KWUEqtvFGw4QlAZLd" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -405,7 +405,14 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-smzQkI0U5XiqOJ6FocSWQB23LEIWfKpi8HdSJQ3Y3byB0Mr/YnWYRPZMnDJK0q92" crossorigin="anonymous"></script>
+            integrity="sha384-ZmO6wvodLQS8GOlCQldaXT9dp+C1pkZZ0HSlCIKyv+8lqC0KWUEqtvFGw4QlAZLd" crossorigin="anonymous"></script>
+
+Return redirect: append `&return=<https-url>` to the approve URL
+(`/auth?request=<id>&return=<url>`). After approval the browser
+redirects to that URL with `?hyperpass=approved&fid=<fid>` appended;
+denial appends `?hyperpass=denied`. Return URL must be https, no
+userinfo, no private or local hosts. Marker is a UX signal only;
+verify signer state through the poll endpoint, never trust marker.
 
 ## Pairing signer for popup-less surfaces
 
