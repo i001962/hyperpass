@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1510";
+const APP_VERSION = "v2026.12.18-1540";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1556,11 +1556,21 @@ function validReturnUrl(raw) {
   return u;
 }
 function pairingRedirect(status, fid) {
-  if (!pairingReturn) return;
-  const u = new URL(pairingReturn.href);
+  // Explicit return param wins. Fallback: pairing record context,
+  // which requesting app set to the page user came from, validated
+  // same way. Manual link always shown in case redirect is blocked.
+  const target = pairingReturn ||
+    validReturnUrl(pairingReq && pairingReq.context);
+  if (!target) return;
+  const u = new URL(target.href);
   u.searchParams.set("hyperpass", status);
   if (fid) u.searchParams.set("fid", String(fid));
-  setTimeout(() => { location.href = u.href; }, 800);
+  const done = $("pairingDone");
+  const a = document.createElement("a");
+  a.href = u.href; a.textContent = "Go back now";
+  a.style.cssText = "color:#7ee2a0;display:block;margin-top:8px";
+  done.appendChild(a);
+  setTimeout(() => { location.href = u.href; }, 1200);
 }
 async function approvePairingSigner(id) {
   const r = await relay("/api/pairing-signer/" + id);
@@ -1589,9 +1599,8 @@ $("pairingApprove").onclick = async () => {
   await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
     body: JSON.stringify({ status: "approved", fid: session.fid }) });
   $("pairingDone").style.display = "block";
-  $("pairingDone").textContent = pairingReturn
-    ? "Approved. Returning you now. Revoke anytime in Settings."
-    : "Approved. Go back to the post. Revoke anytime in Settings.";
+  $("pairingDone").textContent =
+    "Approved. Returning you now. Revoke anytime in Settings.";
   log("pairing signer approved for " + pairingReq.app);
   pairingRedirect("approved", session.fid);
 };
