@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1010";
+const APP_VERSION = "v2026.12.18-1100";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -733,7 +733,8 @@ async function handleSdkReqInner() {
 }
 function showStep() {
   const accountMode = location.hash.includes("account=1");
-  const stage = session && !session.fid ? "stepRegister"
+  const stage = currentPanel === "stepPairing" ? "stepPairing"
+    : session && !session.fid ? "stepRegister"
     : sdkStage === "consent" ? "none"
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
