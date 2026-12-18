@@ -88,6 +88,14 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="pairContinue" class="secondary" style="display:none">Continue to app without a passkey here</button>
 <button class="secondary backHome">Later</button>
 </div>
+<div id="stepPairing" style="display:none">
+<p><b>Approve pairing signer</b></p>
+<p id="pairingInfo" style="color:#aab4d8"></p>
+<p style="color:#ffd23f;font-size:13px">Experimental. Unaudited. Not production.</p>
+<button id="pairingApprove">Approve with passkey</button>
+<button id="pairingDeny" class="secondary">Deny</button>
+<p id="pairingDone" style="display:none;color:#7ee2a0"></p>
+</div>
 <div id="stepCast" style="display:none">
 <p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
 <textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
@@ -159,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.17-1640";
+const APP_VERSION = "v2026.12.18-0940";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -521,7 +529,7 @@ async function handleSdkReqInner() {
     if (SDK_IFRAME) sdkReply(null, "consent-required");
     return;
   }
-  const app = String(sdkReq.app || "an app").slice(0, 64);
+  const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
     const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
@@ -733,7 +741,7 @@ function showStep() {
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys","stepPairDone"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
   $("unlock").style.display = "block";
@@ -1532,8 +1540,51 @@ if (closeBtn) closeBtn.onclick = () => window.close();
 function showPanel(id) {
   currentPanel = id;
   if (id === "stepKeys") loadSigners();
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
     $(p).style.display = p === id ? "block" : "none";
+}
+let pairingReq = null;
+async function approvePairingSigner(id) {
+  const r = await relay("/api/pairing-signer/" + id);
+  if (r.status !== "pending") { log("pairing request " + r.status); return; }
+  pairingReq = { id, ...r };
+  const words = { "cast.publish": "post comments", "reaction.like": "like posts",
+    "link.follow": "follow accounts" };
+  $("pairingInfo").textContent = r.app + " on " + (r.context || "an app") +
+    " wants to " + r.scopes.map(x => words[x] || x).join(", ") +
+    " as you, for 7 days. The signer key lives only in that requesting app.";
+  showPanel("stepPairing");
+}
+$("pairingApprove").onclick = async () => {
+  if (!pairingReq) return;
+  if (!session || !session.fid) { log("unlock your account first"); showPanel("stepStart"); return; }
+  if (!(await requireCustody())) return;
+  const typeMap = { "cast.publish": 1, "reaction.like": 3, "link.follow": 5 };
+  await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+    signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
+    scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
+    nonce: Math.floor(Date.now() / 1000),
+    envelopeSeed: session.signerSeed, envelopePub: session.signerPub })).message);
+  const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
+  labels[pairingReq.pubkey] = pairingReq.app + " pairing signer · " + new Date().toLocaleDateString();
+  localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
+  await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
+    body: JSON.stringify({ status: "approved", fid: session.fid }) });
+  $("pairingDone").style.display = "block";
+  $("pairingDone").textContent = "Approved. Go back to the post. Revoke anytime in Settings.";
+  log("pairing signer approved for " + pairingReq.app);
+};
+$("pairingDeny").onclick = async () => {
+  if (!pairingReq) return;
+  await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
+    body: JSON.stringify({ status: "denied" }) });
+  $("pairingDone").style.display = "block";
+  $("pairingDone").textContent = "Denied. Nothing was granted.";
+};
+if (location.hash.startsWith("#pairing-approve=")) {
+  const id = location.hash.slice(13);
+  history.replaceState(null, "", location.pathname);
+  setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
 }
 $("pairPasskey").onclick = async () => {
   await $("reseal").onclick();

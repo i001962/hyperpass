@@ -112,6 +112,26 @@ export class PairingRoom extends DurableObject {
   async alarm() {
     await this.ctx.storage.deleteAll();
   }
+
+  async pairingCreate(rec) {
+    await this.ctx.storage.put("pairing", rec);
+    await this.ctx.storage.setAlarm(rec.expires);
+    return { ok: true };
+  }
+  async pairingGet() {
+    const rec = await this.ctx.storage.get("pairing");
+    if (!rec) return null;
+    if (rec.expires < Date.now() && rec.status === "pending") rec.status = "expired";
+    return rec;
+  }
+  async pairingDecide(status, fid) {
+    const rec = await this.pairingGet();
+    if (!rec || rec.status !== "pending") return rec;
+    rec.status = status;
+    if (fid) rec.fid = String(fid);
+    await this.ctx.storage.put("pairing", rec);
+    return rec;
+  }
 }
 
 async function bundleWrite(request, env, cid, hypersnap) {
@@ -201,6 +221,51 @@ export default {
         const pid = decodeURIComponent(url.pathname.slice("/api/pair/".length));
         const pair = await env.PAIRS.getByName(pid).poll();
         return pair ? json(200, pair) : json(404, { error: "pairing expired" });
+      }
+      if (url.pathname === "/api/pairing-signer/request" && request.method === "POST") {
+        const body = await readJson(request);
+        const allowed = ["cast.publish", "reaction.like", "link.follow"];
+        const scopes = Array.isArray(body.scopes) ? body.scopes : [];
+        if (!/^[0-9a-fA-F]{64}$/.test(String(body.pubkey || "")) ||
+            !scopes.length || scopes.some(x => !allowed.includes(x)))
+          return json(400, { error: "bad pubkey or scope" });
+        const id = [...crypto.getRandomValues(new Uint8Array(24))]
+          .map(b => b.toString(16).padStart(2, "0")).join("");
+        const rec = { status: "pending", pubkey: String(body.pubkey).toLowerCase(),
+          app: String(body.app || "an app").replace(/[<>"']/g, "").slice(0, 64),
+          context: String(body.context || body.site || "").slice(0, 200),
+          postId: String(body.postId || "").slice(0, 100), scopes,
+          expires: Date.now() + 300000 };
+        await env.PAIRS.getByName("pairing:" + id).pairingCreate(rec);
+        return json(200, { id, expires: rec.expires,
+          approveUrl: url.origin + "/auth#pairing-approve=" + id });
+      }
+      if (url.pathname.startsWith("/api/pairing-signer/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/pairing-signer/".length));
+        if (!/^[0-9a-f]{48}$/.test(id)) return json(404, { error: "not found" });
+        const stub = env.PAIRS.getByName("pairing:" + id);
+        if (request.method === "GET") {
+          const rec = await stub.pairingGet();
+          if (!rec) return json(200, { status: "expired" });
+          if (rec.status === "approved" && rec.fid) {
+            const typeMap = { "cast.publish": 1, "reaction.like": 3, "link.follow": 5 };
+            const live = await hypersnap.signers(rec.fid);
+            const ok = live.some(x => x.key === rec.pubkey &&
+              rec.scopes.every(sc => (x.scopes || []).includes(typeMap[sc])) &&
+              (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
+            if (!ok) return json(200, { status: "pending", app: rec.app,
+              context: rec.context, postId: rec.postId, scopes: rec.scopes, pubkey: rec.pubkey });
+          }
+          return json(200, { status: rec.status, app: rec.app, context: rec.context,
+            postId: rec.postId, scopes: rec.scopes, pubkey: rec.pubkey,
+            ...(rec.status === "approved" ? { fid: rec.fid } : {}) });
+        }
+        if (request.method === "POST") {
+          const body = await readJson(request);
+          const status = body.status === "approved" ? "approved" : "denied";
+          const rec = await stub.pairingDecide(status, body.fid);
+          return json(200, { status: rec ? rec.status : "expired" });
+        }
       }
       if (url.pathname === "/api/x-verify" && request.method === "POST") {
         return xVerify(request, hypersnap);
