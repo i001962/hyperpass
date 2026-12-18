@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1100";
+const APP_VERSION = "v2026.12.18-1310";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1582,10 +1582,18 @@ $("pairingDeny").onclick = async () => {
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = "Denied. Nothing was granted.";
 };
-if (location.hash.startsWith("#pairing-approve=")) {
-  const id = location.hash.slice("#pairing-approve=".length);
-  history.replaceState(null, "", location.pathname);
-  setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
+{
+  // Pairing approval entry: #pairing-approve=<id> direct link, or
+  // ?request=<id> from a host sign-in bridge. Extra query params
+  // (site, extension) are context only, never trusted for consent.
+  const q = new URLSearchParams(location.search);
+  const id = location.hash.startsWith("#pairing-approve=")
+    ? location.hash.slice("#pairing-approve=".length)
+    : q.get("request");
+  if (id && /^[0-9a-f]{48}$/.test(id)) {
+    history.replaceState(null, "", location.pathname);
+    setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
+  }
 }
 $("pairPasskey").onclick = async () => {
   await $("reseal").onclick();
