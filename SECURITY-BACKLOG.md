@@ -17,7 +17,7 @@ DONE v1400 Dec 17: 9. Least-privilege device signer scopes; today device signers
 DONE v1100 Dec 17: 10. Signer metadata labels (app, device, browser) so Settings revocation is legible.
 
 ## Later, parked
-11. Reproducible builds, signed release manifest, transparency log of release hashes.
+11. Reproducible builds, signed release manifest, transparency log. Manifest verification built Dec 18, off by default on dev channel: SDK configure({manifestKey}) enforces Ed25519-signed /.well-known/hyperpass-manifest.json, scripts/make-manifest.mjs signs with HYPERPASS_RELEASE_KEY held offline. Turn on at first public release. Transparency log still open.
 12. Relay federation: auth relay / relay host naming, signed host roster, gossip hash-checking of served signer code, byte-identical signer code across hosts, differentiation on service only.
 13. Host economics: apps pay hosts per connect/submit in SNAP, users never pay; hosts likely Hypersnap validators. Free/self-host path always exists.
 14. Cross-domain bundle handoff (QR/popup sealed transfer) and related-origin passkey lane for cooperating hosts.
