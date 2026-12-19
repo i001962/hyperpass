@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1640";
+const APP_VERSION = "v2026.12.18-1650";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1587,7 +1587,8 @@ async function approvePairingSigner(id) {
   if (r.status !== "pending") { log("pairing request " + r.status); return; }
   pairingReq = { id, ...r };
   const words = { "cast.publish": "post comments", "reaction.like": "like posts",
-    "link.follow": "follow accounts" };
+    "reaction.remove": "unlike posts", "link.follow": "follow accounts",
+    "link.unfollow": "unfollow accounts" };
   $("pairingInfo").textContent = r.app + " on " + (r.context || "an app") +
     " wants to " + r.scopes.map(x => words[x] || x).join(", ") +
     " as you, for 7 days. The signer key lives only in that requesting app.";
@@ -1602,7 +1603,7 @@ $("pairingApprove").onclick = async () => {
     bridgeResult(false, null); return;
   }
   if (!(await requireCustody())) return;
-  const typeMap = { "cast.publish": 1, "reaction.like": 3, "link.follow": 5 };
+  const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
   await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
     signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
     scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
@@ -1650,11 +1651,13 @@ if (new URLSearchParams(location.search).get("bridge") === "1" &&
     if (e.source !== window.parent) return;
     if (d.type !== "croptop:review") return;
     if (!/^https:\/\//.test(e.origin)) return;
-    if (!/^[0-9a-f]{48}$/.test(String(d.request || ""))) return;
-    if (!["connect", "approve"].includes(d.action)) return;
+    if (!["connect", "approve", "settings"].includes(d.action)) return;
+    if (d.action !== "settings" &&
+        !/^[0-9a-f]{48}$/.test(String(d.request || ""))) return;
     bridgeCtx = { nonce: d.nonce, origin: e.origin, action: d.action,
       site: d.site, extension: d.extension, postId: d.postId,
       account: d.account || null };
+    if (d.action === "settings") { showPanel("stepKeys"); return; }
     approvePairingSigner(d.request)
       .catch(err => log("bridge review failed: " + err.message));
   });
