@@ -23,6 +23,7 @@ await writeFile(path.join(publicDir, "_headers"), `/*
   Access-Control-Allow-Origin: *
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
+  Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*
   Referrer-Policy: no-referrer
   Cache-Control: no-cache, no-transform
 `);
