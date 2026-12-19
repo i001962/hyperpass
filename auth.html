@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1156";
+const APP_VERSION = "v2026.12.19-1204";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1873,13 +1873,16 @@ async function approvePairingSigner(id) {
     " as you, for 7 days. The signer key lives only in that requesting app.";
   showPanel("stepPairing");
 }
-$("pairingApprove").onclick = async () => {
+$("pairingApprove").onclick = async () => { try { await pairingApproveInner(); } catch (e) { log("pairing approve failed: " + e.message); $("pairingDone").style.display = "block"; $("pairingDone").textContent = "Approve failed: " + e.message; } };
+async function pairingApproveInner() {
   if (!pairingReq) return;
   if (!session || !session.fid) { log("unlock your account first"); showPanel("stepStart"); return; }
   if (bridgeCtx && bridgeCtx.account &&
       String(session.fid) !== String(bridgeCtx.account)) {
-    log("account mismatch: bridge expects " + bridgeCtx.account);
-    bridgeResult(false, null); return;
+    // User switched account in this dialog: that is the point of
+    // Use a different account. Adopt the new account for the result.
+    log("account switched in dialog: " + bridgeCtx.account + " -> " + session.fid);
+    bridgeCtx.account = session.fid;
   }
   if (!(await requireCustody())) return;
   const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
