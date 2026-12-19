@@ -4,7 +4,10 @@ import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 
 const MAX_BODY = 262144;
-const BROAD_SCOPES = [1, 2, 3, 4, 5, 6, 11, 12];
+// Device signer scopes. Bundle write accepts any live signer holding
+// these; requiring verify scope 12 broke framed/partitioned sessions
+// whose fresh device signer never carries it.
+const DEVICE_SCOPES = [1, 2, 3, 4, 5, 6, 11];
 
 function json(status, value) {
   return new Response(JSON.stringify(value), {
@@ -165,7 +168,7 @@ async function bundleWrite(request, env, cid, hypersnap) {
   if (!ok && rec.fid) {
     const signers = await hypersnap.signers(rec.fid);
     for (const signer of signers) {
-      if (BROAD_SCOPES.every((scope) => signer.scopes.includes(scope)) &&
+      if (DEVICE_SCOPES.every((scope) => signer.scopes.includes(scope)) &&
           await verifyEd25519(signer.key, statement, sig)) {
         ok = true;
         break;
