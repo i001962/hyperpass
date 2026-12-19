@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1630";
+const APP_VERSION = "v2026.12.18-1640";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1187,6 +1187,7 @@ async function uploadBundle(rec) {
   try {
     if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
     rec.updatedAt = Date.now();
+    if (session.signerPub) rec.signerPub = A.hex(session.signerPub);
     const recJson = JSON.stringify(rec);
     const digest = A.hex(new Uint8Array(await crypto.subtle.digest("SHA-256", A.enc.encode(recJson))));
     const statement = "hyperpass-bundle-v1 cid=" + rec.credentialId + " sha256=" + digest;
