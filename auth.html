@@ -125,6 +125,8 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site address</button>
+<button id="publishSite" style="display:none">Publish hello page</button>
+<button id="openSite" class="secondary" style="display:none">Open your site</button>
 </div>
 <button id="returnIndex">Go to your Hyperpass ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
@@ -217,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0037";
+const APP_VERSION = "v2026.12.19-0050";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -987,38 +989,85 @@ async function refreshProfile() {
   showStep();
   applyPendingCast();
 }
-// Read-only site address, derived from the unlocked bundle entropy.
-// Shown only on the account home, never in an app consent flow, and
-// nothing is published or signed here.
-let siteNameFor = null;
+// Site address, derived from the unlocked bundle entropy. Shown
+// only on the account home, never in an app consent flow. The
+// pointer starts unpublished; one tap signs a record to the generic
+// hello page, and apps can later move it to a real site.
+const SITE_HELLO_CID = "bafybeiaqnw4qqhnwshdudixarbessxl6ylqrzrt7ih7lfy4blvnyufxzve";
+let siteNameFor = null, siteRecord = null;
+function renderSiteState() {
+  const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
+  if (!siteRecord) {
+    note.textContent = "Derived from your recovery phrase. Not published yet.";
+    publish.style.display = ""; open.style.display = "none";
+  } else if (siteRecord.value === "/ipfs/" + SITE_HELLO_CID) {
+    note.textContent = "Live with the hello page. Apps can publish a real site here.";
+    publish.style.display = "none"; open.style.display = "";
+  } else {
+    note.textContent = "Live. An app has published a site here.";
+    publish.style.display = "none"; open.style.display = "";
+  }
+}
 async function renderSiteName() {
   const box = $("siteBox"), input = $("siteName"),
     note = $("siteNote"), copy = $("copySiteName");
   if (!session || sdkReq) {
     box.style.display = "none"; input.value = ""; siteNameFor = null;
+    siteRecord = null;
     return;
   }
   box.style.display = "";
   if (!session.entropy) {
     input.value = ""; copy.disabled = true;
+    $("publishSite").style.display = "none";
+    $("openSite").style.display = "none";
     note.textContent = "This account predates site derivation, so it has no site address yet.";
     return;
   }
   const entropy = session.entropy;
   if (siteNameFor === entropy && input.value) return;
   input.value = "Deriving…"; copy.disabled = true;
-  note.textContent = "Derived from your recovery phrase. Not published yet.";
+  note.textContent = "Derived from your recovery phrase.";
   try {
     const { deriveSiteName } = await import("./site-key.js");
     const { ipnsName } = await deriveSiteName(entropy, 0);
     if (!session || session.entropy !== entropy) return;
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
+    try { siteRecord = await relay("/api/site-record/" + ipnsName); }
+    catch (e) { siteRecord = null; }
+    if (!session || session.entropy !== entropy) return;
+    renderSiteState();
   } catch (e) {
     if (!session || session.entropy !== entropy) return;
     input.value = "";
     note.textContent = "Could not derive your site address: " + e.message;
   }
+}
+async function publishHelloSite() {
+  const btn = $("publishSite"), note = $("siteNote");
+  if (!session || !session.entropy) return;
+  btn.disabled = true; note.textContent = "Publishing…";
+  try {
+    const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
+      await import("./site-key.js");
+    const key = await deriveSiteKey(session.entropy, 0);
+    const validity = new Date(Date.now() + 30 * 86400e3)
+      .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
+    const record = await signIpnsRecord(key, {
+      value: "/ipfs/" + SITE_HELLO_CID, validity,
+      sequence: (siteRecord ? siteRecord.sequence : 0) + 1,
+      ttlNs: 300_000_000_000,
+    });
+    const envelope = ipnsRecordEnvelope(record);
+    const body = { name: key.ipnsName,
+      record: btoa(String.fromCharCode(...envelope)) };
+    siteRecord = await relay("/api/site-record",
+      { method: "POST", body: JSON.stringify(body) });
+    renderSiteState();
+  } catch (e) {
+    note.textContent = "Publish failed: " + e.message;
+  } finally { btn.disabled = false; }
 }
 function setSession(s, how) {
   session = s;
@@ -1901,7 +1950,12 @@ $("copySiteName").onclick = async () => {
   if (!input.value) return;
   try { await navigator.clipboard.writeText(input.value); }
   catch (e) { input.select(); document.execCommand("copy"); }
-  $("siteNote").textContent = "Copied. Derived from your recovery phrase. Not published yet.";
+  $("siteNote").textContent = "Copied.";
+};
+$("publishSite").onclick = publishHelloSite;
+$("openSite").onclick = () => {
+  const name = $("siteName").value;
+  if (name) window.open("https://" + name + ".ipns.dweb.link/", "_blank");
 };
 $("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };

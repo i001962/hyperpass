@@ -95,6 +95,29 @@ export async function signIpnsRecord(siteKey, { value, validity, sequence, ttlNs
   return { data, signature, value, validity, sequence, ttlNs };
 }
 
+// Protobuf IpnsEntry envelope (signatureV2 + data), the bytes IPNS
+// routing stores. Fields: 1 value, 3 validityType, 4 validity,
+// 5 sequence, 6 ttl, 8 signatureV2, 9 data. The public key is not
+// included; it is recoverable from the identity-multihash name.
+export function ipnsRecordEnvelope(record) {
+  const varint = n => {
+    n = BigInt(n); const out = [];
+    while (n >= 128n) { out.push(Number(n & 127n) | 128); n >>= 7n; }
+    out.push(Number(n)); return out;
+  };
+  const field = (num, bytes) => [...varint((num << 3) | 2), ...varint(bytes.length), ...bytes];
+  const fieldVar = (num, n) => [...varint(num << 3), ...varint(n)];
+  return new Uint8Array([
+    ...field(1, enc.encode(record.value)),
+    ...fieldVar(3, 0),
+    ...field(4, enc.encode(record.validity)),
+    ...fieldVar(5, record.sequence),
+    ...fieldVar(6, record.ttlNs),
+    ...field(8, record.signature),
+    ...field(9, record.data),
+  ]);
+}
+
 export async function verifyIpnsRecord(publicKey, record) {
   const key = await crypto.subtle.importKey('raw', publicKey, { name: 'Ed25519' }, false, ['verify']);
   const toSign = new Uint8Array([...enc.encode('ipns-signature:'), ...record.data]);

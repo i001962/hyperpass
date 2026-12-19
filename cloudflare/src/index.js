@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
+import { verifySiteRecord, pushToRouting } from "./site-record.js";
 
 const MAX_BODY = 262144;
 // Device signer scopes. Bundle write accepts any live signer holding
@@ -66,6 +67,30 @@ export class BundleStore extends DurableObject {
     }
     await this.ctx.storage.put("bundle", rec);
     return { status: 200, stored: rec.credentialId };
+  }
+
+  // Site records reuse this class under "site:<ipns name>" and the
+  // "site:index" singleton listing names for daily republishing.
+  async siteGet() {
+    return (await this.ctx.storage.get("site")) || null;
+  }
+  async sitePut(rec) {
+    const old = await this.siteGet();
+    if (old && rec.sequence <= old.sequence)
+      return { status: 409, error: "sequence must increase", sequence: old.sequence };
+    await this.ctx.storage.put("site", rec);
+    return { status: 200, sequence: rec.sequence };
+  }
+  async siteIndexAdd(name) {
+    const names = (await this.ctx.storage.get("names")) || [];
+    if (!names.includes(name)) {
+      names.push(name);
+      await this.ctx.storage.put("names", names);
+    }
+    return names.length;
+  }
+  async siteIndexList() {
+    return (await this.ctx.storage.get("names")) || [];
   }
 }
 
@@ -345,6 +370,33 @@ export default {
       if (url.pathname === "/api/x-verify" && request.method === "POST") {
         return xVerify(request, hypersnap);
       }
+      if (url.pathname.startsWith("/api/site-record/") && request.method === "GET") {
+        const name = decodeURIComponent(url.pathname.slice("/api/site-record/".length));
+        const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
+        return rec
+          ? json(200, { name, value: rec.value, sequence: rec.sequence, validity: rec.validity })
+          : json(404, { error: "not published" });
+      }
+      if (url.pathname === "/api/site-record" && request.method === "POST") {
+        const { name, record } = await readJson(request);
+        if (typeof name !== "string" || typeof record !== "string" || record.length > 8192)
+          return json(400, { error: "name and record required" });
+        let envelope;
+        try {
+          envelope = Uint8Array.from(atob(record), (c) => c.charCodeAt(0));
+        } catch { return json(400, { error: "record must be base64" }); }
+        const verified = await verifySiteRecord(name, envelope);
+        if (verified.error) return json(400, { error: verified.error });
+        const stored = await env.BUNDLES.getByName("site:" + name).sitePut({
+          value: verified.value, sequence: verified.sequence,
+          validity: verified.validity, record,
+        });
+        if (stored.status !== 200) return json(stored.status, stored);
+        await env.BUNDLES.getByName("site:index").siteIndexAdd(name);
+        const routed = await pushToRouting(name, envelope).catch(() => false);
+        return json(200, { name, value: verified.value,
+          sequence: verified.sequence, routed });
+      }
       if (url.pathname === "/api/submit" && request.method === "POST") {
         const { message } = await readJson(request);
         return json(200, await hypersnap.submit(fromHex(message)));
@@ -356,6 +408,19 @@ export default {
         return json(status, { error: error.message });
       }
       return json(502, { error: String(error?.message || error) });
+    }
+  },
+
+  // IPNS records expire out of routing; re-push stored records daily
+  // while they are still valid. Only the signed record is held, so
+  // this cannot move anyone's pointer, only keep it alive.
+  async scheduled(event, env) {
+    const names = await env.BUNDLES.getByName("site:index").siteIndexList();
+    for (const name of names) {
+      const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
+      if (!rec || Date.parse(rec.validity) < Date.now() + 86400e3) continue;
+      const envelope = Uint8Array.from(atob(rec.record), (c) => c.charCodeAt(0));
+      await pushToRouting(name, envelope).catch(() => false);
     }
   },
 };

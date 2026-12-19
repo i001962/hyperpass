@@ -33,6 +33,21 @@ const server = http.createServer((req, res) => {
       return res.end(state.bundles[id]); }
     res.writeHead(404); return res.end("{}");
   }
+  if (u.pathname.startsWith("/api/site-record/")) {
+    if (state.siteRecord) return json(state.siteRecord);
+    res.writeHead(404, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ error: "not published" }));
+  }
+  if (u.pathname === "/api/site-record" && req.method === "POST") {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      const body = JSON.parse(b);
+      state.siteRecord = { name: body.name, sequence: 1,
+        value: "/ipfs/bafybeiaqnw4qqhnwshdudixarbessxl6ylqrzrt7ih7lfy4blvnyufxzve" };
+      state.siteRecordPost = body;
+      json(state.siteRecord);
+    });
+  }
   if (u.pathname === "/api/submit") {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => { state.submits.push(b); json({ ok: true, hash: "0xabc" }); });
@@ -104,6 +119,20 @@ if (regEnabled) {
     null, { timeout: 10000 }).catch(() => {});
   check("site name derived in auth UI", await page.evaluate(() =>
     /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "")));
+  await page.waitForFunction(() =>
+    document.getElementById("publishSite")?.style.display !== "none",
+    null, { timeout: 5000 }).catch(() => {});
+  check("publish hello offered", await page.evaluate(() =>
+    document.getElementById("publishSite")?.style.display !== "none"));
+  await page.evaluate(() => document.getElementById("publishSite").click());
+  await page.waitForFunction(() =>
+    document.getElementById("siteNote")?.textContent.includes("hello page"),
+    null, { timeout: 10000 }).catch(() => {});
+  check("hello publish signs and posts record",
+    Boolean(state.siteRecordPost?.record) &&
+    await page.evaluate(() =>
+      document.getElementById("siteNote").textContent.includes("hello page") &&
+      document.getElementById("openSite").style.display !== "none"));
 }
 
 // 3. No raw seed in app-origin storage keys naming.
