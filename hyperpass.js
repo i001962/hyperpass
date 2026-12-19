@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "abb4cbc90062507f8877fcc03d2d81b08f2d8f0354bf6dfd0c2c3ef2c25ab622";
+  let authHash = "f70a7a32edb5420a2a7c69fa49a882324e1342f4df26b62ff0bdece2912b525c";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -213,7 +213,7 @@
           reject: e => { cleanup(); reject(e); } });
         overlay.onclick = e => { if (e.target === overlay) {
           pending.delete(id); cleanup(); reject(new Error("cancelled")); } };
-        frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
+        frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         overlay.appendChild(frame); document.body.appendChild(overlay);
       });
     }
@@ -261,7 +261,7 @@
   async function request(req) {
     try { return await iframeRequest(req); }
     catch (e) {
-      if (e.message === "consent-required") return popupRequest(req);
+      if (String(e.message).startsWith("consent-required")) return popupRequest(req);
       throw e;
     }
   }

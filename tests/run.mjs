@@ -397,6 +397,22 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     demoD.sdkBg === "rgb(40, 41, 42)", JSON.stringify(demoD));
 }
 
+// Modal/drawer placement regression: interactive framed requests must
+// show consent UI; silent vault frames still reply consent-required.
+{
+  const sdk = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  const auth = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  check("modal payload marked interactive",
+    sdk.includes("payloadFor({ ...req, interactive: true }, id)"));
+  check("silent iframe payload not interactive",
+    (sdk.match(/interactive: true/g) || []).length === 1);
+  check("auth short-circuits only silent frames",
+    auth.includes("const SDK_SILENT = SDK_IFRAME && !(sdkReq && sdkReq.interactive)") &&
+    !/if \(SDK_IFRAME\)[^\n]*consent-required/.test(auth));
+  check("request fallback accepts consent-required reason suffix",
+    sdk.includes('String(e.message).startsWith("consent-required")'));
+}
+
 await browser.close();
 server.close();
 console.log(failures ? failures + " FAILURES" : "ALL PASS");

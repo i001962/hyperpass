@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1207";
+const APP_VERSION = "v2026.12.19-1301";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -449,6 +449,11 @@ function readSdkReq() {
   }
 }
 const SDK_IFRAME = window.parent !== window;
+// Interactive framed request (modal/drawer placement): visible UI,
+// same consent/passkey checks as popup. Silent frame: vault only,
+// replies consent-required instead of showing UI. The flag is
+// presentation only and grants nothing.
+const SDK_SILENT = SDK_IFRAME && !(sdkReq && sdkReq.interactive);
 const NODE = (sdkReq && /^https:\/\//.test(sdkReq.node || ""))
   ? sdkReq.node.replace(/\/$/, "") : "https://hypersnap.castrater.xyz";
 async function nodeProfile(fid) {
@@ -602,7 +607,7 @@ async function openSealedAppSigner(app, scope) {
 }
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
-  if (SDK_IFRAME) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
+  if (SDK_SILENT) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
   if (!(await askConfirm(message))) return false;
   try {
     const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
@@ -705,7 +710,7 @@ async function handleSdkReqInner() {
   if (sdkReq.targetFid && !/^\d+$/.test(String(sdkReq.targetFid)))
     return sdkReply(null, "bad target fid");
   if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
-    if (SDK_IFRAME) sdkReply(null, "consent-required");
+    if (SDK_SILENT) sdkReply(null, "consent-required");
     return;
   }
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
@@ -761,7 +766,7 @@ async function handleSdkReqInner() {
       scopes.some(scope => !sdkGranted(app, scope)) ||
       (scopes.length > 0 && !cachedLive);
     if (needsConsent) {
-      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      if (SDK_SILENT) return sdkReply(null, "consent-required");
       const consent = await askScopeConsent(app, scopes, LABEL);
       if (consent === "switch") { switchAccount(); return; }
       if (consent === null) return sdkReply(null, "user rejected");
@@ -769,7 +774,7 @@ async function handleSdkReqInner() {
     } else if (sdkReq.prompt === "select_account") {
       // Account chooser only. Permissions for this FID are already
       // granted and its app signer is live, so no scope checkboxes.
-      if (SDK_IFRAME) return sdkReply(null, "consent-required");
+      if (SDK_SILENT) return sdkReply(null, "consent-required");
       const consent = await askScopeConsent(app, [], LABEL);
       if (consent === "switch") { switchAccount(); return; }
       if (consent === null) return sdkReply(null, "user rejected");
