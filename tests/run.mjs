@@ -139,6 +139,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     (await p2.textContent("#idApps")).includes("<img src=x"));
   check("expires-soon attention strip shows",
     (await p2.textContent("#attention")).includes("expire"));
+  check("apps and devices start collapsed",
+    await p2.evaluate(() =>
+      !document.getElementById("appsSection").open &&
+      !document.getElementById("devicesSection").open));
+  await p2.click("#appsSection > summary");
+  check("apps section expands",
+    await p2.evaluate(() => document.getElementById("appsSection").open));
   await ctx2.close();
   state.signers = [];
 }
