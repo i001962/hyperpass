@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1308";
+const APP_VERSION = "v2026.12.19-1350";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -700,6 +700,12 @@ async function handleSdkReq() {
   if (sdkHandling) return;
   sdkHandling = true;
   try { return await handleSdkReqInner(); }
+  catch (e) {
+    // Never leave the SDK promise hanging on an internal failure
+    // (e.g. node read after a successful submit): reply the error.
+    log("sdk request failed: " + e.message);
+    if (sdkReq) sdkReply(null, String(e.message || e).slice(0, 200));
+  }
   finally { sdkHandling = false; }
 }
 async function handleSdkReqInner() {
@@ -872,7 +878,8 @@ async function handleSdkReqInner() {
   };
   if (sdkReq.type === "profile.read") {
     const fid = Number(sdkReq.fid || session.fid);
-    const profile = (await nodeProfile(fid)).profile || {};
+    let profile = {};
+    try { profile = (await nodeProfile(fid)).profile || {}; } catch (e) {}
     return sdkReply({ fid, profile });
   }
   if (sdkReq.type === "profile.update") {
@@ -889,7 +896,10 @@ async function handleSdkReqInner() {
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
     }
-    const profile = (await nodeProfile(session.fid)).profile || {};
+    // Submit already landed; a failed profile readback must not
+    // fail or hang the update.
+    let profile = {};
+    try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
     return sdkReply({ fid: session.fid, profile });
   }
   if (sdkReq.type === "reaction.like" || sdkReq.type === "cast.recast" ||
@@ -1561,7 +1571,10 @@ $("register").onclick = async () => {
     }
     log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
     setSession(session, "registration");
-    if (await askConfirm("Create a passkey labeled fid-" + fid + " now?\n\nYour first passkey was made before the FID existed, so it has a generic label. This one shows the FID in your passkey picker.")) {
+    // Never compete with a pending SDK consent for the shared confirm
+    // box: registering inside a connect flow must hand straight to
+    // scope consent. The fid-labeled passkey can be made in Settings.
+    if (!sdkReq && await askConfirm("Create a passkey labeled fid-" + fid + " now?\n\nYour first passkey was made before the FID existed, so it has a generic label. This one shows the FID in your passkey picker.")) {
       await $("reseal").onclick();
     }
   } catch (e) {
