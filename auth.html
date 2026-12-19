@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1700";
+const APP_VERSION = "v2026.12.18-2039";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1553,11 +1553,22 @@ function showPanel(id) {
 let pairingReq = null;
 let pairingReturn = null;
 let bridgeCtx = null;
+// Bridge protocol strings. Ours are hyperpass:review/result (preferred).
+// Legacy host-defined croptop:review/result pair accepted during transition
+// so existing hosts keep working; reply mirrors whichever pair host sent.
+// TEAR-OUT (Kevin, Dec 18): remove the legacy croptop pair once upstream
+// Croptop template supports provider-declared bridgeReviewType /
+// bridgeResultType in the extension package and the extension declares
+// hyperpass:* — then regen pin/manifest/SRI and redeploy. Backlog item 24.
+const BRIDGE_RESULT_TYPES = {
+  "hyperpass:review": "hyperpass:result",
+  "croptop:review": "croptop:result",
+};
 function bridgeResult(approved, fid) {
   if (!bridgeCtx) return;
-  // Host-defined transport strings, accepted as protocol only.
   // Reply exact parent origin, stable account label = FID string.
-  parent.postMessage({ type: "croptop:result", nonce: bridgeCtx.nonce,
+  parent.postMessage({ type: bridgeCtx.resultType || "hyperpass:result",
+    nonce: bridgeCtx.nonce,
     approved: !!approved, account: fid ? String(fid) : "" },
     bridgeCtx.origin);
 }
@@ -1654,12 +1665,14 @@ if (new URLSearchParams(location.search).get("bridge") === "1" &&
   window.addEventListener("message", e => {
     const d = e.data || {};
     if (e.source !== window.parent) return;
-    if (d.type !== "croptop:review") return;
+    const resultType = BRIDGE_RESULT_TYPES[d.type];
+    if (!resultType) return;
     if (!/^https:\/\//.test(e.origin)) return;
     if (!["connect", "approve", "settings"].includes(d.action)) return;
     if (d.action !== "settings" &&
         !/^[0-9a-f]{48}$/.test(String(d.request || ""))) return;
     bridgeCtx = { nonce: d.nonce, origin: e.origin, action: d.action,
+      resultType,
       site: d.site, extension: d.extension, postId: d.postId,
       account: d.account || null };
     if (d.action === "settings") { showPanel("stepKeys"); return; }
