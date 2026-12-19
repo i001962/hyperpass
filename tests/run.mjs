@@ -411,6 +411,40 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !/if \(SDK_IFRAME\)[^\n]*consent-required/.test(auth));
   check("request fallback accepts consent-required reason suffix",
     sdk.includes('String(e.message).startsWith("consent-required")'));
+  // Parse order: SDK_SILENT is derived from sdkReq, so readSdkReq must
+  // run before that const. String checks alone missed this once.
+  check("sdk request parsed before SDK_SILENT derived",
+    auth.indexOf("\nreadSdkReq();") > -1 &&
+    auth.indexOf("\nreadSdkReq();") < auth.indexOf("const SDK_SILENT"));
+}
+// Modal connect, real browser, fresh profile (incognito equivalent):
+// provider create/sign-in UI must stay open inside the frame, and the
+// connect promise must not reject consent-required.
+{
+  const ctxM = await browser.newContext();
+  const pM = await ctxM.newPage();
+  await pM.goto(base + "/sdk-demo");
+  await pM.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      ui: { placement: "modal" } });
+    window.__modalResult = "pending";
+    Hyperpass.connect({ app: "modal-regression", scopes: ["cast.publish"],
+      prompt: "select_account" })
+      .then(() => window.__modalResult = "connected")
+      .catch(e => window.__modalResult = "error:" + e.message);
+  });
+  await pM.waitForTimeout(4000);
+  const frame = pM.frames().find(f => f.url().includes("/auth"));
+  check("modal provider frame stays open", Boolean(frame),
+    pM.frames().map(f => f.url()).join(" | "));
+  const frameText = frame ? await frame.textContent("body").catch(() => "") : "";
+  check("modal provider shows create/sign-in UI",
+    /Continue to modal-regression|Create my Hyperpass ID|passkey/i.test(frameText),
+    frameText.slice(0, 160).replace(/\s+/g, " "));
+  check("modal connect does not reject consent-required",
+    await pM.evaluate(() => window.__modalResult) === "pending",
+    await pM.evaluate(() => window.__modalResult));
+  await ctxM.close();
 }
 
 await browser.close();

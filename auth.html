@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1301";
+const APP_VERSION = "v2026.12.19-1308";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -448,6 +448,11 @@ function readSdkReq() {
       $(id).style.display = "none";
   }
 }
+// Parse the SDK request before deriving anything from it. This call
+// used to sit at the bottom of the script, so SDK_SILENT below was
+// computed with sdkReq still null and every framed request, modal
+// included, was treated as a silent vault frame.
+readSdkReq();
 const SDK_IFRAME = window.parent !== window;
 // Interactive framed request (modal/drawer placement): visible UI,
 // same consent/passkey checks as popup. Silent frame: vault only,
@@ -2375,7 +2380,6 @@ try {
   }
 } catch (e) { log("QR import failed: " + e.message); }
 readPendingCast();
-readSdkReq();
 if (location.hash.startsWith("#pair=")) {
   const token = location.hash.slice(6);
   history.replaceState(null, "", location.pathname);
