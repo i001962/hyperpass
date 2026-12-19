@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "49110d7286d1c7f62c1d85bed9d61f96a0a2a993ef2d651d2aedcaa0d1cc0b3c";
+  let authHash = "674698af62be8f7b438574f1c9bb1ad922a0aefcb29eaacfe9482bfde4532d1e";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -63,6 +63,12 @@
   window.addEventListener("message", e => {
     if (e.origin !== origin) return;
     const d = e.data || {};
+    if (d.type === "hyperpass-ready") {
+      const p = pending.get(d.id);
+      if (p && p.reveal) p.reveal();
+      if (d.id === "account" && window.__hpAccountReveal) window.__hpAccountReveal();
+      return;
+    }
     if (d.type !== "hyperpass-result" || !pending.has(d.id)) return;
     const { resolve, reject } = pending.get(d.id);
     pending.delete(d.id);
@@ -188,33 +194,77 @@
     return btoa(JSON.stringify({ ...req, id }))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
+  // One stable dialog shell: loading state at final size, provider
+  // frame hidden until auth signals its first complete UI is ready
+  // (hyperpass-ready). No blank frame, no intermediate stage flash.
+  function modalShell(placement, title) {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const overlay = document.createElement("div");
+    overlay.dataset.hyperpassOverlay = "1";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
+      "background:rgba(0,0,0,.45);display:flex;" +
+      (placement === "drawer"
+        ? "justify-content:flex-end"
+        : "align-items:center;justify-content:center");
+    const shell = document.createElement("div");
+    shell.style.cssText = "position:relative;overflow:hidden;background:" +
+      (dark ? "#1f1f1f" : "#fff") + ";" +
+      (placement === "drawer"
+        ? "width:min(440px,100vw);height:100dvh"
+        : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
+    const loading = document.createElement("div");
+    loading.dataset.hyperpassLoading = "1";
+    loading.setAttribute("role", "status");
+    loading.style.cssText = "position:absolute;inset:0;display:flex;" +
+      "flex-direction:column;gap:14px;align-items:center;justify-content:center;" +
+      "font:500 15px system-ui;color:" + (dark ? "#f2f2f2" : "#141414");
+    const spin = document.createElement("div");
+    spin.style.cssText = "width:28px;height:28px;border-radius:50%;" +
+      "border:3px solid " + (dark ? "#444" : "#ddd") + ";" +
+      "border-top-color:" + (dark ? "#f2f2f2" : "#141414") + ";" +
+      "animation:hp-spin .8s linear infinite";
+    if (!document.getElementById("hp-spin-style")) {
+      const st = document.createElement("style");
+      st.id = "hp-spin-style";
+      st.textContent = "@keyframes hp-spin{to{transform:rotate(360deg)}}";
+      document.head.appendChild(st);
+    }
+    const label = document.createElement("div");
+    label.textContent = "Hyperpass";
+    loading.append(spin, label);
+    const frame = document.createElement("iframe");
+    frame.title = title;
+    frame.allow = "publickey-credentials-get " + origin +
+      "; publickey-credentials-create " + origin;
+    frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;" +
+      "border:0;background:transparent;opacity:0;transition:opacity .12s ease";
+    shell.append(loading, frame);
+    overlay.appendChild(shell);
+    let revealed = false;
+    const reveal = () => {
+      if (revealed) return; revealed = true;
+      loading.remove();
+      frame.style.opacity = "1";
+    };
+    // Fallback: never strand the user on the loading shell if an
+    // older signer page does not send hyperpass-ready.
+    frame.addEventListener("load", () => setTimeout(reveal, 2500));
+    return { overlay, frame, reveal };
+  }
   async function popupRequest(req) {
     await verifySignerPage();
     const placement = req.placement || ui.placement;
     if (placement === "modal" || placement === "drawer") {
       return new Promise((resolve, reject) => {
         const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
-        const overlay = document.createElement("div");
-        overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
-          "background:rgba(0,0,0,.45);display:flex;" +
-          (placement === "drawer"
-            ? "justify-content:flex-end"
-            : "align-items:center;justify-content:center");
-        const frame = document.createElement("iframe");
-        frame.allow = "publickey-credentials-get " + origin +
-          "; publickey-credentials-create " + origin;
-        frame.style.cssText = "border:0;background:" +
-          (matchMedia("(prefers-color-scheme: dark)").matches ? "#1f1f1f" : "#fff") + ";" +
-          (placement === "drawer"
-            ? "width:min(440px,100vw);height:100dvh"
-            : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
+        const { overlay, frame, reveal } = modalShell(placement, "Hyperpass");
         const cleanup = () => overlay.remove();
         pending.set(id, { resolve: v => { cleanup(); resolve(v); },
-          reject: e => { cleanup(); reject(e); } });
+          reject: e => { cleanup(); reject(e); }, reveal });
         overlay.onclick = e => { if (e.target === overlay) {
           pending.delete(id); cleanup(); reject(new Error("cancelled")); } };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
-        overlay.appendChild(frame); document.body.appendChild(overlay);
+        document.body.appendChild(overlay);
       });
     }
     return new Promise((resolve, reject) => {
@@ -487,21 +537,8 @@
       if (placement === "modal" || placement === "drawer") {
         // Integrated account/settings: provider page in a centered
         // in-page overlay, same shell as modal connect. No popup.
-        const overlay = document.createElement("div");
-        overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
-          "background:rgba(0,0,0,.45);display:flex;" +
-          (placement === "drawer"
-            ? "justify-content:flex-end"
-            : "align-items:center;justify-content:center");
-        const frame = document.createElement("iframe");
-        frame.title = "Hyperpass account";
-        frame.allow = "publickey-credentials-get " + origin +
-          "; publickey-credentials-create " + origin;
-        frame.style.cssText = "border:0;background:" +
-          (matchMedia("(prefers-color-scheme: dark)").matches ? "#1f1f1f" : "#fff") + ";" +
-          (placement === "drawer"
-            ? "width:min(440px,100vw);height:100dvh"
-            : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
+        const { overlay, frame, reveal } = modalShell(placement, "Hyperpass account");
+        window.__hpAccountReveal = reveal;
         frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
         const close = document.createElement("button");
         close.type = "button"; close.textContent = "\u00d7";
@@ -514,7 +551,7 @@
         close.onclick = dismiss;
         overlay.onclick = e => { if (e.target === overlay) dismiss(); };
         document.addEventListener("keydown", onKey);
-        overlay.append(frame, close); document.body.appendChild(overlay);
+        overlay.appendChild(close); document.body.appendChild(overlay);
         return overlay;
       }
       let features = `width=${ui.size.width},height=${ui.size.height}`;
@@ -596,7 +633,8 @@
         console.warn("[hyperpass] silent vault unavailable:", e.message);
         window.__hpVaultReason = e.message;
       }
-      await window.Hyperpass.connect({ app, scopes: [req.type] });
+      await window.Hyperpass.connect({ app,
+        scopes: Array.isArray(req.scopes) && req.scopes.length ? req.scopes : [req.type] });
       return popupRequest({ ...req, app });
     },
   };

@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1417";
+const APP_VERSION = "v2026.12.19-1525";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -494,6 +494,16 @@ function sdkReply(result, error) {
   if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
 }
 
+// Signal the host modal shell that the first complete interactive
+// UI is rendered, so it can reveal the frame once, without showing
+// intermediate stages (blank frame, start step, partial scope list).
+let sdkReadySent = false;
+function sdkReady() {
+  if (sdkReadySent || !SDK_IFRAME) return;
+  sdkReadySent = true;
+  requestAnimationFrame(() => window.parent.postMessage(
+    { type: "hyperpass-ready", id: sdkReq ? sdkReq.id : "account" }, "*"));
+}
 function sdkGrantKey(app, scope) {
   let origin = "unknown";
   try { origin = new URL(document.referrer).origin; } catch (e) {}
@@ -637,24 +647,40 @@ function askScopeConsent(app, scopes, labels) {
           "and browser without asking each time:"
         : "Continue to " + app + " as FID " + session.fid + ".\n\n" +
           app + " will see your name, profile picture, and FID.");
+    // Show every requested scope. Already-granted ones stay visible,
+    // checked and locked, so a modal asking for one new permission
+    // still shows the full context instead of a lone checkbox.
     const checks = scopes.map(scope => {
+      const granted = sdkGranted(app, scope);
       const row = document.createElement("label");
       row.style.cssText = "display:flex;gap:12px;align-items:center;" +
         "padding:12px 14px;margin:8px 0;background:var(--hp-surface);" +
-        "color:var(--hp-fg);border:1px solid var(--hp-border);border-radius:12px;cursor:pointer";
+        "color:var(--hp-fg);border:1px solid var(--hp-border);border-radius:12px;" +
+        (granted ? "cursor:default;opacity:.75" : "cursor:pointer");
       const cb = document.createElement("input");
-      cb.type = "checkbox"; cb.checked = true;
+      cb.type = "checkbox"; cb.checked = true; cb.disabled = granted;
+      cb.dataset.scope = scope;
+      if (granted) cb.dataset.granted = "1";
       cb.style.cssText = "width:20px;height:20px;flex:none;margin:0;accent-color:var(--hp-bg)";
       const text = document.createElement("span");
+      text.style.cssText = "flex:1";
       text.textContent = labels[scope] || scope;
       row.appendChild(cb); row.appendChild(text);
+      if (granted) {
+        const badge = document.createElement("span");
+        badge.textContent = "Already allowed";
+        badge.style.cssText = "flex:none;font-size:.8em;opacity:.75";
+        row.appendChild(badge);
+      }
       box.appendChild(row);
-      return { scope, cb };
+      return { scope, cb, granted };
     });
+    const newChecks = checks.filter(c => !c.granted);
     let chosenDays = 7;
     if (scopes.length) {
       const dur = document.createElement("div");
-      dur.innerHTML = "<p><b>Allow for</b></p>";
+      dur.innerHTML = "<p><b>" + (newChecks.length && newChecks.length < checks.length
+        ? "Allow new permissions for" : "Allow for") + "</b></p>";
       const row = document.createElement("div");
       row.style.cssText = "display:flex;gap:8px;margin:8px 0";
       for (const days of [1, 7, 30]) {
@@ -669,22 +695,25 @@ function askScopeConsent(app, scopes, labels) {
       dur.appendChild(row);
       const note = document.createElement("p");
       note.textContent = "After that, Hyperpass will ask again. " +
+        (newChecks.length && newChecks.length < checks.length
+          ? "Permissions already allowed keep their current expiry. " : "") +
         "Your passkey confirms this next. Revoke anytime in Settings.";
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
     sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch account";
     const sync = () => {
-      const n = checks.filter(c => c.cb.checked).length;
+      const n = newChecks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length ? "Continue"
-        : n === 0 ? "Continue without allowing"
-        : n === scopes.length ? "Allow"
+        : n === 0 && newChecks.length ? "Continue without allowing new"
+        : n === newChecks.length ? "Allow"
         : "Allow selected";
     };
     checks.forEach(c => c.cb.onchange = sync);
     sync();
     $("confirmBox").style.display = "block";
     window.scrollTo(0, 0);
+    sdkReady();
     const done = value => {
       sdkStage = null; document.body.classList.remove("consent");
       $("confirmBox").style.display = "none";
@@ -722,6 +751,7 @@ async function handleSdkReqInner() {
     return sdkReply(null, "bad target fid");
   if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
+    else sdkReady();
     return;
   }
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
@@ -792,10 +822,15 @@ async function handleSdkReqInner() {
     }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-      grants[sdkGrantKey(app, "identity.read")] =
-        Date.now() + chosenDays * 24 * 3600 * 1000;
+      // Duration applies to new grants. Already-allowed permissions
+      // keep their current expiry; this consent must not silently
+      // extend (or, by unchecking, revoke) an existing grant.
+      if (!sdkGranted(app, "identity.read"))
+        grants[sdkGrantKey(app, "identity.read")] =
+          Date.now() + chosenDays * 24 * 3600 * 1000;
       for (const scope of chosen)
-        grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
+        if (!sdkGranted(app, scope))
+          grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
       localStorage.setItem("hp-grants", JSON.stringify(grants));
     } catch (e) {}
     let profile = {};
@@ -1140,6 +1175,7 @@ function askConfirm(message) {
     $("confirmYes").textContent = "Continue";
     $("confirmBox").style.display = "block";
     $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    sdkReady();
     $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };
     $("confirmNo").onclick = () => { $("confirmBox").style.display = "none"; resolve(false); };
   });
@@ -2468,5 +2504,6 @@ if (sdkReq && sdkReq.type === "identity.read" && !session) {
 }
 log(load() ? "bundle found. Unlock to continue." : "no bundle yet. Create a passkey to start.");
 if (!ORIGIN_OK) originGuard();
+if (location.hash.includes("account=1")) sdkReady();
 if (window.opener) window.opener.postMessage({ type: "hs-auth-ready" }, ALLOWED_ORIGINS[0]);
 </script></body></html>
