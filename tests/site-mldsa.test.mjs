@@ -44,6 +44,20 @@ const again = await createSiteBinding({
 });
 assert.deepEqual(again.cbor, binding.cbor, 'binding reproducible from entropy alone');
 
+// Rotation: sequence 2 carries the previous key's co-signature.
+const rotated = await createSiteBinding({
+  siteKey, mlDsaKey, mlDsa65: ml_dsa65,
+  created: v.binding.created + 60, sequence: 2, previousMlDsaKey: other,
+});
+assert.equal(await verifySiteBinding(rotated.cbor, ml_dsa65, other.publicKey), true,
+  'rotated binding verifies with previous key');
+assert.equal(await verifySiteBinding(rotated.cbor, ml_dsa65, mlDsaKey.publicKey), false,
+  'rotated binding rejects wrong previous key');
+await assert.rejects(createSiteBinding({
+  siteKey, mlDsaKey, mlDsa65: ml_dsa65,
+  created: v.binding.created, sequence: 2,
+}), /previous ML-DSA key/, 'sequence 2 without previous key rejected');
+
 const tampered = new Uint8Array(binding.cbor);
 tampered[tampered.length - 1] ^= 1;
 assert.equal(await verifySiteBinding(tampered, ml_dsa65), false, 'tampered binding rejected');

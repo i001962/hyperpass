@@ -67,6 +67,12 @@ keys:
          6: sequence
     2: Ed25519 signature (64 bytes)
     3: ML-DSA-65 signature (3309 bytes)
+    4: previous ML-DSA-65 signature (3309 bytes, rotation only)
+
+Rotating the ML-DSA key increments the sequence, and the previous
+ML-DSA key co-signs the new payload in outer key 4. Sequence 1 has no
+previous signature; sequence above 1 requires one. That is how a host
+that trusted the old key follows the rotation to a derived key.
 
 Both signatures cover the same transcript: the domain string
 "croptop-site-binding-v1", a zero byte, then the payload bytes. The

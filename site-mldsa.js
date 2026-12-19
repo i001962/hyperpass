@@ -127,7 +127,12 @@ export function siteBindingTranscript(payload) {
 // (extraEntropy false) makes the binding byte-reproducible from the
 // entropy alone, which is what the test vectors pin. Hedged signing
 // produces different bytes that verify the same way.
-export async function createSiteBinding({ siteKey, mlDsaKey, mlDsa65, created, sequence }) {
+// Rotating the ML-DSA key: sequence increments and the previous
+// ML-DSA key co-signs the new payload in outer key 4, so a host that
+// trusted the old key can follow the rotation. Sequence 1 has no
+// previous signature; sequence above 1 requires one.
+export async function createSiteBinding(
+  { siteKey, mlDsaKey, mlDsa65, created, sequence, previousMlDsaKey }) {
   const payload = siteBindingPayload({
     edPublicKey: siteKey.publicKey,
     mlDsaPublicKey: mlDsaKey.publicKey,
@@ -140,23 +145,39 @@ export async function createSiteBinding({ siteKey, mlDsaKey, mlDsa65, created, s
     { context: enc.encode(SITE_BINDING_DOMAIN), extraEntropy: false });
   if (mlDsaSignature.length !== 3309)
     throw new Error('ML-DSA-65 signature must be 3309 bytes');
-  const cbor = cborIntMap([
+  if (sequence > 1 && !previousMlDsaKey)
+    throw new Error('binding sequence above 1 requires the previous ML-DSA key');
+  if (sequence === 1 && previousMlDsaKey)
+    throw new Error('binding sequence 1 must not carry a previous signature');
+  const entries = [
     [1, cborBytes(payload)],
     [2, cborBytes(edSignature)],
     [3, cborBytes(mlDsaSignature)],
-  ]);
-  return { payload, edSignature, mlDsaSignature, cbor, created, sequence };
+  ];
+  let previousSignature;
+  if (previousMlDsaKey) {
+    previousSignature = mlDsa65.sign(transcript, previousMlDsaKey.secretKey,
+      { context: enc.encode(SITE_BINDING_DOMAIN), extraEntropy: false });
+    if (previousSignature.length !== 3309)
+      throw new Error('ML-DSA-65 signature must be 3309 bytes');
+    entries.push([4, cborBytes(previousSignature)]);
+  }
+  const cbor = cborIntMap(entries);
+  return { payload, edSignature, mlDsaSignature, previousSignature, cbor, created, sequence };
 }
 
-export async function verifySiteBinding(cbor, mlDsa65) {
+export async function verifySiteBinding(cbor, mlDsa65, previousPublicKey) {
   const outer = decodeCbor(new Uint8Array(cbor));
   const payload = outer[1], edSignature = outer[2], mlDsaSignature = outer[3];
+  const previousSignature = outer[4];
   if (!payload || edSignature?.length !== 64 || mlDsaSignature?.length !== 3309)
     return false;
   const inner = decodeCbor(payload);
   const title = inner[2];
   if (inner[1] !== 1 || inner[3] !== 'ML-DSA-65' || title?.length !== 40 ||
-      inner[4]?.length !== 1952)
+      inner[4]?.length !== 1952 || !(inner[6] > 0))
+    return false;
+  if ((inner[6] > 1) !== (previousSignature?.length === 3309))
     return false;
   const transcript = siteBindingTranscript(payload);
   const edKey = await crypto.subtle.importKey(
@@ -165,5 +186,9 @@ export async function verifySiteBinding(cbor, mlDsa65) {
     { name: 'Ed25519' }, edKey, edSignature, transcript);
   const mlDsaOk = mlDsa65.verify(mlDsaSignature, transcript, inner[4],
     { context: enc.encode(SITE_BINDING_DOMAIN) });
-  return edOk && mlDsaOk;
+  if (!edOk || !mlDsaOk) return false;
+  if (previousSignature && previousPublicKey)
+    return mlDsa65.verify(previousSignature, transcript, previousPublicKey,
+      { context: enc.encode(SITE_BINDING_DOMAIN) });
+  return true;
 }
