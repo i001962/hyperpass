@@ -85,13 +85,21 @@
     return btoa(JSON.stringify({ ...req, id }))
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
+  function popupFeatures() {
+    const w = 480, h = 760;
+    const left = Math.max(0, Math.round(
+      (window.screenX || 0) + ((window.outerWidth || w) - w) / 2));
+    const top = Math.max(0, Math.round(
+      (window.screenY || 0) + ((window.outerHeight || h) - h) / 2));
+    return `width=${w},height=${h},left=${left},top=${top}`;
+  }
   async function popupRequest(req) {
     await verifySignerPage();
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
       pending.set(id, { resolve, reject });
       const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
-        "hyperpass", "width=480,height=760");
+        "hyperpass", popupFeatures());
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); return; }
       const watch = setInterval(() => {
         if (popup.closed && pending.has(id)) {
@@ -318,8 +326,7 @@
       await verifySignerPage();
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
       const secs = opts && opts.sections ? "&sections=" + opts.sections.join(",") : "";
-      const w = window.open(origin + "/auth.html#account=1&theme=" + theme + secs, "hyperpass-account",
-        "width=480,height=760");
+      const w = window.open(origin + "/auth.html#account=1&theme=" + theme + secs, "hyperpass-account", popupFeatures());
       return w;
     },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
