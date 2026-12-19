@@ -219,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0115";
+const APP_VERSION = "v2026.12.19-0933";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -566,9 +566,10 @@ async function sealAppSigner(signer, app, vaultPubB64) {
       pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
   } catch (e) { return null; }
 }
+let vaultReason = "";
 async function openSealedAppSigner(app, scope) {
   const sealed = sdkReq && sdkReq.sealedAppSigner;
-  if (!sealed || !sealed.sealed || !sealed.pub) { log("vault: no sealed signer in request"); return null; }
+  if (!sealed || !sealed.sealed || !sealed.pub) { vaultReason = "no-sealed-signer"; log("vault: no sealed signer in request"); return null; }
   try {
     const kp = await vaultKeyPair();
     const shared = await ecdhShared(kp.privateKey, sealed.pub);
@@ -582,15 +583,16 @@ async function openSealedAppSigner(app, scope) {
         (callerOrigin() !== "unknown" && data.origin !== callerOrigin()) ||
         (session && data.custody !== session.custody) || data.exp < Date.now() ||
         !(data.scopes || []).includes(scope)) {
+      vaultReason = "sealed-rejected app=" + data.app + "/" + app + " origin=" + data.origin + "/" + callerOrigin() + " scopes=" + data.scopes;
       log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +
         " here=" + callerOrigin() + " exp=" + data.exp + " scopes=" + data.scopes);
       return null;
     }
     const live = (await relay("/api/signers?fid=" + data.fid)).signers || [];
     if (!live.some(x => x.key === data.pub &&
-        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
+        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) { vaultReason = "signer-not-live"; return null; }
     return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid, custody: data.custody };
-  } catch (e) { log("vault: sealed open failed " + e.message); return null; }
+  } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
@@ -832,7 +834,7 @@ async function handleSdkReqInner() {
     };
     {
       const vault = await vaultSigner(app, "cast.publish");
-      if (!vault) return sdkReply(null, "consent-required");
+      if (!vault) return sdkReply(null, "consent-required:" + (vaultReason || "no-vault-signer"));
       const built = await H.buildCast({ signerSeed: vault.seed, signerPub: vault.pub,
         fid: BigInt(session.fid), text,
         ...(sdkReq.parentFid && sdkReq.parentHash

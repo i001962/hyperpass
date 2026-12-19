@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "4194db84855dbee8336ca6cac930954578224308b781e683db48e6a6d770e54b";
+  let authHash = "4ce8487b31e9957cb06dcccc433838ab2cb70108f7b062a072d001004f13899c";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -548,7 +548,9 @@
       try { return await iframeRequest({ ...req, app,
         sealedAppSigner: sess && sess.sealedAppSigner }); }
       catch (e) {
-        if (e.message !== "consent-required") throw e;
+        if (!String(e.message).startsWith("consent-required")) throw e;
+        console.warn("[hyperpass] silent vault unavailable:", e.message);
+        window.__hpVaultReason = e.message;
       }
       // The vault iframe may not see popup-written storage: browsers
       // partition third-party iframe storage by top-level site. Fall
@@ -556,7 +558,9 @@
       // signer in first-party storage and closes itself.
       try { return await popupRequest({ ...req, app }); }
       catch (e) {
-        if (e.message !== "consent-required") throw e;
+        if (!String(e.message).startsWith("consent-required")) throw e;
+        console.warn("[hyperpass] silent vault unavailable:", e.message);
+        window.__hpVaultReason = e.message;
       }
       await window.Hyperpass.connect({ app, scopes: [req.type] });
       return popupRequest({ ...req, app });
