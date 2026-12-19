@@ -124,7 +124,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <p><b>Your site</b><br><span id="siteNote">Derived from your recovery phrase. Not published yet.</span></p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
-<button id="copySiteName" class="secondary" disabled>Copy site address</button>
+<button id="copySiteName" class="secondary" disabled>Copy site link</button>
 <button id="publishSite" style="display:none">Publish hello page</button>
 <button id="openSite" class="secondary" style="display:none">Open your site</button>
 </div>
@@ -219,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0111";
+const APP_VERSION = "v2026.12.19-0115";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -998,10 +998,10 @@ let siteNameFor = null, siteRecord = null;
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
   if (!siteRecord) {
-    note.textContent = "Derived from your recovery phrase. Not published yet.";
+    note.textContent = "Your permanent site address, derived from your recovery phrase. Publish the hello page to make your link live.";
     publish.style.display = ""; open.style.display = "none";
   } else if (siteRecord.value === "/ipfs/" + SITE_HELLO_CID) {
-    note.textContent = "Live with the hello page. Apps can publish a real site here.";
+    note.textContent = "Live with the hello page. Copy your site link to share it. Apps can publish a real site here later.";
     publish.style.display = "none"; open.style.display = "";
   } else {
     note.textContent = "Live. An app has published a site here.";
@@ -1948,9 +1948,10 @@ $("returnIndex").onclick = () => {
 $("copySiteName").onclick = async () => {
   const input = $("siteName");
   if (!input.value) return;
-  try { await navigator.clipboard.writeText(input.value); }
-  catch (e) { input.select(); document.execCommand("copy"); }
-  $("siteNote").textContent = "Copied.";
+  const link = location.origin + "/site/" + input.value;
+  try { await navigator.clipboard.writeText(link); }
+  catch (e) { input.value = link; input.select(); document.execCommand("copy"); }
+  $("siteNote").textContent = "Site link copied: " + link;
 };
 $("publishSite").onclick = publishHelloSite;
 $("openSite").onclick = () => {
