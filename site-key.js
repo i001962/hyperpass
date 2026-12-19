@@ -1,7 +1,8 @@
 // Experimental site key derivation. See docs/site-key-derivation.md.
 // Two branches, one seed: custody owns the FID, this branch owns the
-// IPNS site title. Test entropy only until a separate decision wires
-// this to real bundles. No Croptop or host-specific code belongs here.
+// IPNS site title. The auth UI derives the read-only site name from
+// real bundle entropy; publishing/signing from the UI is not wired.
+// No Croptop or host-specific code belongs here.
 
 const enc = new TextEncoder();
 
@@ -78,6 +79,13 @@ export async function deriveSiteKey(entropy, index = 0) {
   const { privateKey, publicKey } = await ed25519FromSeed(seed);
   seed.fill(0);
   return { privateKey, publicKey, ipnsName: ipnsNameFromPublicKey(publicKey), index };
+}
+
+// Read-only display path: derive and return only the public name.
+// The signing key is dropped here, never handed to the caller.
+export async function deriveSiteName(entropy, index = 0) {
+  const { publicKey, ipnsName } = await deriveSiteKey(entropy, index);
+  return { publicKey, ipnsName, index };
 }
 
 export async function signIpnsRecord(siteKey, { value, validity, sequence, ttlNs }) {

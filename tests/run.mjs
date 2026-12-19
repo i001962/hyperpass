@@ -99,6 +99,11 @@ if (regEnabled) {
     state.submits.length + " submits");
   console.log("LOG2", await page.evaluate(() =>
     (document.getElementById("log")?.textContent || "").slice(-400)));
+  await page.waitForFunction(() =>
+    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || ""),
+    null, { timeout: 10000 }).catch(() => {});
+  check("site name derived in auth UI", await page.evaluate(() =>
+    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "")));
 }
 
 // 3. No raw seed in app-origin storage keys naming.

@@ -1,7 +1,7 @@
 // Run: node tests/site-key.test.mjs
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { deriveSiteKey, signIpnsRecord, verifyIpnsRecord, bytesToHex } from '../site-key.js';
+import { deriveSiteKey, deriveSiteName, signIpnsRecord, verifyIpnsRecord, bytesToHex } from '../site-key.js';
 
 const vectors = JSON.parse(readFileSync(new URL('../docs/site-key-vectors.json', import.meta.url)));
 const entropy = new TextEncoder().encode(vectors.entropy_utf8);
@@ -12,6 +12,10 @@ assert.equal(siteKey.ipnsName, vectors.ipns_name, 'ipns name');
 
 const again = await deriveSiteKey(entropy, 0);
 assert.equal(again.ipnsName, siteKey.ipnsName, 'deterministic');
+
+const display = await deriveSiteName(entropy, 0);
+assert.equal(display.ipnsName, vectors.ipns_name, 'display name');
+assert.equal('privateKey' in display, false, 'display path returns no signing key');
 
 const other = await deriveSiteKey(entropy, 1);
 assert.notEqual(other.ipnsName, siteKey.ipnsName, 'index changes site');
