@@ -1,0 +1,22 @@
+{
+  "warning": "Test entropy only. Published on purpose. Never use for a real account or site.",
+  "entropy_utf8": "hyperpass-prototype-test-entropy-not-a-real-account",
+  "hkdf": {
+    "hash": "SHA-256",
+    "salt": "",
+    "info": "hyperpass/site/ipns/v1/0",
+    "output_bytes": 32
+  },
+  "seed_sha256": "b597c2e89afb56a86b5781ce1ce2fb5f55e61f2fbd43fb9b93abdea1e0bb3545",
+  "public_key_hex": "9e338a24098f80759b170fcdaf67431cecebd3519ae2d8948314023a523ad64a",
+  "ipns_name": "k51qzi5uqu5dk4jca8d3sxe20ldhh6obr4fb63y0rvibbsea7q4y2mo0hvagqy",
+  "record": {
+    "value": "/ipfs/bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku",
+    "validity": "2027-01-01T00:00:00.000000000Z",
+    "validity_type": 0,
+    "sequence": 1,
+    "ttl_ns": 300000000000,
+    "data_cbor_hex": "a56354544c1b00000045d964b8006556616c756558412f697066732f6261666b7265696864776463656667683464716b6a763637757a636d77376f6a6565367865647a6465746f6a757a6a657674656e78717576796b756853657175656e6365016856616c6964697479581e323032372d30312d30315430303a30303a30302e3030303030303030305a6c56616c69646974795479706500",
+    "signature_hex": "3404923f3ec0fb32a41847da6364baa59ab9cf9896aadb83c47977089198e1e88e8467c133252bda7f06a1a2b0cc80a08832e2ac9da71a6ee9abcc895a6ef506"
+  }
+}
