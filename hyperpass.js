@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "0f6b412025dde36bb57dbe245dd97552ab0e888acb3eb97bd1f7fed05a405c93";
+  let authHash = "49110d7286d1c7f62c1d85bed9d61f96a0a2a993ef2d651d2aedcaa0d1cc0b3c";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -483,8 +483,42 @@
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
       const sections = (opts && opts.sections) || ui.sections;
       const secs = sections ? "&sections=" + sections.join(",") : "";
+      const placement = (opts && opts.placement) || ui.placement;
+      if (placement === "modal" || placement === "drawer") {
+        // Integrated account/settings: provider page in a centered
+        // in-page overlay, same shell as modal connect. No popup.
+        const overlay = document.createElement("div");
+        overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
+          "background:rgba(0,0,0,.45);display:flex;" +
+          (placement === "drawer"
+            ? "justify-content:flex-end"
+            : "align-items:center;justify-content:center");
+        const frame = document.createElement("iframe");
+        frame.title = "Hyperpass account";
+        frame.allow = "publickey-credentials-get " + origin +
+          "; publickey-credentials-create " + origin;
+        frame.style.cssText = "border:0;background:" +
+          (matchMedia("(prefers-color-scheme: dark)").matches ? "#1f1f1f" : "#fff") + ";" +
+          (placement === "drawer"
+            ? "width:min(440px,100vw);height:100dvh"
+            : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
+        frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
+        const close = document.createElement("button");
+        close.type = "button"; close.textContent = "\u00d7";
+        close.setAttribute("aria-label", "Close");
+        close.style.cssText = "position:absolute;top:14px;right:14px;width:36px;height:36px;" +
+          "border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer";
+        const dismiss = () => { overlay.remove();
+          document.removeEventListener("keydown", onKey); };
+        const onKey = e => { if (e.key === "Escape") dismiss(); };
+        close.onclick = dismiss;
+        overlay.onclick = e => { if (e.target === overlay) dismiss(); };
+        document.addEventListener("keydown", onKey);
+        overlay.append(frame, close); document.body.appendChild(overlay);
+        return overlay;
+      }
       let features = `width=${ui.size.width},height=${ui.size.height}`;
-      if (((opts && opts.placement) || ui.placement) === "popup-centered") {
+      if (placement === "popup-centered") {
         const left = Math.max(0, Math.round((window.screenX || 0) +
           ((window.outerWidth || ui.size.width) - ui.size.width) / 2));
         const top = Math.max(0, Math.round((window.screenY || 0) +

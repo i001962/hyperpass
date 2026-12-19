@@ -446,6 +446,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("modal connect does not reject consent-required",
     await pM.evaluate(() => window.__modalResult) === "pending",
     await pM.evaluate(() => window.__modalResult));
+  // Account/settings modal: centered overlay, no popup window.
+  const pagesBefore = ctxM.pages().length;
+  await pM.evaluate(() => Hyperpass.account({ sections: ["account","security","move"] }));
+  await pM.waitForTimeout(2500);
+  const acctFrame = pM.frames().find(f => f.url().includes("#account=1") ||
+    f.url().includes("/auth"));
+  check("account modal frame in-page", Boolean(acctFrame),
+    pM.frames().map(f => f.url()).join(" | "));
+  check("account modal opens no popup window", ctxM.pages().length === pagesBefore,
+    ctxM.pages().length + " pages");
   await ctxM.close();
 }
 
