@@ -1,32 +1,76 @@
 <!doctype html><html><head><meta charset="utf-8">
 <link rel="icon" href="/player.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Hyperpass SDK demo</title>
-<style>body{font-family:monospace;background:#0b0f1e;color:#eef1ff;padding:24px;max-width:720px;margin:auto}
-button{background:#ffd23f;border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:700;margin:6px 6px 6px 0;cursor:pointer}
-button.secondary{background:#1a2242;color:#eef1ff}
-button:disabled{opacity:.6;cursor:wait}
-button .spin{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:hp-spin .7s linear infinite;vertical-align:-2px}
+<style>
+:root{color-scheme:light dark;
+ --hp-bg:#1a73e8;--hp-on-bg:#ffffff;--hp-surface:#ffffff;--hp-fg:#1f1f1f;
+ --hp-muted:#5f6368;--hp-border:#dadce0;--hp-border-strong:#bdc1c6;
+ --hp-surface2:#f8f9fa;--hp-warn-bg:#fef7e0;--hp-warn-fg:#7a5c00;
+ --hp-danger:#b3261e;--hp-ok:#137333}
+@media (prefers-color-scheme:dark){:root{
+ --hp-bg:#a8c7fa;--hp-on-bg:#062e6f;--hp-surface:#1f1f1f;--hp-fg:#e3e3e3;
+ --hp-muted:#9aa0a6;--hp-border:#444746;--hp-border-strong:#5f6368;
+ --hp-surface2:#28292a;--hp-warn-bg:#3a2f05;--hp-warn-fg:#fdd663;
+ --hp-danger:#f2b8b5;--hp-ok:#81c995}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--hp-surface);color:var(--hp-fg);
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px}
+button{font:inherit;font-size:15px;font-weight:500;background:var(--hp-bg);
+ color:var(--hp-on-bg);border:1px solid transparent;border-radius:999px;
+ padding:12px 20px;cursor:pointer}
+button:hover{filter:brightness(1.06)}
+button.secondary{background:transparent;color:var(--hp-bg);
+ border:1px solid var(--hp-border)}
+button.secondary:hover{background:var(--hp-surface2);filter:none}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;background:var(--hp-surface);color:var(--hp-fg);
+ border:1px solid var(--hp-border);border-radius:10px;padding:12px 14px}
+input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
+a{color:var(--hp-bg)}
+ body{max-width:720px;margin:0 auto;padding:28px 24px 40px}
+.brand{display:flex;align-items:center;gap:8px;margin:4px 0 24px;
+ font-size:15px;font-weight:500;color:var(--hp-muted)}
+.brand img{width:26px;height:26px;border-radius:6px}
+.brand .mark-dark{display:none}
+@media (prefers-color-scheme:dark){
+ .brand .mark-light{display:none}.brand .mark-dark{display:block}}
+h1{font-size:28px;font-weight:500;margin:0 0 8px}
+h2{font-size:17px;font-weight:500;margin:0 0 12px}
+p{color:var(--hp-muted);line-height:1.55;font-size:14px}
+button{margin:8px 8px 8px 0}
+button .spin{display:inline-block;width:12px;height:12px;margin-right:8px;
+ border:2px solid currentColor;border-top-color:transparent;border-radius:50%;
+ animation:hp-spin .7s linear infinite;vertical-align:-2px}
 @keyframes hp-spin{to{transform:rotate(360deg)}}
-button.ok{background:#2e9e5b!important;color:#fff}
-button.fail{background:#c0392b!important;color:#fff}
-input,textarea{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:8px;font:inherit}
-pre{background:#141a30;padding:14px;border-radius:10px;white-space:pre-wrap}
-.card{background:#111830;border-radius:12px;padding:16px;margin:14px 0}
+button.ok{background:var(--hp-ok)!important;color:#fff}
+button.fail{background:var(--hp-danger)!important;color:#fff}
+@media (prefers-color-scheme:dark){
+ button.ok,button.fail{color:#1f1f1f}}
+input,textarea{width:100%;margin:6px 0}
+pre{background:var(--hp-surface2);color:var(--hp-fg);
+ border:1px solid var(--hp-border);padding:14px;border-radius:12px;
+ white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+textarea.code{font-family:ui-monospace,Menlo,monospace;font-size:13px;line-height:1.5}
+.card{border:1px solid var(--hp-border);border-radius:16px;padding:20px;margin:16px 0}
 img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
-.feed-cast{border-left:3px solid #ffd23f;padding:8px 12px;margin:10px 0;background:#141a30;border-radius:0 8px 8px 0}
-.feed-cast .meta{color:#8b93b8;font-size:12px}
-.feed-cast .nested{border-left:3px solid #2a3460;padding:6px 10px;margin:6px 0;color:#c6cbf0}</style></head>
-<body><h1>Hyperpass SDK demo</h1>
+.feed-cast{border-bottom:1px solid var(--hp-border);padding:10px 2px;margin:8px 0}
+.feed-cast .meta{color:var(--hp-muted);font-size:12px}
+.feed-cast .nested{border-left:2px solid var(--hp-border);
+ padding:6px 10px;margin:6px 0;color:var(--hp-muted)}
+</style></head>
+<body><div class="brand"><img class="mark-light" src="/logo-inverse.svg" alt=""><img class="mark-dark" src="/logo.svg" alt=""><span>Hyperpass</span></div>
+<h1>Hyperpass SDK demo</h1>
 <p>Static page, no backend. One script tag.</p>
 <span id="hpbar"></span>
 
 <div class="card"><h2>Profile</h2>
-<div id="profileView">not connected</div>
-<input id="displayName" placeholder="display name">
-<input id="bio" placeholder="bio">
-<input id="pfp" placeholder="pfp image URL">
-<input id="url" placeholder="url">
+<div id="profileView">Not connected</div>
+<input id="displayName" placeholder="Display name">
+<input id="bio" placeholder="Bio">
+<input id="pfp" placeholder="Profile picture URL">
+<input id="url" placeholder="URL">
 <button id="saveProfile">Update profile</button></div>
 
 <div class="card"><h2>Messages</h2>
@@ -36,20 +80,20 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 <div id="actions" style="display:none">
 <button id="like" class="secondary">Like</button>
 <button id="recast" class="secondary">Recast</button>
-<input id="replyText" placeholder="reply...">
+<input id="replyText" placeholder="Reply...">
 <button id="reply" class="secondary">Reply</button>
-<input id="quoteText" placeholder="quote comment...">
+<input id="quoteText" placeholder="Quote comment...">
 <button id="quote" class="secondary">Quote</button>
 </div></div>
 
 <div class="card"><h2>Link (follow)</h2>
-<input id="targetFid" placeholder="target FID" value="4163">
+<input id="targetFid" placeholder="Target FID" value="4163">
 <button id="follow">Follow</button>
 <button id="unfollow" class="secondary">Unfollow</button></div>
 
 <div class="card"><h2>Give this to your agent</h2>
 <p>Copy this prompt into your coding agent and it can wire Hyperpass into your app.</p>
-<textarea id="agentPrompt" rows="16" readonly>Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
+<textarea id="agentPrompt" class="code" rows="16" readonly>Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
 
 1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
 2. Add the standard sign-in button where sign-in belongs:
@@ -71,7 +115,7 @@ Source, MIT, self-hostable: https://github.com/i001962/hyperpass
 Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.</textarea>
 <button id="copyPrompt">Copy prompt</button></div>
 
-<pre id="out">not connected</pre>
+<pre id="out">Not connected</pre>
 <script src="hyperpass.js"></script>
 <script>
 Hyperpass.configure({ origin: location.origin });
@@ -96,7 +140,7 @@ async function run(btn, fn) {
 function renderSession() {
   const s = Hyperpass.session();
   if (s) loadProfile();
-  else { $("profileView").textContent = "not connected"; $("actions").style.display = "none"; }
+  else { $("profileView").textContent = "Not connected"; $("actions").style.display = "none"; }
 }
 async function loadProfile() {
   const s = Hyperpass.session(); if (!s) return;

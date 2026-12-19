@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="/player.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Hyperpass — passkey sign-in for Hypersnap</title>
 <meta name="description" content="One passkey gets you a real Hypersnap identity you own and can take anywhere. No wallet, no seed phrase.">
 <link rel="canonical" href="https://hyperpass.castrater.xyz/index.html">
@@ -23,36 +24,73 @@
 <script>if(new URLSearchParams(location.search).has("embed")||window.self!==window.top)
 document.documentElement.classList.add("embed");</script>
 <style>
-body{margin:0;background:#0b0e1a;color:#eef1ff;font-family:ui-monospace,Menlo,monospace}
-.wrap{max-width:560px;margin:0 auto;padding:24px 18px;text-align:center}
-h1{font-size:34px;text-transform:uppercase;margin:6px 0}h1 span{color:#ffd23f}
-.sub{color:#aab4d8;line-height:1.55;font-size:14px}
-button{display:block;width:100%;margin:12px 0;padding:15px;font:inherit;font-weight:bold;
- background:#ffd23f;color:#141414;border:0;border-radius:10px;cursor:pointer}
-button.secondary{background:#141a30;color:#cdd8ff;border:2px solid #2a3460}
-button:disabled{opacity:.4;cursor:default}
-#status{white-space:pre-wrap;word-break:break-all;background:#05070f;
- border:1px solid #2a3460;border-radius:10px;padding:12px;font-size:12px;
- line-height:1.6;text-align:left;min-height:96px}
-html.embed .wrap{max-width:none;padding:4vw}
-html.embed h1{font-size:7vw}
-html.embed .sub{font-size:3vw}
-html.embed button{font-size:3.4vw;padding:3.4vw}
-html.embed #status{font-size:2.4vw}
-.logo{width:72px;height:72px;border-radius:16px}
-.door{background:#111830;border:1px solid #2a3460;border-radius:14px;padding:18px;margin:14px 0;text-align:left}
-.door h2{margin:0 0 6px;font-size:18px}.door p{color:#aab4d8;font-size:14px;line-height:1.55;margin:0 0 8px}
-.door a{display:inline-block;margin:8px 12px 0 0;color:#ffd23f;font-weight:bold}
-html.embed .door.dev,html.embed .logo{display:none}
-.spin{display:inline-block;width:14px;height:14px;border:3px solid rgba(0,0,0,.25);
- border-top-color:#141414;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:8px}
+:root{color-scheme:light dark;
+ --hp-bg:#1a73e8;--hp-on-bg:#ffffff;--hp-surface:#ffffff;--hp-fg:#1f1f1f;
+ --hp-muted:#5f6368;--hp-border:#dadce0;--hp-border-strong:#bdc1c6;
+ --hp-surface2:#f8f9fa;--hp-warn-bg:#fef7e0;--hp-warn-fg:#7a5c00;
+ --hp-danger:#b3261e;--hp-ok:#137333}
+@media (prefers-color-scheme:dark){:root{
+ --hp-bg:#a8c7fa;--hp-on-bg:#062e6f;--hp-surface:#1f1f1f;--hp-fg:#e3e3e3;
+ --hp-muted:#9aa0a6;--hp-border:#444746;--hp-border-strong:#5f6368;
+ --hp-surface2:#28292a;--hp-warn-bg:#3a2f05;--hp-warn-fg:#fdd663;
+ --hp-danger:#f2b8b5;--hp-ok:#81c995}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--hp-surface);color:var(--hp-fg);
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px}
+button{font:inherit;font-size:15px;font-weight:500;background:var(--hp-bg);
+ color:var(--hp-on-bg);border:1px solid transparent;border-radius:999px;
+ padding:12px 20px;cursor:pointer}
+button:hover{filter:brightness(1.06)}
+button.secondary{background:transparent;color:var(--hp-bg);
+ border:1px solid var(--hp-border)}
+button.secondary:hover{background:var(--hp-surface2);filter:none}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;background:var(--hp-surface);color:var(--hp-fg);
+ border:1px solid var(--hp-border);border-radius:10px;padding:12px 14px}
+input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
+a{color:var(--hp-bg)}
+ .wrap{max-width:560px;margin:0 auto;padding:28px 24px 40px}
+.brand{display:flex;align-items:center;gap:8px;margin:4px 0 28px;
+ font-size:15px;font-weight:500;color:var(--hp-muted)}
+.brand img{width:26px;height:26px;border-radius:6px}
+.brand .mark-dark{display:none}
+@media (prefers-color-scheme:dark){
+ .brand .mark-light{display:none}.brand .mark-dark{display:block}}
+h1{font-size:28px;font-weight:500;line-height:1.3;margin:0 0 10px}
+h1 span{color:inherit}
+.sub{color:var(--hp-muted);line-height:1.55;font-size:15px;margin:0 0 20px}
+button{display:block;width:100%;margin:10px 0}
+#status{white-space:pre-wrap;word-break:break-all;color:var(--hp-muted);
+ font-size:14px;line-height:1.55;margin-top:14px}
+#status:empty{display:none}
+html.embed .wrap{max-width:none;padding:20px}
+html.embed .door.dev,html.embed .brand{display:none}
+.door{border:1px solid var(--hp-border);border-radius:16px;
+ padding:20px;margin:16px 0;text-align:left}
+.door h2{margin:0 0 8px;font-size:17px;font-weight:500}
+.door p{color:var(--hp-muted);font-size:14px;line-height:1.55;margin:0 0 8px}
+.door a{display:inline-block;margin:8px 16px 0 0;font-weight:500;text-decoration:none}
+.door a:hover{text-decoration:underline}
+.field{width:100%;margin:8px 0}
+.muted{color:var(--hp-muted)}
+.small{font-size:14px}
+#idCard{display:flex;gap:14px;align-items:center;margin:14px 0}
+#idPfp{width:64px;height:64px;border-radius:50%;background:var(--hp-surface2);object-fit:cover}
+#idName{font-size:20px;font-weight:500}
+.sectionTitle{font-size:16px;font-weight:500;margin:22px 0 8px}
+summary{cursor:pointer;color:var(--hp-bg);font-weight:500;margin:10px 0}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;
+ border-top-color:transparent;border-radius:50%;animation:sp .7s linear infinite;
+ vertical-align:-2px;margin-right:8px}
 @keyframes sp{to{transform:rotate(360deg)}}
 button.busy{opacity:.75;pointer-events:none}
-details.appRow{border:1px solid #2a3460;border-radius:10px;padding:10px;margin:8px 0}
-details.appRow summary{cursor:pointer}
-#attention{display:none;background:#3a2b00;border:1px solid #ffd23f;border-radius:10px;padding:12px;margin:12px 0}
+details.appRow{border-bottom:1px solid var(--hp-border);padding:10px 2px;margin:0}
+details.appRow summary{color:var(--hp-fg);font-weight:400;margin:0}
+#attention{display:none;background:var(--hp-warn-bg);color:var(--hp-warn-fg);
+ border-radius:12px;padding:12px 14px;margin:12px 0;font-size:14px;line-height:1.5}
+#version{color:var(--hp-muted);font-size:12px;margin-top:24px;text-align:center}
 </style></head><body><div class="wrap">
-<img class="logo" src="/logo.svg" alt="">
+<div class="brand"><img class="mark-light" src="/logo-inverse.svg" alt=""><img class="mark-dark" src="/logo.svg" alt=""><span>Hyperpass</span></div>
 <h1 id="headline"><span>Hyperpass</span></h1>
 <p class="sub" id="sub">One passkey gets you a real Hypersnap identity
 you own and can take anywhere.</p>
@@ -61,25 +99,25 @@ you own and can take anywhere.</p>
 is yours.</p>
 <div id="composer" style="display:none">
 <textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
- style="width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+ class="field"></textarea>
 <button id="postCast">Post cast</button>
 </div>
-<div id="idPage" style="display:none;text-align:left">
-<div id="idCard" style="display:flex;gap:14px;align-items:center;margin:14px 0">
-<img id="idPfp" alt="" style="width:64px;height:64px;border-radius:50%;background:#141a30">
-<div><div id="idName" style="font-size:20px;font-weight:bold">Your Hypersnap account</div>
-<div id="idFid" style="color:#aab4d8"></div><div id="idBio" style="color:#aab4d8;font-size:14px"></div></div></div>
-<p style="color:#aab4d8;font-size:14px">This is you, everywhere. Every app that connects with Hyperpass sees this same account.</p>
-<details id="editDetails"><summary style="cursor:pointer;color:#ffd23f;font-weight:bold">Edit profile</summary>
-<input id="editName" placeholder="Display name" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
-<input id="editBio" placeholder="Bio" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
-<input id="editPfp" placeholder="Profile picture URL" style="width:100%;box-sizing:border-box;margin:8px 0;padding:10px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px">
+<div id="idPage" style="display:none">
+<div id="idCard">
+<img id="idPfp" alt="">
+<div><div id="idName">Your Hypersnap account</div>
+<div id="idFid" class="muted"></div><div id="idBio" class="muted small"></div></div></div>
+<p class="muted small">This is you, everywhere. Every app that connects with Hyperpass sees this same account.</p>
+<details id="editDetails"><summary>Edit profile</summary>
+<input id="editName" placeholder="Display name" class="field">
+<input id="editBio" placeholder="Bio" class="field">
+<input id="editPfp" placeholder="Profile picture URL" class="field">
 <button id="saveProfile">Save profile</button></details>
 <div id="attention"></div>
-<h2 style="font-size:16px">Your apps</h2><div id="idApps">Loading…</div>
-<h2 style="font-size:16px">Your devices</h2><div id="idDevices">Loading…</div>
-<h2 style="font-size:16px">Recovery</h2><div id="idRecovery" style="color:#aab4d8;font-size:14px"></div>
-<h2 style="font-size:16px">Accounts on this device</h2><div id="idAccounts" style="color:#aab4d8;font-size:14px"></div>
+<h2 class="sectionTitle">Your apps</h2><div id="idApps">Loading…</div>
+<h2 class="sectionTitle">Your devices</h2><div id="idDevices">Loading…</div>
+<h2 class="sectionTitle">Recovery</h2><div id="idRecovery" class="muted small"></div>
+<h2 class="sectionTitle">Accounts on this device</h2><div id="idAccounts" class="muted small"></div>
 </div>
 <button id="connect">Continue with Hyperpass</button>
 <div id="status">Takes about a minute. The proof of work is the slow part.</div>
@@ -92,12 +130,12 @@ no lock-in.</p>
 <a href="/sdk-demo">Give this to your agent</a>
 <a href="https://github.com/i001962/hyperpass">GitHub</a>
 </div>
-<div id="version" style="opacity:.45;font-size:12px;margin-top:18px;text-align:center"></div>
+<div id="version"></div>
 </div>
 <script src="/hyperpass.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-2115";
+const APP_VERSION = "v2026.12.18-2135";
 /* Production: AUTH_URL is the signer origin, e.g.
    https://hyperpass.castrater.xyz/auth.html — prototype is same-folder. */
 const AUTH_URL = "auth.html";
@@ -183,10 +221,10 @@ async function signedIn(fid) {
       const days = x.expiresAt ? Math.ceil((x.expiresAt - now) / 86400) : null;
       return "<details class='appRow'><summary>" +
         esc(labels[x.key] || x.key.slice(0, 10) + "…") +
-        "<br><span style='color:#aab4d8;font-size:13px'>" +
+        "<br><span style='color:var(--hp-muted);font-size:13px'>" +
         (x.scopes || []).map(t => esc(WORD[t] || t)).join(", ") +
         (days !== null ? " · expires in " + days + (days === 1 ? " day" : " days") : "") +
-        "</span></summary><div style='color:#aab4d8;font-size:13px;margin-top:8px'>Signer " +
+        "</span></summary><div style='color:var(--hp-muted);font-size:13px;margin-top:8px'>Signer " +
         esc(x.key.slice(0, 16)) + "…</div>" +
         "<button class='revokeBtn secondary' data-key='" + esc(x.key) +
         "' style='width:auto;padding:4px 10px;margin:8px 0 0'>Revoke</button></details>";

@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "69623ad73f80cbb217089d25f79d502541a7c3275b94e13de162b69a8f8176f3";
+  let authHash = "6e676305fed85bedc789b9d6090354157f217f5d6080fdd5add49548e271f75c";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -203,7 +203,8 @@
         const frame = document.createElement("iframe");
         frame.allow = "publickey-credentials-get " + origin +
           "; publickey-credentials-create " + origin;
-        frame.style.cssText = "border:0;background:#fff;" +
+        frame.style.cssText = "border:0;background:" +
+          (matchMedia("(prefers-color-scheme: dark)").matches ? "#1f1f1f" : "#fff") + ";" +
           (placement === "drawer"
             ? "width:min(440px,100vw);height:100dvh"
             : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
@@ -324,10 +325,16 @@
         if (!opts.el) b.id = "hyperpass-btn";
         b.type = "button";
         const th = hostTheme();
-        const surf = cssColor(th.surface) || "#ffffff";
+        const sysDark = matchMedia("(prefers-color-scheme: dark)").matches;
+        // Default sign-in pill is lightly shaded with a stronger
+        // border so it stays visible on white host pages; system
+        // dark gets the dark surface. Explicit theme wins.
+        const surf = cssColor(th.surface) || (sysDark ? "#28292a" : "#f8f9fa");
         const fg = (cssColor(th.fg) && contrastOk(th.fg, surf))
           ? cssColor(th.fg) : readableOn(surf);
-        const bord = cssColor(th.border) || "#dadce0";
+        const bord = cssColor(th.border) || (sysDark ? "#5f6368" : "#bdc1c6");
+        const menuSurf = cssColor(th.surface) || (sysDark ? "#1f1f1f" : "#ffffff");
+        const menuFg = contrastOk(fg, menuSurf) ? fg : readableOn(menuSurf);
         const rad = th.radius && /^[0-9.]+(px|rem|em|%)$/.test(th.radius)
           ? th.radius : "999px";
         const font = th.font && /^[A-Za-z0-9 ,'"_-]+$/.test(th.font)
@@ -340,14 +347,14 @@
           "box-shadow:0 1px 3px rgba(0,0,0,.18);max-width:min(280px,calc(100vw - 24px));box-sizing:border-box;white-space:nowrap";
         const menu = document.createElement("div");
         menu.style.cssText = "display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:100000;" +
-          "width:min(260px,calc(100vw - 24px));box-sizing:border-box;padding:6px;background:" + surf + ";color:" + fg + ";" +
+          "width:min(260px,calc(100vw - 24px));box-sizing:border-box;padding:6px;background:" + menuSurf + ";color:" + menuFg + ";" +
           "border:1px solid " + bord + ";border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
           "font:14px " + font;
         const mark = () => {
           const m = document.createElement("span");
           m.setAttribute("aria-hidden", "true");
           m.style.cssText = "display:inline-flex;width:24px;height:24px;border-radius:6px;overflow:hidden;flex:none";
-          const mode = opts.mark || ui.mark || "dark";
+          const mode = opts.mark || ui.mark || "auto";
           const inverse = mode === "light" ||
             (mode === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
           m.style.background = inverse ? "transparent" : "#111318";

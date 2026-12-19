@@ -30,7 +30,7 @@
     const walk = (key, depth) => {
       for (const c of kids.get(key) || []) {
         const row = document.createElement("div");
-        row.style.cssText = "padding:8px 0;border-bottom:1px solid #ddd;margin-left:" + depth * 24 + "px";
+        row.style.cssText = "padding:8px 0;border-bottom:1px solid light-dark(#dadce0,#444746);margin-left:" + depth * 24 + "px";
         const name = document.createElement("b"); name.textContent = "FID " + c.fid;
         const img = document.createElement("img");
         img.alt = "";
@@ -62,21 +62,21 @@
   function mount() {
     host = document.createElement("div");
     host.id = "hyperpass-comments";
-    host.style.cssText = "max-width:720px;margin:40px auto;padding:0 16px;font:16px system-ui;color:#111";
+    host.style.cssText = "max-width:720px;margin:40px auto;padding:0 16px;font:16px system-ui;color-scheme:light dark;color:light-dark(#1f1f1f,#e3e3e3)";
     list = document.createElement("div");
     who = document.createElement("div");
     who.style.cssText = "margin-top:16px";
     Hyperpass.identityChip(who, { prefix: "Posting as" });
     box = document.createElement("textarea");
     box.maxLength = 320;
-    box.style.cssText = "width:100%;box-sizing:border-box;padding:10px;font:inherit;margin-top:8px";
+    box.style.cssText = "width:100%;box-sizing:border-box;padding:12px 14px;font:inherit;margin-top:8px;background:light-dark(#ffffff,#1f1f1f);color:inherit;border:1px solid light-dark(#dadce0,#444746);border-radius:10px";
     post = document.createElement("button");
-    post.style.cssText = "margin-top:8px;padding:10px 16px;cursor:pointer;background:#111;color:#fff;border:0;border-radius:6px;font:inherit";
+    post.style.cssText = "margin-top:8px;padding:12px 20px;cursor:pointer;background:light-dark(#1a73e8,#a8c7fa);color:light-dark(#ffffff,#062e6f);border:1px solid transparent;border-radius:999px;font:inherit;font-weight:500";
     const refresh = document.createElement("button");
     refresh.textContent = "\u21bb Refresh";
     refresh.title = "Refresh comments";
     refresh.setAttribute("aria-label", "Refresh comments");
-    refresh.style.cssText = "margin-top:8px;margin-left:8px;padding:10px 16px;cursor:pointer;background:transparent;color:#111;border:1px solid #bbb;border-radius:6px;font:inherit";
+    refresh.style.cssText = "margin-top:8px;margin-left:8px;padding:12px 20px;cursor:pointer;background:transparent;color:light-dark(#1a73e8,#a8c7fa);border:1px solid light-dark(#dadce0,#444746);border-radius:999px;font:inherit;font-weight:500";
     refresh.onclick = async () => { refresh.disabled = true; await load(); refresh.disabled = false; };
     post.onclick = async () => {
       post.disabled = true;

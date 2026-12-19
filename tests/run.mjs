@@ -290,6 +290,62 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctx6.close();
 }
 
+// 8. All-pages design (2026-12-18): index + demo match auth route,
+// white/system-dark, sentence case, readable primary both schemes,
+// SDK sign-in pill lightly shaded with stronger border on white.
+{
+  const probePage = async (scheme, path, btnId) => {
+    const c = await browser.newContext({ colorScheme: scheme });
+    const pg = await c.newPage();
+    await pg.goto(base + path);
+    await pg.waitForTimeout(600);
+    const r = await pg.evaluate(id => {
+      const b = getComputedStyle(document.body);
+      const btn = getComputedStyle(document.getElementById(id));
+      const h1 = document.querySelector("h1");
+      const sdk = document.querySelector("#hpbar button");
+      const sdkCs = sdk ? getComputedStyle(sdk) : null;
+      return { bg: b.backgroundColor, fg: b.color, font: b.fontFamily,
+        btnBg: btn.backgroundColor, btnFg: btn.color,
+        radius: btn.borderRadius,
+        h1: h1.textContent.trim(),
+        h1Transform: getComputedStyle(h1).textTransform,
+        sdkBg: sdkCs && sdkCs.backgroundColor,
+        sdkBorder: sdkCs && sdkCs.borderTopColor,
+        sdkFg: sdkCs && sdkCs.color };
+    }, btnId);
+    await c.close();
+    return r;
+  };
+  const idxL = await probePage("light", "/", "connect");
+  check("index light white bg dark text sentence case",
+    idxL.bg === "rgb(255, 255, 255)" && idxL.fg === "rgb(31, 31, 31)" &&
+    idxL.h1Transform === "none" && !idxL.font.includes("monospace"),
+    JSON.stringify(idxL));
+  check("index light primary readable pill",
+    idxL.btnBg === "rgb(26, 115, 232)" && idxL.btnFg === "rgb(255, 255, 255)" &&
+    idxL.radius === "999px", JSON.stringify(idxL));
+  const idxD = await probePage("dark", "/", "connect");
+  check("index system dark readable primary",
+    idxD.bg === "rgb(31, 31, 31)" && idxD.fg === "rgb(227, 227, 227)" &&
+    idxD.btnBg === "rgb(168, 199, 250)" && idxD.btnFg === "rgb(6, 46, 111)",
+    JSON.stringify(idxD));
+  const demoL = await probePage("light", "/sdk-demo", "saveProfile");
+  check("demo light white bg readable primary sentence case",
+    demoL.bg === "rgb(255, 255, 255)" && demoL.fg === "rgb(31, 31, 31)" &&
+    demoL.btnBg === "rgb(26, 115, 232)" && demoL.btnFg === "rgb(255, 255, 255)" &&
+    demoL.h1Transform === "none", JSON.stringify(demoL));
+  check("SDK sign-in pill shaded with stronger border on white",
+    demoL.sdkBg === "rgb(248, 249, 250)" &&
+    demoL.sdkBorder === "rgb(189, 193, 198)" &&
+    demoL.sdkFg === "rgb(20, 20, 20)", JSON.stringify(demoL));
+  const demoD = await probePage("dark", "/sdk-demo", "saveProfile");
+  check("demo system dark readable primary and SDK pill",
+    demoD.bg === "rgb(31, 31, 31)" && demoD.fg === "rgb(227, 227, 227)" &&
+    demoD.btnBg === "rgb(168, 199, 250)" && demoD.btnFg === "rgb(6, 46, 111)" &&
+    demoD.sdkBg === "rgb(40, 41, 42)", JSON.stringify(demoD));
+}
+
 await browser.close();
 server.close();
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
