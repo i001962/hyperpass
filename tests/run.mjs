@@ -90,7 +90,7 @@ if (regEnabled) {
   await page.waitForTimeout(800);
   await page.evaluate(() => {
     const b = [...document.querySelectorAll("button")]
-      .find(x => x.offsetParent && /confirm|yes|register/i.test(x.textContent)
+      .find(x => x.offsetParent && /confirm|yes|register|continue/i.test(x.textContent)
         && x.id !== "register");
     if (b) b.click();
   });
@@ -233,6 +233,61 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("SDK button unreadable fg overridden",
     sdkBtn.color === "rgb(20, 20, 20)", JSON.stringify(sdkBtn));
   await ctx4.close();
+}
+
+// 7. Default design (2026-12-18): white/system-dark, small brand,
+// caller app prominent as Continue to <app>, sentence case.
+{
+  const ctx5 = await browser.newContext({ colorScheme: "light" });
+  const p5 = await ctx5.newPage();
+  await p5.goto(base + "/auth");
+  await p5.waitForTimeout(500);
+  const light = await p5.evaluate(() => {
+    const b = getComputedStyle(document.body);
+    const btn = getComputedStyle(document.getElementById("create"));
+    return { bg: b.backgroundColor, fg: b.color, font: b.fontFamily,
+      btnBg: btn.backgroundColor, btnFg: btn.color, radius: btn.borderRadius,
+      headline: document.getElementById("authHeadline").textContent,
+      brand: document.querySelector(".brand").textContent.trim() };
+  });
+  check("default light white bg dark text",
+    light.bg === "rgb(255, 255, 255)" && light.fg === "rgb(31, 31, 31)",
+    JSON.stringify(light));
+  check("default primary readable pill",
+    light.btnBg === "rgb(26, 115, 232)" && light.btnFg === "rgb(255, 255, 255)",
+    JSON.stringify(light));
+  check("default headline sentence case + brand",
+    light.headline === "Create your Hyperpass ID" && light.brand === "Hyperpass",
+    JSON.stringify(light));
+  const payload = Buffer.from(JSON.stringify({ id: "t1", type: "identity.read",
+    app: "Test App", scopes: ["cast.publish"], appUrl: base + "/post" }))
+    .toString("base64url");
+  await p5.goto(base + "/auth?probe=" + Math.random() + "#sdk=" + payload);
+  await p5.waitForTimeout(500);
+  const caller = await p5.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    icon: document.getElementById("appIcon").src }));
+  check("caller branding Continue to app",
+    caller.headline === "Continue to Test App" &&
+    caller.intro.includes("Test App wants to use your Hyperpass account") &&
+    caller.icon.endsWith("/favicon.ico"),
+    JSON.stringify(caller));
+  await ctx5.close();
+  const ctx6 = await browser.newContext({ colorScheme: "dark" });
+  const p6 = await ctx6.newPage();
+  await p6.goto(base + "/auth");
+  await p6.waitForTimeout(500);
+  const dark = await p6.evaluate(() => {
+    const b = getComputedStyle(document.body);
+    const btn = getComputedStyle(document.getElementById("create"));
+    return { bg: b.backgroundColor, fg: b.color,
+      btnBg: btn.backgroundColor, btnFg: btn.color };
+  });
+  check("system dark bg light text readable primary",
+    dark.bg === "rgb(31, 31, 31)" && dark.fg === "rgb(227, 227, 227)" &&
+    dark.btnFg === "rgb(6, 46, 111)", JSON.stringify(dark));
+  await ctx6.close();
 }
 
 await browser.close();

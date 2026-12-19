@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-8ZkFbXgW6geOnxuOA6gNpqpRjZLNznvSk2tm9Db28m1nLH1bM8ULus0ydhr9l9+T" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-++hQ8oC316DaG41ECkiz0F/FLJTTyCcri7uUNZG8Yqm7wbg79Kp1aaBv64JdBwRu" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -404,7 +404,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-8ZkFbXgW6geOnxuOA6gNpqpRjZLNznvSk2tm9Db28m1nLH1bM8ULus0ydhr9l9+T" crossorigin="anonymous"></script>
+            integrity="sha384-++hQ8oC316DaG41ECkiz0F/FLJTTyCcri7uUNZG8Yqm7wbg79Kp1aaBv64JdBwRu" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -477,3 +477,13 @@ Theme also reads CSS variables `--hyperpass-bg`, `--hyperpass-fg`,
 `--hyperpass-font`. Config theme wins over variables. Modal and
 drawer render provider page in an overlay iframe with passkey
 permissions; popup placements open a window, centered on request.
+
+With no theme passed, the consent page is downstyled and branded:
+white background, dark mode following system preference, small
+Hyperpass mark, and your app prominent as "Continue to <app>" with
+plain-word scope checkboxes, an allow-for duration, and an Allow
+button. Pass `icon: "https://your-app.example/logo.png"` to
+`Hyperpass.connect` to show your logo there; without it, your
+site favicon is used when it loads. Foreground colors you omit are
+computed for readable contrast against your background colors, so
+a light theme never renders invisible button text.

@@ -4,26 +4,71 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hypersnap Auth — signer origin prototype</title>
 <style>
-body{margin:0;background:#0b0e1a;color:#eef1ff;font-family:ui-monospace,Menlo,monospace;padding:20px}
-h1{font-size:22px;text-transform:uppercase}h1 span{color:#ffd23f}
-p{color:#aab4d8;line-height:1.55;font-size:14px}
-button{display:block;width:100%;margin:10px 0;padding:14px;font:inherit;font-weight:bold;
- background:#ffd23f;color:#141414;border:0;border-radius:10px;cursor:pointer}
-button.secondary{background:#141a30;color:#cdd8ff;border:2px solid #2a3460}
-button:disabled{opacity:.4;cursor:default}
-input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;
- color:#eef1ff;border:2px solid #2a3460;border-radius:10px}
-#log{white-space:pre-wrap;word-break:break-all;background:#05070f;border:1px solid #2a3460;
+:root{color-scheme:light dark;
+ --hp-bg:#1a73e8;--hp-on-bg:#ffffff;--hp-surface:#ffffff;--hp-fg:#1f1f1f;
+ --hp-muted:#5f6368;--hp-border:#dadce0;--hp-surface2:#f8f9fa;
+ --hp-warn-bg:#fef7e0;--hp-warn-fg:#7a5c00;--hp-danger:#b3261e;--hp-ok:#137333}
+@media (prefers-color-scheme:dark){:root{
+ --hp-bg:#a8c7fa;--hp-on-bg:#062e6f;--hp-surface:#1f1f1f;--hp-fg:#e3e3e3;
+ --hp-muted:#9aa0a6;--hp-border:#444746;--hp-surface2:#28292a;
+ --hp-warn-bg:#3a2f05;--hp-warn-fg:#fdd663;--hp-danger:#f2b8b5;--hp-ok:#81c995}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:440px;background:var(--hp-surface);color:var(--hp-fg);
+ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+ font-size:15px;padding:24px 24px 40px}
+.brand{display:flex;align-items:center;gap:8px;margin:4px 0 28px;
+ font-size:15px;font-weight:500;color:var(--hp-muted)}
+.brand img{width:26px;height:26px;border-radius:6px}
+.brand .mark-dark{display:none}
+@media (prefers-color-scheme:dark){
+ .brand .mark-light{display:none}.brand .mark-dark{display:block}}
+.appbrand{display:none;width:48px;height:48px;border-radius:12px;
+ object-fit:contain;margin:0 0 14px;background:var(--hp-surface2)}
+h1{font-size:24px;font-weight:500;line-height:1.3;margin:0 0 10px}
+h1 span{color:inherit}
+p{color:var(--hp-muted);line-height:1.55;font-size:14px}
+p b{color:var(--hp-fg);font-weight:500}
+a{color:var(--hp-bg)}
+button{display:block;width:100%;margin:10px 0;padding:12px 20px;font:inherit;
+ font-size:15px;font-weight:500;background:var(--hp-bg);color:var(--hp-on-bg);
+ border:1px solid transparent;border-radius:999px;cursor:pointer}
+button:hover{filter:brightness(1.06)}
+button.secondary{background:transparent;color:var(--hp-bg);
+ border:1px solid var(--hp-border)}
+button.secondary:hover{background:var(--hp-surface2);filter:none}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{width:100%;margin:8px 0;padding:12px 14px;font:inherit;
+ background:var(--hp-surface);color:var(--hp-fg);
+ border:1px solid var(--hp-border);border-radius:10px}
+input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
+#statusLine{background:var(--hp-surface2);border-radius:10px;
+ padding:10px 14px;color:var(--hp-fg);font-size:14px}
+#statusLine:empty{display:none}
+#log{white-space:pre-wrap;word-break:break-all;background:var(--hp-surface2);
+ color:var(--hp-muted);border:1px solid var(--hp-border);
  border-radius:10px;padding:12px;font-size:12px;line-height:1.6;min-height:120px}
-#recovery{display:none;background:#2a1a05;border:2px dashed #ffd23f;border-radius:10px;
+#recovery{display:none;background:var(--hp-warn-bg);color:var(--hp-warn-fg);
+ border:1px dashed var(--hp-warn-fg);border-radius:12px;
  padding:14px;margin:12px 0;text-align:center}
-#recovery b{font-size:20px;letter-spacing:2px;color:#ffd23f}
-.warn{color:#ff5d73}
+#recovery b{font-size:20px;letter-spacing:2px}
+.warn{color:var(--hp-danger)}
+#confirmBox{background:var(--hp-surface2);color:var(--hp-fg);
+ border:1px solid var(--hp-border);border-radius:16px;padding:20px;margin:16px 0}
+#confirmText{white-space:pre-wrap;color:var(--hp-fg);font-size:15px;margin-top:0}
+summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
+body.consent .brand{margin-bottom:16px}
+body.consent .appbrand{width:36px;height:36px;margin-bottom:10px}
+body.consent h1{font-size:22px;margin-bottom:14px}
+body.consent #authIntro,body.consent #statusLine{display:none}
+body.consent #confirmBox{padding:16px;margin-top:0}
+details{margin:10px 0}
 </style></head><body>
-<h1 id="authHeadline">New <span>Hypersnap</span> account</h1>
-<p id="authIntro">This sets up a brand new Hypersnap account. Your keys are made here, encrypted with your passkey, and never leave this popup.</p>
+<div class="brand"><img class="mark-light" src="/logo-inverse.svg" alt=""><img class="mark-dark" src="/logo.svg" alt=""><span>Hyperpass</span></div>
+<img id="appIcon" class="appbrand" alt="">
+<h1 id="authHeadline">Create your Hyperpass ID</h1>
+<p id="authIntro">One passkey gets you a Hypersnap account you own. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
 
-<p id="statusLine" style="background:var(--hp-surface,#141a30);border-radius:10px;padding:10px 14px;color:var(--hp-fg,#ffd23f)"></p>
+<p id="statusLine"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hyperpass ID</b></p>
 <p id="ftueNote">One ID for every app, protected by your passkey.</p>
@@ -34,9 +79,9 @@ input{width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141
 <button id="switchAccount" class="secondary">Use a different account</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
-<a href="/auth.html" target="_blank" style="color:#ffd23f">Open this page in Safari</a>
+<a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
 and unlock there, or use your recovery code below.</p>
-<div id="stranded" style="display:none;background:var(--hp-surface,#141a30);border:2px solid var(--hp-border,#2a3460);border-radius:10px;padding:14px;margin:12px 0">
+<div id="stranded" style="display:none;background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:12px;padding:14px;margin:12px 0">
 <p id="strandedHead"><b>Bring your Hyperpass ID here</b></p>
 <button id="openInBrowser">Open app in Safari</button>
 <button id="copyAppLink" class="secondary">Copy app link</button>
@@ -44,10 +89,10 @@ and unlock there, or use your recovery code below.</p>
 <button id="copyPairLink" class="secondary" style="display:none">Copy pairing link</button>
 <div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 <p id="bringNote"></p>
-<a id="strandedBrowserLink" href="/auth.html" target="_blank" style="color:#ffd23f">Open Hyperpass in your browser instead</a>
+<a id="strandedBrowserLink" href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open Hyperpass in your browser instead</a>
 </div>
 <button id="approvePair" style="display:none">Approve pairing for my other device</button>
-<details id="otherWays"><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
+<details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Other ways in</summary>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
 <form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password"></form>
@@ -62,8 +107,8 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="register" disabled>Register my new FID</button>
 <div id="mineBox" style="display:none;margin-top:14px">
 <p id="mineNote">Solving the anti-bot puzzle that mints your FID. Usually under a minute, occasionally longer. Keep this page open.</p>
-<div style="background:var(--hp-surface,#141a30);border-radius:8px;height:14px;overflow:hidden">
-<div id="mineBar" style="height:100%;width:2%;background:#ffd23f;transition:width .5s"></div></div>
+<div style="background:var(--hp-border);border-radius:8px;height:8px;overflow:hidden">
+<div id="mineBar" style="height:100%;width:2%;background:var(--hp-bg);transition:width .5s"></div></div>
 <p id="mineStats" style="opacity:.8"></p>
 </div>
 </div>
@@ -78,7 +123,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="returnIndex">Go to your Hyperpass ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
-<p id="xVerifiedNote" style="display:none;color:#7ee2a0"></p>
+<p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
 <button id="menuLock" class="secondary">Lock</button>
 </div>
@@ -89,17 +134,16 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button class="secondary backHome">Later</button>
 </div>
 <div id="stepPairing" style="display:none">
-<p><b>Approve pairing signer</b></p>
-<p id="pairingInfo" style="color:#aab4d8"></p>
-<p style="color:#ffd23f;font-size:13px">Experimental. Unaudited. Not production.</p>
+<p><b>Allow this app to sign for you?</b></p>
+<p id="pairingInfo"></p>
+<p style="color:var(--hp-warn-fg);font-size:13px">Experimental. Unaudited. Not production.</p>
 <button id="pairingApprove">Approve with passkey</button>
 <button id="pairingDeny" class="secondary">Deny</button>
-<p id="pairingDone" style="display:none;color:#7ee2a0"></p>
+<p id="pairingDone" style="display:none;color:var(--hp-ok)"></p>
 </div>
 <div id="stepCast" style="display:none">
 <p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
-<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
- style="width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."></textarea>
 <button id="cast" disabled>Post cast</button>
 <button class="secondary backHome">Back</button>
 </div>
@@ -133,15 +177,15 @@ no server record, anyone can re-check it.</p>
 <form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
-<textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
+<textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
 <button id="downloadBundle" class="secondary">Show encrypted bundle backup</button>
-<textarea id="bundleOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#eef1ff;border:2px solid #2a3460;border-radius:10px"></textarea>
+<textarea id="bundleOut" rows="6" readonly style="display:none"></textarea>
 <button id="copyBundle" class="secondary" style="display:none">Copy bundle</button>
 </details>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
-<div id="noPrf" style="display:none;background:#2a1a05;border:2px dashed #ff5d73;border-radius:10px;padding:14px;margin:12px 0">
+<div id="noPrf" style="display:none;background:var(--hp-warn-bg);border:1px dashed var(--hp-warn-fg);border-radius:12px;padding:14px;margin:12px 0">
 <p><b>This passkey cannot seal your keys.</b> It does not support the
 WebAuthn PRF extension, so the passkey alone will not unlock this
 account. Set a passphrase now, or rely on the recovery code below.
@@ -151,14 +195,14 @@ The passphrase is never sent to the server.</p>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
 into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
-<div id="confirmBox" style="display:none;background:var(--hp-surface,#141a30);color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#ffd23f);border-radius:10px;padding:14px;margin:12px 0">
+<div id="confirmBox" style="display:none">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
-<button id="confirmYes">Yes, do it</button>
+<button id="confirmYes">Continue</button>
 <button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
-<details><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Details log</summary>
+<details><summary style="cursor:pointer;margin:14px 0">Details log</summary>
 <div id="log"></div></details>
 
 <script src="qrcode.min.js"></script>
@@ -167,7 +211,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-2108";
+const APP_VERSION = "v2026.12.18-2115";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -323,10 +367,11 @@ function applyTheme(t) {
   // Secondary/inputs/body: explicit fg honored; omitted fg computed
   // from surface so light surface never inherits light body text.
   const fg = cssColor(t.fg) || (t.surface ? readableOn(t.surface) : null);
-  if (bg) r.setProperty("--hp-bg", bg);
+  if (primaryBg) r.setProperty("--hp-bg", primaryBg);
   if (primaryFg) r.setProperty("--hp-on-bg", primaryFg);
-  if (fg) r.setProperty("--hp-fg", fg);
-  if (surface) r.setProperty("--hp-surface", surface);
+  if (fg) { r.setProperty("--hp-fg", fg); r.setProperty("--hp-muted", fg); }
+  if (surface) { r.setProperty("--hp-surface", surface);
+    r.setProperty("--hp-surface2", surface); }
   if (border) r.setProperty("--hp-border", border);
   if (surface) document.body.style.background = surface;
   if (fg) document.body.style.color = fg;
@@ -338,7 +383,7 @@ function applyTheme(t) {
   st.textContent =
     "p{color:inherit;opacity:.82}" +
     (primaryBg ? "button{background:" + primaryBg + ";color:" +
-      primaryFg + "}" : "") +
+      primaryFg + ";border:1px solid var(--hp-border)}" : "") +
     (surface ? "button.secondary,input,textarea,#log{background:" +
       surface + ";color:" + (fg || "inherit") + "}" : "") +
     (border ? "button.secondary,input,textarea,#log{border-color:" +
@@ -370,10 +415,25 @@ function readSdkReq() {
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
   if (sdkReq) {
-    document.querySelector("h1").textContent =
-      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
+    document.querySelector("h1").textContent = "Continue to " + appName;
     $("authIntro").textContent =
-      "Sign in with your Hypersnap account.";
+      appName + " wants to use your Hyperpass account.";
+    // Caller logo: explicit icon from the app, else its favicon.
+    // Display only; a broken or missing icon simply stays hidden.
+    try {
+      const icon = [sdkReq.icon, sdkReq.logo, sdkReq.appIcon]
+        .find(u => typeof u === "string" && /^https:\/\/[^\s"'<>]+$/.test(u));
+      const fav = !icon && sdkReq.appUrl
+        ? new URL("/favicon.ico", sdkReq.appUrl).href : null;
+      const src = icon || fav;
+      if (src) {
+        const img = $("appIcon");
+        img.onload = () => { img.style.display = "block"; };
+        img.onerror = () => { img.style.display = "none"; };
+        img.src = src;
+      }
+    } catch (e) {}
     for (const id of ["stepHome","stepCast","stepVerify","stepKeys","stepProfile"])
       $(id).style.display = "none";
   }
@@ -539,34 +599,26 @@ async function sdkApprove(app, scope, message) {
 // or null if the user cancels. Identity (FID, name, verified handle)
 // is the sign-in itself, so it is stated, not a checkbox.
 function askScopeConsent(app, scopes, labels) {
-  sdkStage = "consent"; showStep();
+  sdkStage = "consent"; document.body.classList.add("consent"); showStep();
   return new Promise(resolve => {
     const box = $("confirmScopes");
     box.innerHTML = "";
     $("confirmText").textContent =
       (scopes.length
-        ? "Sign in to " + app + " as FID " + session.fid +
-          " on this device and browser.\n\n"
-        : "You are signed in to Hyperpass as FID " + session.fid +
-          ". Continue to " + app + " as this account, or switch.\n\n") +
-      app + " sees your FID, name, and verified X handle." +
-      (scopes.length
-        ? "\n\nAllow silent signing from " + app + " on this device" +
-          " and browser for the actions below. You will still start" +
-          " each action there; Hyperpass will not ask for your passkey" +
-          " again until the time you choose ends. Turn any action off" +
-          " and it may not work there." +
-          "\n\nNext, your passkey authorizes silent signing." +
-          " Revoke anytime in Settings."
-        : "");
+        ? "Continue to " + app + " as FID " + session.fid + ".\n\n" +
+          app + " will see your name, profile picture, and FID. " +
+          "Allow " + app + " to do the following on this device " +
+          "and browser without asking each time:"
+        : "Continue to " + app + " as FID " + session.fid + ".\n\n" +
+          app + " will see your name, profile picture, and FID.");
     const checks = scopes.map(scope => {
       const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:10px;align-items:center;" +
-        "padding:10px 12px;margin:8px 0;background:var(--hp-surface,#0b0e1a);" +
-        "color:var(--hp-fg,#eef1ff);border:2px solid var(--hp-border,#2a3460);border-radius:10px;cursor:pointer";
+      row.style.cssText = "display:flex;gap:12px;align-items:center;" +
+        "padding:12px 14px;margin:8px 0;background:var(--hp-surface);" +
+        "color:var(--hp-fg);border:1px solid var(--hp-border);border-radius:12px;cursor:pointer";
       const cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = true;
-      cb.style.cssText = "width:20px;height:20px;flex:none;accent-color:#ffd23f";
+      cb.style.cssText = "width:20px;height:20px;flex:none;margin:0;accent-color:var(--hp-bg)";
       const text = document.createElement("span");
       text.textContent = labels[scope] || scope;
       row.appendChild(cb); row.appendChild(text);
@@ -576,7 +628,7 @@ function askScopeConsent(app, scopes, labels) {
     let chosenDays = 7;
     if (scopes.length) {
       const dur = document.createElement("div");
-      dur.innerHTML = "<p><b>Ask for passkey again after</b></p>";
+      dur.innerHTML = "<p><b>Allow for</b></p>";
       const row = document.createElement("div");
       row.style.cssText = "display:flex;gap:8px;margin:8px 0";
       for (const days of [1, 7, 30]) {
@@ -588,25 +640,29 @@ function askScopeConsent(app, scopes, labels) {
           [...row.children].forEach(x => x.className = "secondary"); b.className = ""; };
         row.appendChild(b);
       }
-      dur.appendChild(row); box.appendChild(dur);
+      dur.appendChild(row);
+      const note = document.createElement("p");
+      note.textContent = "After that, Hyperpass will ask again. " +
+        "Your passkey confirms this next. Revoke anytime in Settings.";
+      dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
     sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch account";
     const sync = () => {
       const n = checks.filter(c => c.cb.checked).length;
-      yes.textContent = !scopes.length ? "Continue as FID " + session.fid
-        : n === scopes.length ? "Allow silent signing"
-        : n === 0 ? "Sign in only"
-        : "Allow fewer actions";
+      yes.textContent = !scopes.length ? "Continue"
+        : n === 0 ? "Continue without allowing"
+        : n === scopes.length ? "Allow"
+        : "Allow selected";
     };
     checks.forEach(c => c.cb.onchange = sync);
     sync();
     $("confirmBox").style.display = "block";
-    $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
+    window.scrollTo(0, 0);
     const done = value => {
-      sdkStage = null;
+      sdkStage = null; document.body.classList.remove("consent");
       $("confirmBox").style.display = "none";
-      box.innerHTML = ""; yes.textContent = "Yes, do it"; sw.style.display = "none";
+      box.innerHTML = ""; yes.textContent = "Continue"; sw.style.display = "none";
       resolve(value);
     };
     yes.onclick = () => done({ scopes: checks.filter(c => c.cb.checked).map(c => c.scope), days: chosenDays });
@@ -639,11 +695,14 @@ async function handleSdkReqInner() {
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
-    const LABEL = { "cast.publish":"post casts", "cast.recast":"recast",
-      "reaction.like":"like", "reaction.remove":"remove likes",
-      "cast.remove":"delete your casts",
-      "link.follow":"follow", "link.unfollow":"unfollow",
-      "profile.update":"update your profile" };
+    const LABEL = { "cast.publish":"Post casts for you",
+      "cast.recast":"Recast for you",
+      "reaction.like":"Like posts for you",
+      "reaction.remove":"Remove your likes",
+      "cast.remove":"Delete your casts",
+      "link.follow":"Follow accounts for you",
+      "link.unfollow":"Unfollow accounts for you",
+      "profile.update":"Update your profile" };
     const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
@@ -862,32 +921,33 @@ function showStep() {
     ? "Continue with passkey" : "I already have a Hyperpass ID";
   $("haveElsewhere").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
   $("otherWays").style.display = sdkReq && sdkStage !== "account-options" ? "none" : "";
-  $("startTitle").innerHTML = sdkReq
-    ? (sdkStage === "passkey" ? "<b>Authorize this device and browser</b>"
-       : (hasBundle || knownAccounts().length) ? "<b>Confirm it's you</b>" : "<b>Get your Hyperpass ID</b>")
-    : hasBundle ? "<b>Welcome back</b>" : "<b>Get your Hyperpass ID</b>";
+  $("startTitle").innerHTML = sdkReq && sdkStage === "passkey"
+    ? "<b>Authorize this device and browser</b>"
+    : sdkReq && (hasBundle || knownAccounts().length)
+    ? "<b>Confirm it's you</b>" : "";
+  $("startTitle").style.display = $("startTitle").innerHTML ? "" : "none";
   if (sdkReq) {
-    $("authHeadline").textContent =
-      "Connect " + String(sdkReq.app || "app").slice(0, 64);
+    const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
+    $("authHeadline").textContent = "Continue to " + appName;
     $("authIntro").textContent = session && !session.fid
-      ? "Your passkey and keys are ready. Register to mint your FID, then connect."
+      ? "Your passkey and keys are ready. Register to mint your FID, then continue."
       : sdkStage === "consent"
-      ? "Choose what " + String(sdkReq.app || "this app").slice(0, 64) + " can do."
+      ? "Choose what " + appName + " can do."
       : sdkStage === "passkey"
-      ? "Your passkey unlocks custody to issue the app signer you just approved."
+      ? "Confirm with your passkey to allow " + appName + "."
       : session && session.fid
       ? "Signed in to Hyperpass as FID " + session.fid + "."
-      : "";
+      : appName + " wants to use your Hyperpass account.";
   } else if (location.hash.includes("account=1")) {
-    $("authHeadline").innerHTML = "Account <span>settings</span>";
+    $("authHeadline").textContent = "Account settings";
     $("authIntro").textContent = session && session.fid
       ? "FID " + session.fid : "Unlock to manage your account.";
   } else {
-    $("authHeadline").innerHTML = hasBundle
-      ? "Your <span>Hypersnap</span> account" : "Hyper<span>pass</span>";
+    $("authHeadline").textContent = hasBundle
+      ? "Welcome back" : "Create your Hyperpass ID";
     $("authIntro").textContent = hasBundle
-      ? (session ? "Signed in." : "Welcome back. Unlock to continue.")
-      : "";
+      ? (session ? "Signed in." : "Unlock to continue.")
+      : "One passkey gets you a Hypersnap account you own.";
   }
   $("startHint").textContent = "";
   renderAccountSwitch();
@@ -956,7 +1016,7 @@ function askConfirm(message) {
   return new Promise(resolve => {
     $("confirmText").textContent = message;
     $("confirmScopes").innerHTML = "";
-    $("confirmYes").textContent = "Yes, do it";
+    $("confirmYes").textContent = "Continue";
     $("confirmBox").style.display = "block";
     $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
     $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };
@@ -1516,7 +1576,7 @@ $("xStart").onclick = async () => {
     $("xStep").style.display = "block";
     $("xInstructions").innerHTML = "Post this from @" + handle +
       ", then paste the post URL below:<br><b>" + postText + "</b><br>" +
-      '<a target="_blank" style="color:#ffd23f" href="https://x.com/intent/post?text=' +
+      '<a target="_blank" style="color:var(--hp-bg)" href="https://x.com/intent/post?text=' +
       encodeURIComponent(postText) + '">Tap to post it on X</a>';
     localStorage.setItem("hs-x-verify", JSON.stringify({ handle, postText }));
     log("signed X-link proof for @" + handle + " (nothing stored server-side)");
