@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1540";
+const APP_VERSION = "v2026.12.18-1600";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1546,6 +1546,15 @@ function showPanel(id) {
 }
 let pairingReq = null;
 let pairingReturn = null;
+let bridgeCtx = null;
+function bridgeResult(approved, fid) {
+  if (!bridgeCtx) return;
+  // Host-defined transport strings, accepted as protocol only.
+  // Reply exact parent origin, stable account label = FID string.
+  parent.postMessage({ type: "croptop:result", nonce: bridgeCtx.nonce,
+    approved: !!approved, account: fid ? String(fid) : "" },
+    bridgeCtx.origin);
+}
 function validReturnUrl(raw) {
   // OAuth-style return redirect. https only, no userinfo, no
   // private/local hosts, length capped. Marker params appended by us.
@@ -1586,6 +1595,11 @@ async function approvePairingSigner(id) {
 $("pairingApprove").onclick = async () => {
   if (!pairingReq) return;
   if (!session || !session.fid) { log("unlock your account first"); showPanel("stepStart"); return; }
+  if (bridgeCtx && bridgeCtx.account &&
+      String(session.fid) !== String(bridgeCtx.account)) {
+    log("account mismatch: bridge expects " + bridgeCtx.account);
+    bridgeResult(false, null); return;
+  }
   if (!(await requireCustody())) return;
   const typeMap = { "cast.publish": 1, "reaction.like": 3, "link.follow": 5 };
   await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
@@ -1602,7 +1616,8 @@ $("pairingApprove").onclick = async () => {
   $("pairingDone").textContent =
     "Approved. Returning you now. Revoke anytime in Settings.";
   log("pairing signer approved for " + pairingReq.app);
-  pairingRedirect("approved", session.fid);
+  if (bridgeCtx) bridgeResult(true, session.fid);
+  else pairingRedirect("approved", session.fid);
 };
 $("pairingDeny").onclick = async () => {
   if (!pairingReq) return;
@@ -1610,7 +1625,8 @@ $("pairingDeny").onclick = async () => {
     body: JSON.stringify({ status: "denied" }) });
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = "Denied. Nothing was granted.";
-  pairingRedirect("denied", null);
+  if (bridgeCtx) bridgeResult(false, null);
+  else pairingRedirect("denied", null);
 };
 {
   // Pairing approval entry: #pairing-approve=<id> direct link, or
@@ -1625,6 +1641,22 @@ $("pairingDeny").onclick = async () => {
     history.replaceState(null, "", location.pathname);
     setTimeout(() => approvePairingSigner(id).catch(e => log("pairing approve failed: " + e.message)), 300);
   }
+}
+if (new URLSearchParams(location.search).get("bridge") === "1" &&
+    window.parent !== window) {
+  window.addEventListener("message", e => {
+    const d = e.data || {};
+    if (e.source !== window.parent) return;
+    if (d.type !== "croptop:review") return;
+    if (!/^https:\/\//.test(e.origin)) return;
+    if (!/^[0-9a-f]{48}$/.test(String(d.request || ""))) return;
+    if (!["connect", "approve"].includes(d.action)) return;
+    bridgeCtx = { nonce: d.nonce, origin: e.origin, action: d.action,
+      site: d.site, extension: d.extension, postId: d.postId,
+      account: d.account || null };
+    approvePairingSigner(d.request)
+      .catch(err => log("bridge review failed: " + err.message));
+  });
 }
 $("pairPasskey").onclick = async () => {
   await $("reseal").onclick();
