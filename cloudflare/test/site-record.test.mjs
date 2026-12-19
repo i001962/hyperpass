@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } from "../../site-key.js";
 import { verifySiteRecord, publicKeyFromIpnsName } from "../src/site-record.js";
 
-const HELLO = "/ipfs/bafybeiaqnw4qqhnwshdudixarbessxl6ylqrzrt7ih7lfy4blvnyufxzve";
+const HELLO = "/ipfs/bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
 const validity = () => new Date(Date.now() + 30 * 86400e3)
   .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
 

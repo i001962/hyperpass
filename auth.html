@@ -219,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0102";
+const APP_VERSION = "v2026.12.19-0111";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -993,7 +993,7 @@ async function refreshProfile() {
 // only on the account home, never in an app consent flow. The
 // pointer starts unpublished; one tap signs a record to the generic
 // hello page, and apps can later move it to a real site.
-const SITE_HELLO_CID = "bafybeiaqnw4qqhnwshdudixarbessxl6ylqrzrt7ih7lfy4blvnyufxzve";
+const SITE_HELLO_CID = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
 let siteNameFor = null, siteRecord = null;
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");

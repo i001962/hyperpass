@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
     return req.on("end", () => {
       const body = JSON.parse(b);
       state.siteRecord = { name: body.name, sequence: 1,
-        value: "/ipfs/bafybeiaqnw4qqhnwshdudixarbessxl6ylqrzrt7ih7lfy4blvnyufxzve" };
+        value: "/ipfs/bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u" };
       state.siteRecordPost = body;
       json(state.siteRecord);
     });
