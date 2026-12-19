@@ -147,6 +147,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <p id="pairingInfo"></p>
 <p style="color:var(--hp-warn-fg);font-size:13px">Experimental. Unaudited. Not production.</p>
 <button id="pairingApprove">Approve with passkey</button>
+<button id="pairingSwitch" class="secondary">Use a different account</button>
 <button id="pairingDeny" class="secondary">Deny</button>
 <p id="pairingDone" style="display:none;color:var(--hp-ok)"></p>
 </div>
@@ -220,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1105";
+const APP_VERSION = "v2026.12.19-1156";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1001,6 +1002,7 @@ async function refreshProfile() {
 // pointer starts unpublished; one tap signs a record to the generic
 // hello page, and apps can later move it to a real site.
 const SITE_HELLO_CID = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
+let pairingReq = null;
 let siteNameFor = null, siteRecord = null;
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
@@ -1089,6 +1091,7 @@ function setSession(s, how) {
   } catch (e) {}
   if (!s) profileDone = false;
   showStep();
+  if (s && pairingReq) showPanel("stepPairing");
   renderSiteName();
   applyPendingCast();
   if (s && s.fid) { refreshProfile(); handleSdkReq();
@@ -1810,7 +1813,6 @@ function showPanel(id) {
   for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
     $(p).style.display = p === id ? "block" : "none";
 }
-let pairingReq = null;
 let pairingReturn = null;
 let bridgeCtx = null;
 // Bridge protocol strings. Ours are hyperpass:review/result (preferred).
@@ -1898,6 +1900,7 @@ $("pairingApprove").onclick = async () => {
   if (bridgeCtx) bridgeResult(true, session.fid);
   else pairingRedirect("approved", session.fid);
 };
+$("pairingSwitch").onclick = () => { switchAccount(); };
 $("pairingDeny").onclick = async () => {
   if (!pairingReq) return;
   await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
