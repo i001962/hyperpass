@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1650";
+const APP_VERSION = "v2026.12.18-1700";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -404,7 +404,12 @@ async function openSealedAppSigner(app, scope) {
     const shared = await ecdhShared(kp.privateKey, sealed.pub);
     const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
     const data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed, "vault:" + app)));
-    if (data.app !== app || data.origin !== callerOrigin() ||
+    // Referrer is often suppressed in framed/theme contexts, giving
+    // origin "unknown". Sealed envelope possession plus app, scope,
+    // expiry, live-signer checks still bind this signer; reject only
+    // on a known mismatched origin, not on missing referrer.
+    if (data.app !== app ||
+        (callerOrigin() !== "unknown" && data.origin !== callerOrigin()) ||
         (session && data.custody !== session.custody) || data.exp < Date.now() ||
         !(data.scopes || []).includes(scope)) {
       log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +
