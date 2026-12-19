@@ -3,6 +3,7 @@ import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
+import { SITE_HELLO_CID, SITE_HELLO_HTML } from "./site-hello.js";
 
 const MAX_BODY = 262144;
 // Device signer scopes. Bundle write accepts any live signer holding
@@ -369,6 +370,21 @@ export default {
       }
       if (url.pathname === "/api/x-verify" && request.method === "POST") {
         return xVerify(request, hypersnap);
+      }
+      if (url.pathname.startsWith("/site/") && request.method === "GET") {
+        // Resolver for site names. The hello CID has no public IPFS
+        // provider yet, so serve its page directly; real sites go to
+        // a public IPNS gateway.
+        const name = decodeURIComponent(url.pathname.slice("/site/".length));
+        const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
+        if (!rec) return new Response("This site address is not published yet.",
+          { status: 404, headers: { "content-type": "text/plain" } });
+        if (rec.value === "/ipfs/" + SITE_HELLO_CID)
+          return new Response(SITE_HELLO_HTML, { headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-cache",
+          } });
+        return Response.redirect("https://" + name + ".ipns.dweb.link/", 302);
       }
       if (url.pathname.startsWith("/api/site-record/") && request.method === "GET") {
         const name = decodeURIComponent(url.pathname.slice("/api/site-record/".length));

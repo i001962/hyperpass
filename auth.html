@@ -219,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0050";
+const APP_VERSION = "v2026.12.19-0102";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1955,7 +1955,7 @@ $("copySiteName").onclick = async () => {
 $("publishSite").onclick = publishHelloSite;
 $("openSite").onclick = () => {
   const name = $("siteName").value;
-  if (name) window.open("https://" + name + ".ipns.dweb.link/", "_blank");
+  if (name) window.open("/site/" + name, "_blank");
 };
 $("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
