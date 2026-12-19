@@ -68,13 +68,19 @@
     pending.delete(d.id);
     if (d.error) reject(new Error(d.error)); else resolve(d.result);
   });
+  // Client styling/behavior config. App devs control presentation;
+  // provider keeps consent copy, trust checks, passkey flow.
+  let ui = { theme: {}, placement: "popup", size: { width: 480, height: 760 },
+    label: null, mark: null, chipFormat: "name-fid", sections: null,
+    onConnect: null, onDisconnect: null, onError: null };
   function hostTheme() {
     const cs = getComputedStyle(document.documentElement);
     const v = n => cs.getPropertyValue(n).trim() || undefined;
-    return { bg: v("--hyperpass-bg"), fg: v("--hyperpass-fg"),
+    const css = { bg: v("--hyperpass-bg"), fg: v("--hyperpass-fg"),
       onBg: v("--hyperpass-on-bg"),
       surface: v("--hyperpass-surface"), border: v("--hyperpass-border"),
       radius: v("--hyperpass-radius"), font: v("--hyperpass-font") };
+    return { ...css, ...ui.theme };
   }
   function emitChange() {
     window.dispatchEvent(new CustomEvent("hyperpass-change",
@@ -87,11 +93,45 @@
   }
   async function popupRequest(req) {
     await verifySignerPage();
+    const placement = req.placement || ui.placement;
+    if (placement === "modal" || placement === "drawer") {
+      return new Promise((resolve, reject) => {
+        const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
+        const overlay = document.createElement("div");
+        overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
+          "background:rgba(0,0,0,.45);display:flex;" +
+          (placement === "drawer"
+            ? "justify-content:flex-end"
+            : "align-items:center;justify-content:center");
+        const frame = document.createElement("iframe");
+        frame.allow = "publickey-credentials-get " + origin +
+          "; publickey-credentials-create " + origin;
+        frame.style.cssText = "border:0;background:#fff;" +
+          (placement === "drawer"
+            ? "width:min(440px,100vw);height:100dvh"
+            : `width:min(${ui.size.width}px,96vw);height:min(${ui.size.height}px,92dvh);border-radius:16px`);
+        const cleanup = () => overlay.remove();
+        pending.set(id, { resolve: v => { cleanup(); resolve(v); },
+          reject: e => { cleanup(); reject(e); } });
+        overlay.onclick = e => { if (e.target === overlay) {
+          pending.delete(id); cleanup(); reject(new Error("cancelled")); } };
+        frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
+        overlay.appendChild(frame); document.body.appendChild(overlay);
+      });
+    }
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
       pending.set(id, { resolve, reject });
+      let features = `width=${ui.size.width},height=${ui.size.height}`;
+      if (placement === "popup-centered") {
+        const left = Math.max(0, Math.round((window.screenX || 0) +
+          ((window.outerWidth || ui.size.width) - ui.size.width) / 2));
+        const top = Math.max(0, Math.round((window.screenY || 0) +
+          ((window.outerHeight || ui.size.height) - ui.size.height) / 2));
+        features += `,left=${left},top=${top}`;
+      }
       const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
-        "hyperpass", "width=480,height=760");
+        "hyperpass", features);
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); return; }
       const watch = setInterval(() => {
         if (popup.closed && pending.has(id)) {
@@ -134,6 +174,9 @@
       if (opts && opts.node) node = opts.node.replace(/\/$/, "");
       if (opts && "authHash" in opts) { authHash = opts.authHash; authVerified = null; }
       if (opts && "manifestKey" in opts) { manifestKey = opts.manifestKey; authVerified = null; }
+      if (opts && opts.ui) ui = { ...ui, ...opts.ui,
+        theme: { ...ui.theme, ...(opts.ui.theme || {}) },
+        size: { ...ui.size, ...(opts.ui.size || {}) } };
     },
     // Public reads go straight to a Hypersnap node REST API, never
     // through the Hyperpass relay. Any node works; configure({node}).
@@ -198,7 +241,7 @@
           const m = document.createElement("span");
           m.setAttribute("aria-hidden", "true");
           m.style.cssText = "display:inline-flex;width:24px;height:24px;border-radius:6px;overflow:hidden;flex:none";
-          const mode = opts.mark || "dark";
+          const mode = opts.mark || ui.mark || "dark";
           const inverse = mode === "light" ||
             (mode === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
           m.style.background = inverse ? "transparent" : "#111318";
@@ -224,16 +267,20 @@
           x.onclick = () => { menu.style.display = "none"; fn(); };
           return x;
         };
+        if (opts.className) b.className = opts.className;
+        if (opts.style) b.style.cssText += opts.style;
         const connect = async () => {
           b.disabled = true;
-          try { await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
-            prompt: "select_account" }); } catch (e) {}
+          try { const idn = await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
+            prompt: "select_account" });
+            (opts.onConnect || ui.onConnect)?.(idn);
+          } catch (e) { (opts.onError || ui.onError)?.(e); }
           b.disabled = false; render(window.Hyperpass.session());
         };
         const render = sess => {
           b.innerHTML = ""; menu.innerHTML = "";
           if (!sess) {
-            b.append(mark(), document.createTextNode(opts.label || "Sign in with Hyperpass"));
+            b.append(mark(), document.createTextNode(opts.label || ui.label || "Sign in with Hyperpass"));
             b.title = "Sign in with your Hypersnap account";
             menu.style.display = "none";
             return;
@@ -249,8 +296,8 @@
           head.style.cssText = "padding:10px 12px;opacity:.75;font-size:.9em";
           head.textContent = (sess.displayName || "Hypersnap account") + " \u00b7 FID " + sess.fid;
           menu.append(head,
-            item("Settings", () => window.Hyperpass.account({ sections: opts.sections })),
-            item("Disconnect", () => window.Hyperpass.disconnect()));
+            item("Settings", () => window.Hyperpass.account({ sections: opts.sections || ui.sections })),
+            item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
         };
         b.onclick = () => {
           if (!window.Hyperpass.session()) { connect(); return; }
@@ -297,8 +344,12 @@
         else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
           .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
         const label = document.createElement("span");
-        label.textContent = (opts.prefix ? opts.prefix + " " : "") +
-          (sess.displayName || "FID " + sess.fid) + " \u00b7 FID " + sess.fid;
+        const fmt = opts.format || ui.chipFormat;
+        const who = fmt === "fid" ? "FID " + sess.fid
+          : fmt === "name" ? (sess.displayName || "FID " + sess.fid)
+          : fmt === "handle" ? (sess.handle || sess.displayName || "FID " + sess.fid)
+          : (sess.displayName || "FID " + sess.fid) + " \u00b7 FID " + sess.fid;
+        label.textContent = (opts.prefix ? opts.prefix + " " : "") + who;
         el.append(img, label);
       };
       render(window.Hyperpass.session());
@@ -317,9 +368,18 @@
     async account(opts) {
       await verifySignerPage();
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-      const secs = opts && opts.sections ? "&sections=" + opts.sections.join(",") : "";
+      const sections = (opts && opts.sections) || ui.sections;
+      const secs = sections ? "&sections=" + sections.join(",") : "";
+      let features = `width=${ui.size.width},height=${ui.size.height}`;
+      if (((opts && opts.placement) || ui.placement) === "popup-centered") {
+        const left = Math.max(0, Math.round((window.screenX || 0) +
+          ((window.outerWidth || ui.size.width) - ui.size.width) / 2));
+        const top = Math.max(0, Math.round((window.screenY || 0) +
+          ((window.outerHeight || ui.size.height) - ui.size.height) / 2));
+        features += `,left=${left},top=${top}`;
+      }
       const w = window.open(origin + "/auth.html#account=1&theme=" + theme + secs, "hyperpass-account",
-        "width=480,height=760");
+        features);
       return w;
     },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
