@@ -120,6 +120,12 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 </div>
 <div id="stepHome" style="display:none">
 <p><b>Your account</b></p>
+<div id="siteBox" style="display:none">
+<p><b>Your site</b><br><span id="siteNote">Derived from your recovery phrase. Not published yet.</span></p>
+<textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
+ style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
+<button id="copySiteName" class="secondary" disabled>Copy site address</button>
+</div>
 <button id="returnIndex">Go to your Hyperpass ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
@@ -211,7 +217,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-2135";
+const APP_VERSION = "v2026.12.19-0037";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -981,6 +987,39 @@ async function refreshProfile() {
   showStep();
   applyPendingCast();
 }
+// Read-only site address, derived from the unlocked bundle entropy.
+// Shown only on the account home, never in an app consent flow, and
+// nothing is published or signed here.
+let siteNameFor = null;
+async function renderSiteName() {
+  const box = $("siteBox"), input = $("siteName"),
+    note = $("siteNote"), copy = $("copySiteName");
+  if (!session || sdkReq) {
+    box.style.display = "none"; input.value = ""; siteNameFor = null;
+    return;
+  }
+  box.style.display = "";
+  if (!session.entropy) {
+    input.value = ""; copy.disabled = true;
+    note.textContent = "This account predates site derivation, so it has no site address yet.";
+    return;
+  }
+  const entropy = session.entropy;
+  if (siteNameFor === entropy && input.value) return;
+  input.value = "Deriving…"; copy.disabled = true;
+  note.textContent = "Derived from your recovery phrase. Not published yet.";
+  try {
+    const { deriveSiteName } = await import("./site-key.js");
+    const { ipnsName } = await deriveSiteName(entropy, 0);
+    if (!session || session.entropy !== entropy) return;
+    siteNameFor = entropy;
+    input.value = ipnsName; copy.disabled = false;
+  } catch (e) {
+    if (!session || session.entropy !== entropy) return;
+    input.value = "";
+    note.textContent = "Could not derive your site address: " + e.message;
+  }
+}
 function setSession(s, how) {
   session = s;
   try {
@@ -992,6 +1031,7 @@ function setSession(s, how) {
   } catch (e) {}
   if (!s) profileDone = false;
   showStep();
+  renderSiteName();
   applyPendingCast();
   if (s && s.fid) { refreshProfile(); handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
@@ -1855,6 +1895,13 @@ $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
 $("returnIndex").onclick = () => {
   if (sdkReq) { sdkHandling = false; handleSdkReq(); }
   else location.href = "index.html";
+};
+$("copySiteName").onclick = async () => {
+  const input = $("siteName");
+  if (!input.value) return;
+  try { await navigator.clipboard.writeText(input.value); }
+  catch (e) { input.select(); document.execCommand("copy"); }
+  $("siteNote").textContent = "Copied. Derived from your recovery phrase. Not published yet.";
 };
 $("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
 $("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };

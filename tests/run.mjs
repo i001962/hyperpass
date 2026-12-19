@@ -99,6 +99,11 @@ if (regEnabled) {
     state.submits.length + " submits");
   console.log("LOG2", await page.evaluate(() =>
     (document.getElementById("log")?.textContent || "").slice(-400)));
+  await page.waitForFunction(() =>
+    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || ""),
+    null, { timeout: 10000 }).catch(() => {});
+  check("site name derived in auth UI", await page.evaluate(() =>
+    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "")));
 }
 
 // 3. No raw seed in app-origin storage keys naming.
@@ -134,6 +139,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     (await p2.textContent("#idApps")).includes("<img src=x"));
   check("expires-soon attention strip shows",
     (await p2.textContent("#attention")).includes("expire"));
+  check("apps and devices start collapsed",
+    await p2.evaluate(() =>
+      !document.getElementById("appsSection").open &&
+      !document.getElementById("devicesSection").open));
+  await p2.click("#appsSection > summary");
+  check("apps section expands",
+    await p2.evaluate(() => document.getElementById("appsSection").open));
   await ctx2.close();
   state.signers = [];
 }
