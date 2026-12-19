@@ -123,3 +123,21 @@ export async function verifyIpnsRecord(publicKey, record) {
   const toSign = new Uint8Array([...enc.encode('ipns-signature:'), ...record.data]);
   return crypto.subtle.verify({ name: 'Ed25519' }, key, record.signature, toSign);
 }
+
+// PEM export for taking the site to another provider (e.g. Croptop
+// adopt --key site.pem). PKCS8 Ed25519 private key. This is full
+// control of the site title; the UI must warn before download.
+export async function exportSiteKeyPem(entropy, index = 0) {
+  const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
+  const seed = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(SITE_KEY_LABEL(index)) },
+    base, 256));
+  const der = new Uint8Array([
+    ...Uint8Array.from('302e020100300506032b657004220420'.match(/../g), h => parseInt(h, 16)),
+    ...seed]);
+  seed.fill(0);
+  const b64 = btoa(String.fromCharCode(...der));
+  return '-----BEGIN PRIVATE KEY-----\n' +
+    b64.replace(/(.{64})/g, '$1\n').replace(/\n$/, '') +
+    '\n-----END PRIVATE KEY-----\n';
+}

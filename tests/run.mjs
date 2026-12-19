@@ -132,6 +132,8 @@ if (regEnabled) {
     null, { timeout: 5000 }).catch(() => {});
   check("publish hello offered", await page.evaluate(() =>
     document.getElementById("publishSite")?.style.display !== "none"));
+  check("export site key offered", await page.evaluate(() =>
+    document.getElementById("exportSiteKey")?.style.display !== "none"));
   await page.evaluate(() => document.getElementById("publishSite").click());
   await page.waitForFunction(() =>
     document.getElementById("siteNote")?.textContent.includes("hello page"),

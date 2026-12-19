@@ -127,6 +127,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
 <button id="publishSite" style="display:none">Publish hello page</button>
 <button id="openSite" class="secondary" style="display:none">Open your site</button>
+<button id="exportSiteKey" class="secondary" style="display:none">Export site key (PEM)</button>
 </div>
 <button id="returnIndex">Go to your Hyperpass ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
@@ -219,7 +220,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0936";
+const APP_VERSION = "v2026.12.19-1014";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1027,6 +1028,7 @@ async function renderSiteName() {
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
+    $("exportSiteKey").style.display = "none";
     note.textContent = "This account predates site derivation, so it has no site address yet.";
     return;
   }
@@ -1040,6 +1042,7 @@ async function renderSiteName() {
     if (!session || session.entropy !== entropy) return;
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
+    $("exportSiteKey").style.display = "";
     try { siteRecord = await relay("/api/site-record/" + ipnsName); }
     catch (e) { siteRecord = null; }
     if (!session || session.entropy !== entropy) return;
@@ -1960,6 +1963,29 @@ $("copySiteName").onclick = async () => {
   $("siteNote").textContent = "Site link copied: " + link;
 };
 $("publishSite").onclick = publishHelloSite;
+let exportArmed = false;
+$("exportSiteKey").onclick = async () => {
+  const btn = $("exportSiteKey"), note = $("siteNote");
+  if (!session || !session.entropy) return;
+  if (!exportArmed) {
+    exportArmed = true;
+    btn.textContent = "Tap again to download site.pem";
+    note.textContent = "This file is full control of your site address. Anyone with it can publish as your site. Keep it private.";
+    setTimeout(() => { exportArmed = false; btn.textContent = "Export site key (PEM)"; }, 10000);
+    return;
+  }
+  exportArmed = false; btn.textContent = "Export site key (PEM)";
+  try {
+    const { exportSiteKeyPem } = await import("./site-key.js");
+    const pem = await exportSiteKeyPem(session.entropy, 0);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
+    a.download = "site.pem"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    note.textContent = "site.pem downloaded. Import it into another provider to publish under the same address.";
+  } catch (e) { note.textContent = "Export failed: " + e.message; }
+};
+
 $("openSite").onclick = () => {
   const name = $("siteName").value;
   if (name) window.open("/site/" + name, "_blank");
