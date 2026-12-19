@@ -219,7 +219,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-0933";
+const APP_VERSION = "v2026.12.19-0936";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -515,7 +515,7 @@ async function vaultSigner(app, scope) {
   } catch (e) {}
   const sealed = await openSealedAppSigner(app, scope);
   if (sealed) {
-    if (!session || !session.fid) session = { fid: sealed.fid, custody: sealed.custody };
+    session = { fid: sealed.fid, custody: sealed.custody }; // sealed signer names the account
     log("vault: sealed signer opened, signing silently");
     return sealed;
   }
@@ -579,9 +579,13 @@ async function openSealedAppSigner(app, scope) {
     // origin "unknown". Sealed envelope possession plus app, scope,
     // expiry, live-signer checks still bind this signer; reject only
     // on a known mismatched origin, not on missing referrer.
+    // No session-custody check: the iframe jar may hold a session for
+    // a different account than the sealed signer (account switch).
+    // Sealed possession + app/scope/expiry/live-signer checks bind it;
+    // vaultSigner adopts the sealed fid/custody as the session.
     if (data.app !== app ||
         (callerOrigin() !== "unknown" && data.origin !== callerOrigin()) ||
-        (session && data.custody !== session.custody) || data.exp < Date.now() ||
+        data.exp < Date.now() ||
         !(data.scopes || []).includes(scope)) {
       vaultReason = "sealed-rejected app=" + data.app + "/" + app + " origin=" + data.origin + "/" + callerOrigin() + " scopes=" + data.scopes;
       log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +

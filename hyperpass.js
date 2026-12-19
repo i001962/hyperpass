@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "4ce8487b31e9957cb06dcccc433838ab2cb70108f7b062a072d001004f13899c";
+  let authHash = "6fd5dea97ddf56daad70b9eb96d83d24da83590306083d463392938f584051e9";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
