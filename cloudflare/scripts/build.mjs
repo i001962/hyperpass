@@ -8,6 +8,7 @@ const publicDir = path.resolve(here, "../public");
 const assets = [
   "index.html", "auth.html", "sdk-demo.html", "hyperpass.js",
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
+  "site-key.js", "site-mldsa.js",
   "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
 ];
 
