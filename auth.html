@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1204";
+const APP_VERSION = "v2026.12.19-1207";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1884,9 +1884,19 @@ async function pairingApproveInner() {
     log("account switched in dialog: " + bridgeCtx.account + " -> " + session.fid);
     bridgeCtx.account = session.fid;
   }
-  if (!(await requireCustody())) return;
+  // Reuse: if this signer key is already live for the account, skip
+  // KEY_ADD entirely. Reconnects and account switches must not mint
+  // a fresh signer every time (node rate-limits KEY_ADD).
+  let alreadyLive = false;
+  try {
+    const live = await relay("/api/signers?fid=" + session.fid);
+    alreadyLive = (live.signers || []).some(x =>
+      String(x.key).toLowerCase() === pairingReq.pubkey.toLowerCase() &&
+      x.expiresAt * 1000 > Date.now());
+  } catch (e) {}
+  if (!alreadyLive && !(await requireCustody())) return;
   const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
-  await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+  if (!alreadyLive) await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
     signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
     scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
     nonce: Math.floor(Date.now() / 1000),
