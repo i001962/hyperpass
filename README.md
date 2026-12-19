@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-WZorv69x3eFzqjLq16EDpcK8DKDqgNRyoAr7Xqy6ATUoHb1DhTnh4CD9RffhajG6" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-JaJTCHYzBFI0iVgX5IzZDJNMs421ie17S2N1Jd75W9zFihBpsAjvdO5QTDrqQRLo" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -405,7 +405,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-WZorv69x3eFzqjLq16EDpcK8DKDqgNRyoAr7Xqy6ATUoHb1DhTnh4CD9RffhajG6" crossorigin="anonymous"></script>
+            integrity="sha384-JaJTCHYzBFI0iVgX5IzZDJNMs421ie17S2N1Jd75W9zFihBpsAjvdO5QTDrqQRLo" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -449,3 +449,32 @@ Threat model: the seed lives only in the requesting app's memory.
 Never store a raw signer seed in host-readable storage. Stored
 artifacts may only be an encrypted seed sealed under a key the host
 cannot get, a short-lived token, or nothing.
+
+## Client styling config
+
+App devs control presentation, provider keeps consent copy, trust
+checks, and passkey flow. Configure once:
+
+```js
+Hyperpass.configure({ ui: {
+  theme: { bg: "#0b0f1a", fg: "#eef1ff", surface: "#141a30",
+           border: "#2a3460", radius: "12px", font: "Inter, system-ui" },
+  placement: "modal",        // popup | popup-centered | modal | drawer
+  size: { width: 480, height: 760 },
+  label: "Continue with Hyperpass",
+  mark: "auto",              // dark | light | auto
+  chipFormat: "name",        // name | fid | name-fid | handle
+  sections: ["account", "security"],
+  onConnect: id => {}, onDisconnect: () => {}, onError: e => {},
+}});
+Hyperpass.button({ el, app: "my-app", scopes: ["cast.publish"],
+  label: "Sign in", className: "my-btn", style: "padding:12px 20px" });
+Hyperpass.identityChip(el, { prefix: "Posting as", format: "name" });
+Hyperpass.account({ sections: ["security"], placement: "popup-centered" });
+```
+
+Theme also reads CSS variables `--hyperpass-bg`, `--hyperpass-fg`,
+`--hyperpass-surface`, `--hyperpass-border`, `--hyperpass-radius`,
+`--hyperpass-font`. Config theme wins over variables. Modal and
+drawer render provider page in an overlay iframe with passkey
+permissions; popup placements open a window, centered on request.
