@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site key hello world (experimental)</title>
+<style>
+ body{font:16px/1.55 system-ui;margin:2rem auto;max-width:44rem;padding:0 1rem}
+ code{word-break:break-all} pre{background:#f6f6f6;padding:1rem;border-radius:12px;overflow:auto}
+ .ok{color:#137333;font-weight:600} .bad{color:#b3261e;font-weight:600}
+ button{font:inherit;padding:.55rem 1rem;border-radius:999px;border:0;background:#1a73e8;color:#fff;cursor:pointer;margin-right:.5rem}
+ li{margin:.45rem 0}
+</style>
+<h1>One seed, two branches</h1>
+<p>Experimental. Test entropy only, not a real account. Nothing leaves this page,
+nothing is published.</p>
+<pre>recovery phrase / bundle entropy
+        |
+        |-- BIP39/BIP32 --&gt; custody key --&gt; owns your FID
+        |                                  --&gt; disposable app signers
+        |
+        +-- HKDF hyperpass/site/ipns/v1/0
+                        --&gt; site key --&gt; owns your IPNS site title</pre>
+<button id="run">Derive, sign hello world, verify</button>
+<button id="again">Derive again</button>
+<ol id="out"></ol>
+<script type="module">
+import { deriveSiteKey, signIpnsRecord, verifyIpnsRecord, bytesToHex } from '../site-key.js';
+
+const out = document.getElementById('out');
+const log = (html, cls = '') => {
+  const li = document.createElement('li');
+  li.innerHTML = html;
+  li.className = cls;
+  out.append(li);
+};
+const entropy = () => new TextEncoder().encode('hyperpass-prototype-test-entropy-not-a-real-account');
+
+document.getElementById('run').onclick = async () => {
+  out.innerHTML = '';
+  try {
+    const siteKey = await deriveSiteKey(entropy(), 0);
+    log('Site key derived. IPNS name: <code>/ipns/' + siteKey.ipnsName + '</code>');
+    const validity = new Date(Date.now() + 48 * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, '.000000000Z');
+    const record = await signIpnsRecord(siteKey, {
+      value: '/ipfs/bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
+      validity,
+      sequence: 1,
+      ttlNs: 300000000000,
+    });
+    log('Hello world record signed. Signature: <code>' + bytesToHex(record.signature).slice(0, 64) + '...</code>');
+    const ok = await verifyIpnsRecord(siteKey.publicKey, record);
+    log(ok
+      ? 'Signature verifies against the public key inside the IPNS name. A host can relay this record but cannot forge or move it.'
+      : 'Verification failed.', ok ? 'ok' : 'bad');
+  } catch (e) {
+    log('This browser could not do WebCrypto Ed25519 (' + e.message + '). Production would ship a small Ed25519 library instead of relying on WebCrypto.', 'bad');
+  }
+};
+
+document.getElementById('again').onclick = async () => {
+  try {
+    const siteKey = await deriveSiteKey(entropy(), 0);
+    log('Derived again: <code>/ipns/' + siteKey.ipnsName + '</code> Same seed, same site, every time.', 'ok');
+  } catch (e) {
+    log('Derive failed: ' + e.message, 'bad');
+  }
+};
+</script>

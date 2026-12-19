@@ -1,0 +1,94 @@
+// Experimental site key derivation. See docs/site-key-derivation.md.
+// Two branches, one seed: custody owns the FID, this branch owns the
+// IPNS site title. Test entropy only until a separate decision wires
+// this to real bundles. No Croptop or host-specific code belongs here.
+
+const enc = new TextEncoder();
+
+export const SITE_KEY_LABEL = (index = 0) => `hyperpass/site/ipns/v1/${index}`;
+
+export function bytesToHex(bytes) {
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function base36(bytes) {
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
+  let out = '';
+  while (n > 0n) { out = alphabet[Number(n % 36n)] + out; n /= 36n; }
+  return out || '0';
+}
+
+// Ed25519 public key -> IPNS name. CIDv1, libp2p-key codec (0x72),
+// identity multihash wrapping a protobuf-encoded public key, base36.
+export function ipnsNameFromPublicKey(publicKey) {
+  const pub = new Uint8Array(publicKey);
+  if (pub.length !== 32) throw new Error('Ed25519 public key must be 32 bytes');
+  const mh = new Uint8Array([0x08, 0x01, 0x12, 0x20, ...pub]);
+  return 'k' + base36(new Uint8Array([0x01, 0x72, 0x00, mh.length, ...mh]));
+}
+
+function cborHead(major, n) {
+  n = BigInt(n);
+  if (n < 24n) return [(major << 5) | Number(n)];
+  if (n < 256n) return [(major << 5) | 24, Number(n)];
+  if (n < 65536n) return [(major << 5) | 25, Number(n >> 8n), Number(n & 255n)];
+  if (n < 4294967296n) return [(major << 5) | 26, ...[24, 16, 8, 0].map(s => Number((n >> BigInt(s)) & 255n))];
+  return [(major << 5) | 27, ...[56, 48, 40, 32, 24, 16, 8, 0].map(s => Number((n >> BigInt(s)) & 255n))];
+}
+const cborBytes = b => [...cborHead(2, b.length), ...b];
+const cborText = s => { const b = enc.encode(s); return [...cborHead(3, b.length), ...b]; };
+const cborUint = n => cborHead(0, n);
+
+// DAG-CBOR record data, key order fixed by the spec.
+export function ipnsRecordData({ value, validity, sequence, ttlNs }) {
+  const entries = [
+    ['TTL', cborUint(ttlNs)],
+    ['Value', cborBytes(enc.encode(value))],
+    ['Sequence', cborUint(sequence)],
+    ['Validity', cborBytes(enc.encode(validity))],
+    ['ValidityType', cborUint(0)],
+  ];
+  return new Uint8Array([...cborHead(5, entries.length),
+    ...entries.flatMap(([k, v]) => [...cborText(k), ...v])]);
+}
+
+async function ed25519FromSeed(seed) {
+  const pkcs8 = new Uint8Array([
+    ...Uint8Array.from('302e020100300506032b657004220420'.match(/../g), h => parseInt(h, 16)),
+    ...seed,
+  ]);
+  const privateKey = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'Ed25519' }, true, ['sign']);
+  const jwk = await crypto.subtle.exportKey('jwk', privateKey);
+  const publicKey = new Uint8Array([...atob(jwk.x.replace(/-/g, '+').replace(/_/g, '/'))]
+    .map(c => c.charCodeAt(0)));
+  return { privateKey, publicKey };
+}
+
+// entropy: Uint8Array root material. Returns the site signer for index.
+// The seed itself is not returned; callers get a signing key, a public
+// key, and the IPNS name. Wipe entropy in the caller when done.
+export async function deriveSiteKey(entropy, index = 0) {
+  if (!Number.isSafeInteger(index) || index < 0) throw new Error('index must be a non-negative integer');
+  const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
+  const seed = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(SITE_KEY_LABEL(index)) },
+    base, 256));
+  const { privateKey, publicKey } = await ed25519FromSeed(seed);
+  seed.fill(0);
+  return { privateKey, publicKey, ipnsName: ipnsNameFromPublicKey(publicKey), index };
+}
+
+export async function signIpnsRecord(siteKey, { value, validity, sequence, ttlNs }) {
+  const data = ipnsRecordData({ value, validity, sequence, ttlNs });
+  const toSign = new Uint8Array([...enc.encode('ipns-signature:'), ...data]);
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, siteKey.privateKey, toSign));
+  return { data, signature, value, validity, sequence, ttlNs };
+}
+
+export async function verifyIpnsRecord(publicKey, record) {
+  const key = await crypto.subtle.importKey('raw', publicKey, { name: 'Ed25519' }, false, ['verify']);
+  const toSign = new Uint8Array([...enc.encode('ipns-signature:'), ...record.data]);
+  return crypto.subtle.verify({ name: 'Ed25519' }, key, record.signature, toSign);
+}
