@@ -177,6 +177,64 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     hash.slice("#pairing-approve=".length) === "ab".repeat(24));
 }
 
+// 6. Theme contrast regression (2026-12-18): light app theme bg with
+// no onBg must not render white-on-white primary; dark bg gets white
+// text; light surface with no fg keeps secondary/body readable; SDK
+// button overrides an unreadable fg against its surface.
+{
+  const enc = o => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const ctx4 = await browser.newContext();
+  const p4 = await ctx4.newPage();
+  const probe = async theme => {
+    await p4.goto(base + "/auth?probe=" + Math.random() + "#theme=" + enc(theme));
+    await p4.waitForTimeout(500);
+    return p4.evaluate(() => {
+      const cs = id => { const c = getComputedStyle(document.getElementById(id));
+        return { bg: c.backgroundColor, color: c.color }; };
+      return { primary: cs("create"), secondary: cs("unlock"),
+        body: getComputedStyle(document.body).color };
+    });
+  };
+  const light = await probe({ bg: "#ffffff", surface: "#f5f5f5" });
+  check("light theme primary text dark", light.primary.color === "rgb(20, 20, 20)",
+    JSON.stringify(light.primary));
+  check("light theme secondary text dark", light.secondary.color === "rgb(20, 20, 20)",
+    JSON.stringify(light.secondary));
+  check("light theme body text dark", light.body === "rgb(20, 20, 20)", light.body);
+  const named = await probe({ bg: "white", surface: "hsl(0, 0%, 96%)" });
+  check("named/hsl light theme primary text dark",
+    named.primary.color === "rgb(20, 20, 20)", JSON.stringify(named.primary));
+  const dark = await probe({ bg: "#111111", surface: "#161616" });
+  check("dark theme primary text white", dark.primary.color === "rgb(255, 255, 255)",
+    JSON.stringify(dark.primary));
+  const junk = await probe({ bg: "linear-gradient(red,blue)", surface: "#ffffff" });
+  check("unparseable bg falls back provider dark primary",
+    junk.primary.bg === "rgb(20, 20, 20)" && junk.primary.color === "rgb(255, 255, 255)",
+    JSON.stringify(junk.primary));
+  const explicit = await probe({ bg: "#ffffff", onBg: "#123456", surface: "#ffffff" });
+  check("explicit onBg honored", explicit.primary.color === "rgb(18, 52, 86)",
+    JSON.stringify(explicit.primary));
+  // SDK button: surface white + fg white via config must not be invisible.
+  await p4.goto(base + "/auth");
+  await p4.evaluate(async src => {
+    await new Promise((res, rej) => { const sc = document.createElement("script");
+      sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+    const el = document.createElement("div"); el.id = "hp-mount";
+    document.body.appendChild(el);
+    window.Hyperpass.configure({ ui: { theme: { surface: "#ffffff", fg: "#ffffff" } } });
+    window.Hyperpass.button({ el, app: "contrast-test" });
+  }, base + "/hyperpass.js");
+  await p4.waitForTimeout(300);
+  const sdkBtn = await p4.evaluate(() => {
+    const b = document.querySelector("#hp-mount button");
+    const c = getComputedStyle(b);
+    return { bg: c.backgroundColor, color: c.color };
+  });
+  check("SDK button unreadable fg overridden",
+    sdkBtn.color === "rgb(20, 20, 20)", JSON.stringify(sdkBtn));
+  await ctx4.close();
+}
+
 await browser.close();
 server.close();
 console.log(failures ? failures + " FAILURES" : "ALL PASS");

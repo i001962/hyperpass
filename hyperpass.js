@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "76c597df5aab893770851fd34ab535c15b7c02f68854c2dd0e65b691d6765293";
+  let authHash = "6a6a04b7524b0fa0ed293ce29bb58482bd663ebb6b6ca5f0c357b612f47a8374";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -73,6 +73,98 @@
   let ui = { theme: {}, placement: "popup", size: { width: 480, height: 760 },
     label: null, mark: null, chipFormat: "name-fid", sections: null,
     onConnect: null, onDisconnect: null, onError: null };
+
+  // Provider-owned contrast, mirroring auth.html: theme colors are
+  // hints, never permission to render an invisible button. Omitted
+  // onBg/fg are computed from background luminance; a foreground
+  // with unreadable contrast against its surface is overridden.
+  const NAMED_COLORS = { white:[255,255,255], black:[0,0,0], red:[255,0,0],
+    green:[0,128,0], blue:[0,0,255], yellow:[255,255,0], orange:[255,165,0],
+    purple:[128,0,128], pink:[255,192,203], gray:[128,128,128],
+    grey:[128,128,128], silver:[192,192,192], maroon:[128,0,0],
+    navy:[0,0,128], teal:[0,128,128], aqua:[0,255,255], lime:[0,255,0],
+    fuchsia:[255,0,255], olive:[128,128,0], brown:[165,42,42],
+    gold:[255,215,0], coral:[255,127,80], salmon:[250,128,114],
+    khaki:[240,230,140], beige:[245,245,220], ivory:[255,255,240],
+    lavender:[230,230,250], skyblue:[135,206,235], lightgray:[211,211,211],
+    lightgrey:[211,211,211], darkgray:[169,169,169], darkgrey:[169,169,169],
+    whitesmoke:[245,245,245], snow:[255,250,250], ghostwhite:[248,248,255] };
+  function parseColor(v) {
+    if (!v || typeof v !== "string") return null;
+    v = v.trim().toLowerCase();
+    if (NAMED_COLORS[v]) return [...NAMED_COLORS[v], 1];
+    let m = v.match(/^#([0-9a-f]{3,8})$/);
+    if (m) {
+      let h = m[1];
+      if (h.length === 3 || h.length === 4) h = [...h].map(c => c + c).join("");
+      if (h.length !== 6 && h.length !== 8) return null;
+      const n = parseInt(h, 16);
+      return h.length === 8
+        ? [(n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, (n & 255) / 255]
+        : [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+    }
+    m = v.match(/^rgba?\(([^)]+)\)$/);
+    if (m) {
+      const q = m[1].replace("/", " ").split(/[\s,]+/).filter(Boolean);
+      if (q.length < 3) return null;
+      const ch = x => x.endsWith("%") ? parseFloat(x) * 2.55 : parseFloat(x);
+      const rgb = q.slice(0, 3).map(ch);
+      const a = q[3] === undefined ? 1
+        : (q[3].endsWith("%") ? parseFloat(q[3]) / 100 : parseFloat(q[3]));
+      return rgb.some(isNaN) || isNaN(a) ? null : [...rgb, a];
+    }
+    m = v.match(/^hsla?\(([^)]+)\)$/);
+    if (m) {
+      const q = m[1].replace("/", " ").split(/[\s,]+/).filter(Boolean);
+      if (q.length < 3) return null;
+      let h = parseFloat(q[0]);
+      if (q[0].endsWith("turn")) h *= 360;
+      else if (q[0].endsWith("rad")) h *= 180 / Math.PI;
+      const sat = parseFloat(q[1]) / 100, lig = parseFloat(q[2]) / 100;
+      const a = q[3] === undefined ? 1
+        : (q[3].endsWith("%") ? parseFloat(q[3]) / 100 : parseFloat(q[3]));
+      if ([h, sat, lig, a].some(isNaN)) return null;
+      h = ((h % 360) + 360) % 360 / 360;
+      const f = n => {
+        const k = (n + h * 12) % 12;
+        return 255 * (lig - sat * Math.min(lig, 1 - lig) *
+          Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+      };
+      return [f(0), f(8), f(4), a];
+    }
+    m = v.match(/^(?:oklch|lab|lch)\(\s*([0-9.]+)(%?)/);
+    if (m) {
+      const l = m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+      if (!isNaN(l)) { const g = Math.round(255 * Math.min(1, Math.max(0, l)));
+        return [g, g, g, 1]; }
+    }
+    return null;
+  }
+  function luminance(rgb) {
+    const f = c => { c /= 255; return c <= 0.03928 ? c / 12.92
+      : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+  }
+  function readableOn(v) {
+    const rgb = parseColor(v);
+    if (!rgb || rgb[3] < 0.5) return null;
+    const l = luminance(rgb);
+    const dark = (l + 0.05) / (luminance([20, 20, 20]) + 0.05);
+    const light = 1.05 / (l + 0.05);
+    return dark >= light ? "#141414" : "#ffffff";
+  }
+  function cssColor(v) {
+    const rgb = parseColor(v);
+    if (!rgb || rgb[3] < 0.5) return null;
+    return "rgb(" + rgb.slice(0, 3).map(c =>
+      Math.round(Math.min(255, Math.max(0, c)))).join(",") + ")";
+  }
+  function contrastOk(fg, bg) {
+    const a = parseColor(fg), b = parseColor(bg);
+    if (!a || !b) return false;
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05) >= 3;
+  }
   function hostTheme() {
     const cs = getComputedStyle(document.documentElement);
     const v = n => cs.getPropertyValue(n).trim() || undefined;
@@ -80,7 +172,12 @@
       onBg: v("--hyperpass-on-bg"),
       surface: v("--hyperpass-surface"), border: v("--hyperpass-border"),
       radius: v("--hyperpass-radius"), font: v("--hyperpass-font") };
-    return { ...css, ...ui.theme };
+    const t = { ...css, ...ui.theme };
+    // Fill omitted foregrounds so even an older self-hosted signer
+    // page receives a readable pair. Explicit onBg is honored.
+    if (t.bg && !t.onBg) t.onBg = readableOn(t.bg) || "#ffffff";
+    if (t.surface && !t.fg) t.fg = readableOn(t.surface) || undefined;
+    return t;
   }
   function emitChange() {
     window.dispatchEvent(new CustomEvent("hyperpass-change",
@@ -226,17 +323,26 @@
         const b = document.createElement("button");
         if (!opts.el) b.id = "hyperpass-btn";
         b.type = "button";
+        const th = hostTheme();
+        const surf = cssColor(th.surface) || "#ffffff";
+        const fg = (cssColor(th.fg) && contrastOk(th.fg, surf))
+          ? cssColor(th.fg) : readableOn(surf);
+        const bord = cssColor(th.border) || "#dadce0";
+        const rad = th.radius && /^[0-9.]+(px|rem|em|%)$/.test(th.radius)
+          ? th.radius : "999px";
+        const font = th.font && /^[A-Za-z0-9 ,'"_-]+$/.test(th.font)
+          ? th.font : "system-ui";
         b.style.cssText = (opts.el ? "" : "position:fixed;right:16px;bottom:16px;z-index:99999;") +
           "display:inline-flex;gap:10px;align-items:center;padding:10px 16px;" +
-          "border:1px solid var(--hyperpass-border,#dadce0);cursor:pointer;" +
-          "background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
-          "font:500 15px var(--hyperpass-font,system-ui);border-radius:var(--hyperpass-radius,999px);" +
+          "border:1px solid " + bord + ";cursor:pointer;" +
+          "background:" + surf + ";color:" + fg + ";" +
+          "font:500 15px " + font + ";border-radius:" + rad + ";" +
           "box-shadow:0 1px 3px rgba(0,0,0,.18);max-width:min(280px,calc(100vw - 24px));box-sizing:border-box;white-space:nowrap";
         const menu = document.createElement("div");
         menu.style.cssText = "display:none;position:absolute;right:0;top:calc(100% + 8px);z-index:100000;" +
-          "width:min(260px,calc(100vw - 24px));box-sizing:border-box;padding:6px;background:var(--hyperpass-surface,#fff);color:var(--hyperpass-fg,#1f1f1f);" +
-          "border:1px solid var(--hyperpass-border,#dadce0);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
-          "font:14px var(--hyperpass-font,system-ui)";
+          "width:min(260px,calc(100vw - 24px));box-sizing:border-box;padding:6px;background:" + surf + ";color:" + fg + ";" +
+          "border:1px solid " + bord + ";border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);" +
+          "font:14px " + font;
         const mark = () => {
           const m = document.createElement("span");
           m.setAttribute("aria-hidden", "true");
