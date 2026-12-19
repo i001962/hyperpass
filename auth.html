@@ -50,7 +50,7 @@ and unlock there, or use your recovery code below.</p>
 <details id="otherWays"><summary style="cursor:pointer;color:#aab4d8;margin:14px 0">Other ways in</summary>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
-<input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password">
+<form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password"></form>
 <button id="passUnlock" class="secondary">Unlock with passphrase</button>
 <input id="importJson" placeholder="Paste existing bundle JSON to import">
 <button id="import" class="secondary">Import bundle</button>
@@ -130,7 +130,7 @@ no server record, anyone can re-check it.</p>
 <details><summary><b>Custody and recovery</b></summary>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
-<input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;width:100%;box-sizing:border-box;padding:12px;font:inherit;background:#141a30;color:#ff7b7b;border:2px solid #ff5d73;border-radius:10px"></textarea>
@@ -146,7 +146,7 @@ no server record, anyone can re-check it.</p>
 WebAuthn PRF extension, so the passkey alone will not unlock this
 account. Set a passphrase now, or rely on the recovery code below.
 The passphrase is never sent to the server.</p>
-<input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password">
+<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password"></form>
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
@@ -167,7 +167,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.18-1600";
+const APP_VERSION = "v2026.12.18-1630";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
