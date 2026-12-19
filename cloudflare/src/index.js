@@ -281,7 +281,7 @@ export default {
       }
       if (url.pathname === "/api/pairing-signer/request" && request.method === "POST") {
         const body = await readJson(request);
-        const allowed = ["cast.publish", "reaction.like", "link.follow"];
+        const allowed = ["cast.publish", "reaction.like", "reaction.remove", "link.follow", "link.unfollow"];
         const scopes = Array.isArray(body.scopes) ? body.scopes : [];
         if (!/^[0-9a-fA-F]{64}$/.test(String(body.pubkey || "")) ||
             !scopes.length || scopes.some(x => !allowed.includes(x)))
@@ -323,7 +323,7 @@ export default {
           const rec = await stub.pairingGet();
           if (!rec) return json(200, { status: "expired" });
           if (rec.status === "approved" && rec.fid) {
-            const typeMap = { "cast.publish": 1, "reaction.like": 3, "link.follow": 5 };
+            const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
             const live = await hypersnap.signers(rec.fid);
             const ok = live.some(x => x.key === rec.pubkey &&
               rec.scopes.every(sc => (x.scopes || []).includes(typeMap[sc])) &&
