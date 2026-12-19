@@ -4,6 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import crypto from "node:crypto";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml",
@@ -62,6 +63,13 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.listen(0, "localhost", r));
 const base = "http://localhost:" + server.address().port;
 console.log("serving", base);
+{ // SDK pins signer page hash; stale pin = dead Sign in button everywhere
+  const sdk = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  const pin = (sdk.match(/let authHash = "([0-9a-f]{64})"/) || [])[1];
+  const actual = crypto.createHash("sha256")
+    .update(fs.readFileSync(path.join(ROOT, "auth.html"))).digest("hex");
+  check("sdk authHash pin matches auth.html", pin === actual, pin + " vs " + actual);
+}
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext();
