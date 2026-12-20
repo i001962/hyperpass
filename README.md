@@ -71,7 +71,16 @@ Self-hosting is one line, everything else identical:
 
 ```js
 Hyperpass.configure({ origin: "https://pass.example.com",
-  node: "https://haatz.quilibrium.com" }); // node = public reads
+  hypersnapNodes: ["https://haatz.quilibrium.com",
+    "https://hypersnap.castrater.xyz"] });
+// Apps choose their Hypersnap nodes. Reads and signed-message submit
+// go direct to the node list (network/5xx falls to the next node,
+// 400 validation and rate_limit do not). Singular node: still read.
+// Testnet preset, same code path: configure({ network: 2 }) defaults
+// nodes to https://hst0.schmidtiest.xyz and stamps network 2 in
+// every signed message. Relay submit remains only as a flagged
+// fallback (relayFallback: false turns it off) until direct submit
+// is proven by a real mainnet tap and a testnet mint.
 ```
 
 Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html

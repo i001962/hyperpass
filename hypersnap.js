@@ -183,7 +183,7 @@
   }
 
   // ---- messages ----
-  function buildNativeOnboard({ custodyPriv, anchorHeight, anchorHash, bits, nonce, timestamp }) {
+  function buildNativeOnboard({ custodyPriv, anchorHeight, anchorHash, bits, nonce, timestamp, network }) {
     const custody = custodyAddress(custodyPriv), custody20 = unhex(custody);
     const commitment = gateCommitment(nonce, bits);
     const typeHash = keccak256(enc.encode(
@@ -198,11 +198,11 @@
     const body = concat(pBytes(1, custody20), pBytes(2, sig),
       pVar(3, anchorHeight), pBytes(4, anchorHash), pBytes(5, pow));
     const data = concat(pVar(1, 160), pVar(3, timestamp || nowFc()),
-      pVar(4, 1), pBytes(1160, body));
+      pVar(4, network || 1), pBytes(1160, body));
     return envelope(data, null, null);
   }
 
-  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp, scopes: scopeArg, ttl: ttlArg, nonce: nonceArg, envelopeSeed, envelopePub }) {
+  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp, scopes: scopeArg, ttl: ttlArg, nonce: nonceArg, envelopeSeed, envelopePub, network }) {
     const custody = custodyAddress(custodyPriv);
     const deadline = (timestamp || nowFc()) + 86400;
     const scopes = scopeArg || [1, 2, 3, 4, 5, 6, 11, 12], ttl = ttlArg || 30 * 86400, nonce = nonceArg || 1;
@@ -222,22 +222,22 @@
       pVar(4, deadline), pVar(5, nonce), pBytes(6, metadata), pVar(7, 1),
       pPacked(9, scopes), pVar(10, ttl));
     const data = concat(pVar(1, 16), pVar(2, fid), pVar(3, timestamp || nowFc()),
-      pVar(4, 1), pBytes(19, body));
+      pVar(4, network || 1), pBytes(19, body));
     const hash = blake3_20(data);
     const sig = await signerSign(envelopeSeed || signerSeed, hash);
     return envelope(data, sig, envelopePub || signerPub);
   }
 
-  async function signed({ signerSeed, signerPub, fid, type, bodyField, body, timestamp }) {
+  async function signed({ signerSeed, signerPub, fid, type, bodyField, body, timestamp, network }) {
     const data = concat(pVar(1, type), pVar(2, fid), pVar(3, timestamp || nowFc()),
-      pVar(4, 1), pBytes(bodyField, body));
+      pVar(4, network || 1), pBytes(bodyField, body));
     const hash = blake3_20(data);
     const sig = await signerSign(signerSeed, hash);
     return envelope(data, sig, signerPub);
   }
   const castId = (fid, hash) => concat(pVar(1, fid), pBytes(2, unhex(hash)));
 
-  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, parentUrl, embedUrl, quoteFid, quoteHash, timestamp }) {
+  async function buildCast({ signerSeed, signerPub, fid, text, parentFid, parentHash, parentUrl, embedUrl, quoteFid, quoteHash, timestamp, network }) {
     const parts = [];
     if (parentFid && parentHash) parts.push(pBytes(3, castId(parentFid, parentHash)));
     else if (parentUrl) parts.push(pStr(7, parentUrl));
@@ -246,37 +246,37 @@
     if (quoteFid && quoteHash) parts.push(pBytes(6, pBytes(2, castId(quoteFid, quoteHash))));
     const body = concat(...parts);
     const data = concat(pVar(1, 1), pVar(2, fid), pVar(3, timestamp || nowFc()),
-      pVar(4, 1), pBytes(5, body));
+      pVar(4, network || 1), pBytes(5, body));
     const hash = blake3_20(data);
     const sig = await signerSign(signerSeed, hash);
     return envelope(data, sig, signerPub);
   }
 
-  async function buildUserData({ signerSeed, signerPub, fid, userDataType, value, timestamp }) {
+  async function buildUserData({ signerSeed, signerPub, fid, userDataType, value, timestamp, network }) {
     const body = concat(pVar(1, userDataType), pStr(2, value));
     const data = concat(pVar(1, 11), pVar(2, fid), pVar(3, timestamp || nowFc()),
-      pVar(4, 1), pBytes(12, body));
+      pVar(4, network || 1), pBytes(12, body));
     const hash = blake3_20(data);
     const sig = await signerSign(signerSeed, hash);
     return envelope(data, sig, signerPub);
   }
 
   // Reaction type 1=like 2=recast. Message type 3=add 4=remove.
-  async function buildReaction({ signerSeed, signerPub, fid, reactionType, targetFid, targetHash, remove, timestamp }) {
+  async function buildReaction({ signerSeed, signerPub, fid, reactionType, targetFid, targetHash, remove, timestamp, network }) {
     const body = concat(pVar(1, reactionType), pBytes(2, castId(targetFid, targetHash)));
-    return signed({ signerSeed, signerPub, fid, type: remove ? 4 : 3, bodyField: 7, body, timestamp });
+    return signed({ signerSeed, signerPub, fid, type: remove ? 4 : 3, bodyField: 7, body, timestamp, network });
   }
   // Link type "follow". Message type 5=add 6=remove.
-  async function buildLink({ signerSeed, signerPub, fid, targetFid, remove, timestamp }) {
+  async function buildLink({ signerSeed, signerPub, fid, targetFid, remove, timestamp, network }) {
     const body = concat(pStr(1, "follow"), pVar(3, targetFid));
-    return signed({ signerSeed, signerPub, fid, type: remove ? 6 : 5, bodyField: 14, body, timestamp });
+    return signed({ signerSeed, signerPub, fid, type: remove ? 6 : 5, bodyField: 14, body, timestamp, network });
   }
-  async function buildCastRemove({ signerSeed, signerPub, fid, targetHash, timestamp }) {
+  async function buildCastRemove({ signerSeed, signerPub, fid, targetHash, timestamp, network }) {
     const body = pBytes(1, unhex(targetHash));
-    return signed({ signerSeed, signerPub, fid, type: 2, bodyField: 6, body, timestamp });
+    return signed({ signerSeed, signerPub, fid, type: 2, bodyField: 6, body, timestamp, network });
   }
 
-  async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp }) {
+  async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp, network }) {
     const deadline = (timestamp || nowFc()) + 86400;
     const nonce = Math.floor(Date.now() / 1000);
     const domain = domainSep("Farcaster KeyAdd", "1", 1);
@@ -284,7 +284,7 @@
     const struct = keccak256(concat(type, word(fid), keccak256(key), word(nonce), word(deadline)));
     const sig = custodySign(custodyPriv, eip712Digest(domain, struct));
     const body = concat(pBytes(1, key), pBytes(2, sig), pVar(3, 1), pVar(4, deadline), pVar(5, nonce));
-    return signed({ signerSeed, signerPub, fid, type: 17, bodyField: 20, body, timestamp });
+    return signed({ signerSeed, signerPub, fid, type: 17, bodyField: 20, body, timestamp, network });
   }
   return { sha256, blake3, blake3_20, minePow, gateCommitment, nowFc, buildKeyRemove,
            buildNativeOnboard, buildKeyAdd, buildCast, buildUserData,

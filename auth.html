@@ -337,7 +337,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1235";
+const APP_VERSION = "v2026.12.20-1245";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -638,10 +638,76 @@ const SDK_IFRAME = window.parent !== window;
 // replies consent-required instead of showing UI. The flag is
 // presentation only and grants nothing.
 const SDK_SILENT = SDK_IFRAME && !(sdkReq && sdkReq.interactive);
-const NODE = (sdkReq && /^https:\/\//.test(sdkReq.node || ""))
-  ? sdkReq.node.replace(/\/$/, "") : "https://hypersnap.castrater.xyz";
+// Direct-to-node transport (subtraction slices 1-2): the app chooses
+// nodes via configure({hypersnapNodes, network}); singular node still
+// read for back-compat. Relay endpoints stay behind relayFallback
+// until direct submit is proven by a real mainnet tap + testnet mint.
+const LOCAL_DEV = ["localhost", "127.0.0.1"].includes(location.hostname);
+const NODES = (() => {
+  const list = sdkReq && Array.isArray(sdkReq.nodes) ? sdkReq.nodes
+    : sdkReq && sdkReq.node ? [sdkReq.node] : [];
+  const clean = list.filter(n => /^https:\/\//.test(n || "") ||
+    (LOCAL_DEV && /^http:\/\/(localhost|127\.0\.0\.1)/.test(n || "")))
+    .map(n => String(n).replace(/\/$/, ""));
+  if (clean.length) return clean;
+  if (LOCAL_DEV) return [location.origin];
+  return [(sdkReq && sdkReq.network === 2)
+    ? "https://hst0.schmidtiest.xyz" : "https://hypersnap.castrater.xyz"];
+})();
+const NODE = NODES[0];
+const NETWORK = (sdkReq && sdkReq.network === 2) ? 2 : 1;
+const RELAY_FALLBACK = !(sdkReq && sdkReq.relayFallback === false);
+const SCOPE_NUM = { MESSAGE_TYPE_CAST_ADD: 1, MESSAGE_TYPE_CAST_REMOVE: 2,
+  MESSAGE_TYPE_REACTION_ADD: 3, MESSAGE_TYPE_REACTION_REMOVE: 4,
+  MESSAGE_TYPE_LINK_ADD: 5, MESSAGE_TYPE_LINK_REMOVE: 6,
+  MESSAGE_TYPE_USER_DATA_ADD: 11, MESSAGE_TYPE_KEY_ADD: 16,
+  MESSAGE_TYPE_KEY_REMOVE: 17 };
+async function nodeFetch(path, opts) {
+  let last = null;
+  for (const n of NODES) {
+    try {
+      const r = await fetch(n + path, opts);
+      if (r.ok || r.status < 500) return r;
+      last = new Error("node " + r.status);
+    } catch (e) { last = e; }
+  }
+  throw last || new Error("node unreachable");
+}
+async function nodeJson(path) {
+  const r = await nodeFetch(path);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.message || ("node " + r.status));
+  return j;
+}
+function adaptSigners(j) {
+  return { signers: (j.signers || []).map(x => ({ ...x,
+    key: String(x.key || "").replace(/^0x/, ""),
+    scopes: (x.scopes || []).map(sc =>
+      typeof sc === "number" ? sc : SCOPE_NUM[sc]).filter(Boolean) })) };
+}
+async function readSigners(fid) {
+  try { return adaptSigners(await nodeJson("/v1/signersByFid?fid=" +
+    encodeURIComponent(fid))); }
+  catch (e) { if (!RELAY_FALLBACK) throw e;
+    return readSigners(fid); }
+}
+async function readNativeAccount(custody) {
+  try { return await nodeJson("/v1/nativeAccount?custody=" +
+    encodeURIComponent(custody)); }
+  catch (e) { if (!RELAY_FALLBACK || /not found/i.test(e.message)) throw e;
+    return readNativeAccount(custody); }
+}
+async function readRegistration() {
+  try { const j = await nodeJson("/v1/nativeRegistration");
+    return { ...j, minDifficultyBits: j.minDifficultyBits }; }
+  catch (e) { if (!RELAY_FALLBACK) throw e;
+    const j = await readRegistration();
+    return { active: true, anchorBlockHash: j.anchorBlockHash,
+      anchorBlockHeight: j.anchorBlockHeight,
+      minDifficultyBits: j.minDifficultyBits || j.bits }; }
+}
 async function nodeProfile(fid) {
-  const r = await fetch(NODE + "/v1/userDataByFid?fid=" + encodeURIComponent(fid));
+  const r = await nodeFetch("/v1/userDataByFid?fid=" + encodeURIComponent(fid));
   if (!r.ok) throw new Error("node profile read failed " + r.status);
   const j = await r.json();
   const names = { USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
@@ -658,7 +724,7 @@ async function nodeProfile(fid) {
 }
 async function nodeCast(fid, hash) {
   const h = String(hash).startsWith("0x") ? hash : "0x" + hash;
-  const r = await fetch(NODE + "/v1/castById?fid=" + encodeURIComponent(fid) +
+  const r = await nodeFetch("/v1/castById?fid=" + encodeURIComponent(fid) +
     "&hash=" + encodeURIComponent(h));
   if (!r.ok) throw new Error("cast not found yet");
   const m = await r.json();
@@ -775,7 +841,7 @@ async function vaultSigner(app, scope) {
   } catch (e) {}
   if (!found) return null;
   try {
-    const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+    const live = (await readSigners(session.fid)).signers || [];
     if (!live.some(x => x.key === found.pub &&
         (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
   } catch (e) {
@@ -909,7 +975,7 @@ async function openSealedAppSigner(app, scope) {
       return null;
     }
     try {
-      const live = (await relay("/api/signers?fid=" + data.fid)).signers || [];
+      const live = (await readSigners(data.fid)).signers || [];
       if (!live.some(x => x.key === data.pub &&
           (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) { vaultReason = "signer-not-live"; return null; }
     } catch (e) {
@@ -1090,7 +1156,9 @@ async function handleSdkReqInner() {
   }
   if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
-    else sdkReady();
+    else { $("statusLine").textContent =
+      "Sign in to continue. This browser has no saved Hyperpass session.";
+      showPanel("stepStart"); showStep(); sdkReady(); }
     return;
   }
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
@@ -1128,7 +1196,7 @@ async function handleSdkReqInner() {
     let signerState = cachedSigner ? "expiring" : "none";
     if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
       try {
-        const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+        const live = (await readSigners(session.fid)).signers || [];
         cachedLive = live.some(x => x.key === cachedSigner.pub &&
           (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
         signerState = cachedLive ? "live" : "revoked";
@@ -1240,6 +1308,50 @@ async function handleSdkReqInner() {
     let profile = {};
     try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
     let appSigner = null;
+
+    // Pending action: when consent was needed for an action (post,
+    // like, follow), run it in this same frame with the signer just
+    // issued. Incognito/partitioned storage may not persist the
+    // grant or sealed leaf to the next frame; reopening consent
+    // there looped Allow -> post denied -> Allow. Same-frame
+    // execution completes the action the user just approved.
+    const runPending = async signer => {
+      const pa = sdkReq.pendingAction;
+      if (!pa || !signer || !signer.seed) return null;
+      const seed = A.unhex(signer.seed), pub = A.unhex(signer.pub);
+      // Wait for the new signer to be visible before first use.
+      for (let i = 0; i < 10; i++) {
+        try { const live = (await readSigners(session.fid)).signers || [];
+          if (live.some(x => x.key === signer.pub)) break; } catch (e) { break; }
+        await sleep(1000);
+      }
+      let built = null;
+      if (pa.type === "cast.publish")
+        built = await H.buildCast({ network: NETWORK, signerSeed: seed,
+          signerPub: pub, fid: BigInt(session.fid),
+          text: String(pa.text || "").slice(0, 320),
+          ...(pa.parentFid && pa.parentHash
+            ? { parentFid: BigInt(pa.parentFid), parentHash: pa.parentHash } : {}),
+          ...(pa.parentUrl ? { parentUrl: pa.parentUrl } : {}),
+          ...(pa.quoteFid && pa.quoteHash
+            ? { quoteFid: BigInt(pa.quoteFid), quoteHash: pa.quoteHash } : {}) });
+      else if (pa.type === "reaction.like" || pa.type === "cast.recast" ||
+               pa.type === "reaction.remove")
+        built = await H.buildReaction({ network: NETWORK, signerSeed: seed,
+          signerPub: pub, fid: BigInt(session.fid),
+          reactionType: pa.type === "cast.recast" ? 2 : 1,
+          targetFid: BigInt(pa.targetFid), targetHash: pa.targetHash,
+          remove: pa.type === "reaction.remove" });
+      else if (pa.type === "link.follow" || pa.type === "link.unfollow")
+        built = await H.buildLink({ network: NETWORK, signerSeed: seed,
+          signerPub: pub, fid: BigInt(session.fid),
+          targetFid: BigInt(pa.targetFid),
+          remove: pa.type === "link.unfollow" });
+      if (!built) return null;
+      const r = await submit(built.message);
+      return { hash: r.hash || A.hex(built.hash), fid: session.fid,
+        text: pa.text || undefined };
+    };
     if (chosen.length) {
       const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
       const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
@@ -1250,6 +1362,7 @@ async function handleSdkReqInner() {
         return sdkReply({ fid: session.fid, custody: session.custody,
           displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
           verified: !!profile.twitter, app, appSigner: appSignerMeta(cachedSigner),
+          pendingResult: await runPending(cachedSigner),
           sealedAppSigner: await sealAppSigner(cachedSigner, app, sdkReq.vaultPub) });
       }
       if (!(await requireCustody())) {
@@ -1267,7 +1380,7 @@ async function handleSdkReqInner() {
       // in SDK flow; this retry is backstop when earlier attempts
       // consumed quota. Resume in place, no re-passkey/re-register.
       for (let attempt = 0; ; attempt++) {
-        try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+        try { await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
           signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
           scopes: chosenTypes, ttl: chosenDays * 86400,
           nonce: Math.floor(Date.now() / 1000) })).message); break; }
@@ -1297,6 +1410,7 @@ async function handleSdkReqInner() {
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
       verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner),
+      pendingResult: await runPending(appSigner),
       sealedAppSigner: await sealAppSigner(appSigner, app, sdkReq.vaultPub) });
   }
   if (sdkReq.type === "cast.publish") {
@@ -1311,7 +1425,7 @@ async function handleSdkReqInner() {
     {
       const vault = await vaultSigner(app, "cast.publish");
       if (!vault) return sdkReply(null, "consent-required:" + (vaultReason || "no-vault-signer"));
-      const built = await H.buildCast({ signerSeed: vault.seed, signerPub: vault.pub,
+      const built = await H.buildCast({ network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
         fid: BigInt(session.fid), text,
         ...(sdkReq.parentFid && sdkReq.parentHash
           ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
@@ -1345,7 +1459,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, "profile.update");
     if (!vault) return sdkReply(null, "consent-required");
     for (const [type,,value] of fields) {
-      await submit((await H.buildUserData({ signerSeed: vault.seed,
+      await submit((await H.buildUserData({ network: NETWORK, signerSeed: vault.seed,
         signerPub: vault.pub, fid: BigInt(session.fid),
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
@@ -1363,7 +1477,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildReaction({
-      signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid),
       reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
       targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
@@ -1374,7 +1488,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildLink({
-      signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid), targetFid: BigInt(sdkReq.targetFid),
       remove: sdkReq.type === "link.unfollow" })));
   }
@@ -1382,7 +1496,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, "cast.remove");
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildCastRemove({
-      signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
       fid: BigInt(session.fid), targetHash: sdkReq.targetHash })));
   }
   return sdkReply(null, "unknown request type");
@@ -1588,7 +1702,7 @@ async function saveProfileSettings() {
     let signerOk = !!(session.signerSeed && session.signerPub);
     if (signerOk) {
       try {
-        const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+        const live = (await readSigners(session.fid)).signers || [];
         const mine = live.find(x => x.key === A.hex(session.signerPub));
         signerOk = !!mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now()) &&
           (!mine.scopes || mine.scopes.includes(11));
@@ -1605,7 +1719,7 @@ async function saveProfileSettings() {
     }
     note.textContent = "Saving your profile…";
     for (const [type, value, label] of fields) {
-      await submit((await H.buildUserData({ signerSeed: session.signerSeed,
+      await submit((await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
         signerPub: session.signerPub, fid: BigInt(session.fid),
         userDataType: type, value })).message);
       log("profile settings saved " + label);
@@ -1969,7 +2083,7 @@ async function ensureDeviceSigner(s) {
   s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
   if (!s.fid) return s;
   try {
-    const live = (await relay("/api/signers?fid=" + s.fid)).signers || [];
+    const live = (await readSigners(s.fid)).signers || [];
     const mine = live.find(x => x.key === local.pub);
     if (mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now() + 86400000)) {
       local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
@@ -1978,7 +2092,7 @@ async function ensureDeviceSigner(s) {
       return s;
     }
     log("minting device signer for this device and browser…");
-    await submit((await H.buildKeyAdd({ custodyPriv: s.custodyPriv,
+    await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: s.custodyPriv,
       signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
       scopes: DEVICE_SCOPES, ttl: 7 * 86400,
       nonce: Math.floor(Date.now() / 1000) })).message);
@@ -2107,7 +2221,7 @@ $("create").onclick = async () => {
 async function resolveFid(rec) {
   if (rec.fid) return rec;
   try {
-    const r = await relay("/api/native-account?custody=" + rec.custody);
+    const r = await readNativeAccount(rec.custody);
     if (r.fid) { rec.fid = r.fid; save(rec); log("recovered FID " + r.fid + " for this custody"); }
   } catch (e) {}
   return rec;
@@ -2446,10 +2560,48 @@ async function uploadBundle(rec) {
   } catch (e) { log("ciphertext stored locally; relay upload failed: " + e.message); }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function envelopeHash(message) {
+  // Message protobuf: field 2 is the 20-byte hash. Parse varints.
+  let i = 0;
+  const varint = () => { let v = 0n, sh = 0n;
+    for (;;) { const b = message[i++]; v |= BigInt(b & 127) << sh;
+      if (!(b & 128)) return v; sh += 7n; } };
+  while (i < message.length) {
+    const tag = Number(varint()), field = tag >> 3, wire = tag & 7;
+    if (wire === 0) varint();
+    else if (wire === 2) { const len = Number(varint());
+      if (field === 2) return A.hex(message.slice(i, i + len));
+      i += len; }
+    else break;
+  }
+  return "";
+}
 async function submit(message) {
-  return relay("/api/submit", { method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: A.hex(message) }) });
+  const hash = envelopeHash(message);
+  let last = null;
+  for (const n of NODES) {
+    let r, text;
+    try {
+      r = await fetch(n + "/v1/submitMessage", { method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: message });
+      text = await r.text();
+    } catch (e) { last = e; continue; } // network/CORS: next node
+    if (r.ok) return { submitted: true, hash, direct: true, node: n };
+    const msg = text.slice(0, 300);
+    if (/duplicate|already exists|already submitted/i.test(msg))
+      return { submitted: true, hash, direct: true, duplicate: true, node: n };
+    if (r.status === 429 || /rate_limit|rate limited/i.test(msg))
+      throw new Error("rate_limit: " + msg); // countdown retry, no fallback
+    if (r.status === 400 && !/signer.*(not found|unknown|not visible)|unknown signer/i.test(msg))
+      throw new Error(msg || "submit rejected 400"); // same bytes fail everywhere
+    last = new Error(msg || ("node " + r.status)); // 5xx / signer lag: next node
+  }
+  if (RELAY_FALLBACK)
+    return relay("/api/submit", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: A.hex(message) }) });
+  throw last || new Error("submit failed: no node reachable");
 }
 function mineInWorker(custody, anchorHash, bits) {
   return new Promise((resolve, reject) => {
@@ -2492,24 +2644,24 @@ $("register").onclick = async () => {
   $("register").disabled = true;
   try {
     let fid = null;
-    try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+    try { fid = (await readNativeAccount(session.custody)).fid; }
     catch (e) { /* not registered yet */ }
     if (!fid) {
-      const info = await relay("/api/registration-info");
+      const info = await readRegistration();
       if (!info.active) throw new Error("native registration not active on relay node");
       log("anchor height " + info.anchorBlockHeight + ", mining " +
           info.minDifficultyBits + "-bit proof of work...");
       const { nonce, ms } = await mineInWorker(session.custody.slice(2),
         info.anchorBlockHash, info.minDifficultyBits);
       log("PoW mined: nonce " + nonce + " in " + (ms / 1000).toFixed(1) + "s");
-      const onboard = H.buildNativeOnboard({ custodyPriv: session.custodyPriv,
+      const onboard = H.buildNativeOnboard({ network: NETWORK, custodyPriv: session.custodyPriv,
         anchorHeight: info.anchorBlockHeight, anchorHash: A.unhex(info.anchorBlockHash),
         bits: info.minDifficultyBits, nonce });
       const r = await submit(onboard.message);
       log("NativeOnboard submitted, hash " + r.hash + "; polling for FID...");
       for (let i = 0; i < 90 && !fid; i++) {
         await sleep(1000);
-        try { fid = (await relay("/api/native-account?custody=" + session.custody)).fid; }
+        try { fid = (await readNativeAccount(session.custody)).fid; }
         catch (e) { /* not yet */ }
       }
       if (!fid) throw new Error("FID not assigned within 90s; press Register again to resume");
@@ -2528,14 +2680,14 @@ $("register").onclick = async () => {
       log("device signer deferred; app signer gets the first KEY_ADD slot");
     } else {
       log("adding signer via gasless KEY_ADD...");
-      const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+      const ka = await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
         signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
         scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
       await submit(ka.message);
       let active = false;
       for (let i = 0; i < 90 && !active; i++) {
         await sleep(1000);
-        const r = await relay("/api/signers?fid=" + fid).catch(() => ({ signers: [] }));
+        const r = await readSigners(fid).catch(() => ({ signers: [] }));
         active = r.signers.some(x => x.key === A.hex(session.signerPub));
       }
       log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
@@ -2558,7 +2710,7 @@ $("cast").onclick = async () => {
   if (!text) return log("cast text is empty");
   if (!pendingCast && !(await askConfirm("Post this cast as FID " + session.fid + "?\n\n" + text))) return;
   try {
-    const c = await H.buildCast({ signerSeed: session.signerSeed,
+    const c = await H.buildCast({ network: NETWORK, signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid), text,
       ...(pendingParent || {}) });
     const r = await submit(c.message);
@@ -2590,7 +2742,7 @@ $("profile").onclick = async () => {
       fields.map(f => f[2] + ": " + f[1]).join("\n")))) return;
   try {
     for (const [type, value, label] of fields) {
-      const m = await H.buildUserData({ signerSeed: session.signerSeed,
+      const m = await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
         signerPub: session.signerPub, fid: BigInt(session.fid),
         userDataType: type, value });
       await submit(m.message);
@@ -2698,13 +2850,13 @@ $("xCheck").onclick = async () => {
         "</b><br>Unlock with your passkey to write it to your profile.</p>";
       return;
     }
-    const m = await H.buildUserData({ signerSeed: session.signerSeed,
+    const m = await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid),
       userDataType: 8, value: r.handle.toLowerCase() });
     await submit(m.message);
     log("twitter handle written to profile: " + r.handle);
     await sleep(1100);
-    const cast = await H.buildCast({ signerSeed: session.signerSeed,
+    const cast = await H.buildCast({ network: NETWORK, signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid),
       text: "X account linked: @" + r.handle + " " + r.postUrl });
     const cr = await submit(cast.message);
@@ -2737,7 +2889,7 @@ async function loadSigners() {
   el.textContent = "Loading signers for FID " + session.fid + "…";
   log("permissions: loading signers");
   try {
-    const r = await Promise.race([relay("/api/signers?fid=" + session.fid), new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))]);
+    const r = await Promise.race([readSigners(session.fid), new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))]);
     const now = Math.floor(Date.now()/1000);
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
     el.innerHTML = live.length ? "" : "No active app signers.";
@@ -2753,7 +2905,7 @@ async function loadSigners() {
         for (const sg of live) {
           if (sg.key === mine) continue;
           try {
-            await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+            await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
               signerSeed: session.signerSeed, signerPub: session.signerPub,
               fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
             done++; log("revoked " + sg.key.slice(0,10) + "… (" + done + ")");
@@ -2777,7 +2929,7 @@ async function loadSigners() {
       b.style.cssText = "width:auto;padding:6px 12px";
       b.onclick = async () => {
         if (!(await requireCustody())) return;
-        await submit((await H.buildKeyRemove({ custodyPriv: session.custodyPriv,
+        await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
           signerSeed: session.signerSeed, signerPub: session.signerPub,
           fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
         log("revoked " + sg.key.slice(0,10) + "…"); row.remove(); loadSigners();
@@ -2975,14 +3127,14 @@ async function pairingApproveInner() {
   // a fresh signer every time (node rate-limits KEY_ADD).
   let alreadyLive = false;
   try {
-    const live = await relay("/api/signers?fid=" + session.fid);
+    const live = await readSigners(session.fid);
     alreadyLive = (live.signers || []).some(x =>
       String(x.key).toLowerCase() === pairingReq.pubkey.toLowerCase() &&
       x.expiresAt * 1000 > Date.now());
   } catch (e) {}
   if (!alreadyLive && !(await requireCustody())) return;
   const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
-  if (!alreadyLive) await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+  if (!alreadyLive) await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
     signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
     scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
     nonce: Math.floor(Date.now() / 1000),

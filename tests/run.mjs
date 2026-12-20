@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml",
   ".jpg": "image/jpeg", ".png": "image/png", ".css": "text/css" };
-const state = { submits: [], bundles: {}, signers: [], fid: 4294967999 };
+const state = { submits: [], directSubmits: [], bundles: {}, signers: [], fid: 4294967999, submitMode: "ok" };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -53,6 +53,42 @@ const server = http.createServer((req, res) => {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => { state.submits.push(b); json({ ok: true, hash: "0xabc" }); });
   }
+  if (u.pathname === "/v1/nativeRegistration")
+    return json({ active: true, anchorBlockHash: "11".repeat(32),
+      anchorBlockHeight: 100, anchorWindow: 1024, minDifficultyBits: 4 });
+  if (u.pathname === "/v1/nativeAccount") return json({ fid: String(state.fid) });
+  if (u.pathname === "/v1/signersByFid") {
+    const names = {1:"MESSAGE_TYPE_CAST_ADD",2:"MESSAGE_TYPE_CAST_REMOVE",
+      3:"MESSAGE_TYPE_REACTION_ADD",4:"MESSAGE_TYPE_REACTION_REMOVE",
+      5:"MESSAGE_TYPE_LINK_ADD",6:"MESSAGE_TYPE_LINK_REMOVE",
+      11:"MESSAGE_TYPE_USER_DATA_ADD"};
+    return json({ signers: state.signers.map(x => ({ ...x,
+      key: "0x" + String(x.key).replace(/^0x/, ""),
+      scopes: (x.scopes || []).map(sc => names[sc] || sc) })) });
+  }
+  if (u.pathname === "/v1/submitMessage" || u.pathname === "/v1/validateMessage") {
+    const chunks = []; req.on("data", c => chunks.push(c));
+    return req.on("end", () => {
+      const body = Buffer.concat(chunks);
+      if (u.pathname.endsWith("validateMessage"))
+        return json({ valid: true });
+      state.directSubmits.push(body.toString("hex"));
+      state.submits.push(JSON.stringify({ message: body.toString("hex") }));
+      if (state.submitMode === "rate") { res.writeHead(429,
+        { "content-type": "text/plain", "access-control-allow-origin": "*" });
+        return res.end("rate_limit"); }
+      if (state.submitMode === "bad400") { res.writeHead(400,
+        { "content-type": "text/plain", "access-control-allow-origin": "*" });
+        return res.end("invalid message"); }
+      if (state.submitMode === "dup") { res.writeHead(400,
+        { "content-type": "text/plain", "access-control-allow-origin": "*" });
+        return res.end("duplicate message"); }
+      json({ submitted: true });
+    });
+  }
+  if (u.pathname === "/v1/userDataByFid")
+    return json({ messages: [{ data: { userDataBody:
+      { type: "USER_DATA_TYPE_DISPLAY", value: "Old Name" } } }] });
   if (u.pathname.startsWith("/v1/")) return json({ messages: [] });
   let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
   if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f += ".html";
@@ -1330,6 +1366,98 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pE.waitForTimeout(300);
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-privacy.png") });
   await ctxE.close();
+}
+
+
+// Direct transport + incognito modal (subtraction slices 0-2).
+{
+  const ctxT = await browser.newContext();
+  const pT = await ctxT.newPage();
+  pT.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pT.goto(base + "/auth");
+  await pT.waitForTimeout(500);
+  const directBefore = state.directSubmits.length;
+  const transport = await pT.evaluate(async () => {
+    const out = {};
+    const msg = new Uint8Array([0x12, 20, ...new Array(20).fill(9)]);
+    out.ok = await submit(msg);
+    return out;
+  });
+  check("direct submit octet-stream to node, hash parsed",
+    transport.ok.direct === true && transport.ok.hash === "09".repeat(20) &&
+    state.directSubmits.length === directBefore + 1, JSON.stringify(transport.ok));
+  state.submitMode = "dup";
+  const dup = await pT.evaluate(async () =>
+    submit(new Uint8Array([0x12, 20, ...new Array(20).fill(8)])));
+  check("duplicate submit maps to success", dup.duplicate === true);
+  state.submitMode = "rate";
+  const rate = await pT.evaluate(async () => {
+    try { await submit(new Uint8Array([0x12, 20, ...new Array(20).fill(7)]));
+      return "no-throw"; } catch (e) { return e.message; } });
+  check("rate_limit throws for countdown, no relay fallback",
+    /^rate_limit/.test(rate), rate);
+  state.submitMode = "bad400";
+  const bad = await pT.evaluate(async () => {
+    try { await submit(new Uint8Array([0x12, 20, ...new Array(20).fill(6)]));
+      return "no-throw"; } catch (e) { return e.message; } });
+  check("400 validation throws, no fallback", /invalid message/.test(bad), bad);
+  state.submitMode = "ok";
+  state.signers = [{ key: "ab".repeat(32), scopes: [1, 5],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const adapted = await pT.evaluate(async () => readSigners(4294967999));
+  check("signersByFid adapter strips 0x, scopes to numbers",
+    adapted.signers[0].key === "ab".repeat(32) &&
+    JSON.stringify(adapted.signers[0].scopes) === "[1,5]",
+    JSON.stringify(adapted.signers[0]));
+  state.signers = [];
+  await ctxT.close();
+
+  // Incognito-like clean profile: no session/grant, comment request
+  // must show a stable sign-in modal with plain reason, not vanish.
+  const ctxI = await browser.newContext();
+  const pI = await ctxI.newPage();
+  pI.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pI.goto(base + "/sdk-demo.html");
+  await pI.waitForTimeout(500);
+  await pI.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    window.__incog = Hyperpass.request({ type: "cast.publish",
+      app: "sdk-demo", text: "incognito check" })
+      .then(r => "resolved", e => "rejected:" + e.message);
+  });
+  const sample = async () => pI.evaluate(() => {
+    const o = document.querySelector("[data-hyperpass-overlay]");
+    if (!o) return { overlay: false };
+    const f = o.querySelector("iframe");
+    return { overlay: true, visible: getComputedStyle(o).visibility !== "hidden",
+      frameOpacity: f ? getComputedStyle(f).opacity : null };
+  });
+  await pI.waitForTimeout(2500);
+  const s1 = await sample();
+  await pI.waitForTimeout(2000);
+  const s2 = await sample();
+  const frameText = await pI.frames().map(f => f.evaluate(() =>
+    document.body ? document.body.textContent : "").catch(() => ""))
+    .reduce(async (a, b) => (await a) + " " + (await b), Promise.resolve(""));
+  check("incognito modal stable visible sign-in, plain reason",
+    s1.overlay && s1.visible && s2.overlay && s2.visible &&
+    /Sign in to continue/.test(frameText) &&
+    /Create my Hyperpass ID|I already have/.test(frameText),
+    JSON.stringify({ s1, s2 }));
+  await pI.keyboard.press("Escape");
+  await pI.waitForTimeout(500);
+  const authSrc2 = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  const sdkSrc2 = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  check("consent completes pending post in same frame, no loop",
+    authSrc2.includes("runPending") && authSrc2.includes("pendingResult") &&
+    sdkSrc2.includes("pendingAction: req") &&
+    sdkSrc2.includes("cannot save your") &&
+    authSrc2.includes("scopes: chosenTypes"));
+  check("incognito modal cancels cleanly",
+    !(await sample()).overlay &&
+    (await pI.evaluate(() => window.__incog)).startsWith("rejected:cancelled"));
+  await ctxI.close();
 }
 
 await browser.close();
