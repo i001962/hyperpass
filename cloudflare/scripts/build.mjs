@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,7 +9,7 @@ const assets = [
   "index.html", "auth.html", "sdk-demo.html", "help.html",
   "privacy.html", "terms.html", "hyperpass.js",
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
-  "site-key.js", "site-mldsa.js",
+  "site-key.js", "site-mldsa.js", "site-starter.js",
   "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
 ];
 
@@ -18,6 +18,8 @@ await mkdir(publicDir, { recursive: true });
 for (const asset of assets) {
   await copyFile(path.join(root, asset), path.join(publicDir, asset));
 }
+await cp(path.join(root, "site-starter"), path.join(publicDir, "site-starter"),
+  { recursive: true }).catch(() => {}); // binary assets may be absent in git; auth falls back to gateway source
 await mkdir(path.join(publicDir, ".well-known"), { recursive: true });
 await copyFile(path.join(root, ".well-known/hyperpass-manifest.json"),
   path.join(publicDir, ".well-known/hyperpass-manifest.json"));

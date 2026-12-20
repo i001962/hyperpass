@@ -1,0 +1,25 @@
+{
+  "attributes" : [
+    {
+      "trait_type" : "title",
+      "value" : "Your site is live"
+    },
+    {
+      "trait_type" : "title_sha256",
+      "value" : "a77a30747c3c8b4b536eb32bc9608dac4eaae54d41b27c6c39dbcba7c8ed2b8d"
+    },
+    {
+      "trait_type" : "content_sha256",
+      "value" : "4ecc3ed16826943ff8433d6f0ae0f1ae4677170cb8032ea9007e166392aea266"
+    },
+    {
+      "trait_type" : "created_at",
+      "value" : "1797801441"
+    }
+  ],
+  "description" : "",
+  "external_url" : "https://__HP_IPNS__.eth.sucks/EC10A559-AADD-4B87-B210-442075713EB9/",
+  "image" : "https://ipfs.io/ipfs/QmWjiMJLHdffLHEe7wt3teimXyeavUjjZnsCJNmTMbCzqc",
+  "mimeType" : "image/png",
+  "name" : "Your site is live"
+}

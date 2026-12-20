@@ -1,0 +1,2435 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <meta content="True" name="HandheldFriendly">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=auto">
+    <meta name="theme-color" content="#faf9f6">
+    <meta name="croptop-background-color" content="">
+    <meta name="croptop-foreground-color" content="">
+    <link rel="stylesheet" href="./assets/style.css?sha256=d114eec566c7a0fa4f28a6561ba4b189872e8706cb53611b3d3bb10c22b24900&t=18680573015050">
+    <script src="./assets/scripts/theme.js?t=18680573015050"></script>
+    <link rel="preload" href="./planet.json" as="fetch" type="application/json" crossorigin="anonymous">
+    <title>__HP_NAME__</title>
+    <script>
+      let userAgentRegex = /Planet\/\S*/;
+      window.PLANET = {
+        visitedFromPlanetClient: !!navigator.userAgent.match(userAgentRegex),
+        assetsPrefix: './',
+      };
+
+      window.addEventListener('DOMContentLoaded', e => {
+        
+        
+      });
+    </script>
+    <script>
+      let env = {};
+    </script>
+    
+    
+<!-- start: deps (vendored; versions listed in README) -->
+
+<!-- bs58 browserify bundle (version unlabeled) -->
+<meta name="croptop-prefix" content="./">
+<script type="text/javascript" src="./assets/bs58.bundle.js?t=18680573015050"></script>
+<!-- markdown-it 13.0.1: https://cdnjs.cloudflare.com/ajax/libs/markdown-it/13.0.1/markdown-it.min.js -->
+<script type="text/javascript" src="./assets/markdown-it.min.js?t=18680573015050"></script>
+<!-- markdown-it-task-lists 2.1.1: https://unpkg.com/markdown-it-task-lists@2.1.1/dist/markdown-it-task-lists.js -->
+<script type="text/javascript" src="./assets/markdown-it-task-lists.js?t=18680573015050"></script>
+<!-- markdown-it-anchor (version unlabeled) -->
+<script type="text/javascript" src="./assets/markdownItAnchor.umd.js?t=18680573015050"></script>
+<!-- markdown-it-footnote (version unlabeled) -->
+<script type="text/javascript" src="./assets/markdown-it-footnote.min.js?t=18680573015050"></script>
+
+<!-- end: deps -->
+
+<!-- start: ethers 6.13.7 -->
+
+<script type="text/javascript" src="./assets/ethers.umd.min.js?t=18680573015050"></script>
+
+<!-- end: ethers -->
+
+<!-- start: utils -->
+
+<script type="text/javascript" src="./assets/scripts/chains.js?t=18680573015050"></script>
+<script type="text/javascript" src="./assets/scripts/abis.js?t=18680573015050"></script>
+<script type="text/javascript" src="./assets/scripts/utils.js?t=18680573015050"></script>
+
+<!-- end: utils -->
+
+<!-- start: tx -->
+
+<script type="text/javascript" src="./assets/scripts/tx.js?t=18680573015050"></script>
+
+<!-- end: tx -->
+
+
+<!-- widget runtime: window.croptop, see README -->
+<script type="text/javascript" src="./assets/scripts/croptop.js?t=18680573015050"></script>
+
+<script src="./assets/scripts/audio-player.js?t=18680573015050" defer></script>
+
+<!-- Open Graph Tags -->
+<meta property="og:type" content="website" />
+<meta property="og:title" content="__HP_NAME__" />
+<meta property="og:description" content="Your site, your ID. Croptop is the CMS, Hypersnap is the state, Hyperpass is the login." />
+<meta property="og:site_name" content="__HP_NAME__" />
+
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:site" content="__HP_NAME__" />
+<meta name="twitter:title" content="__HP_NAME__" />
+<meta name="twitter:description" content="Your site, your ID. Croptop is the CMS, Hypersnap is the state, Hyperpass is the login." />
+
+<!-- End Open Graph Tags -->
+
+<script>
+  // A post opens in place at ./<post id>/. Relative URLs keep resolving
+  // against the index, as they would before the address changed.
+  document.head.prepend(Object.assign(document.createElement("base"), { href: new URL(".", location.href).href }));
+</script>
+
+    
+    
+    <style>
+    :root {
+      
+      --link-color: #F056C1;
+      
+    }
+    </style>
+  </head>
+  <body>
+    
+    <div class="wrapper">
+      <div class="main">
+        <div id="top-dom">
+  <div id="top-dom-shrink-wrapper">
+    <div id="header-container">
+      
+      <div id="header-info">
+        <div id="header-top">
+          <div id="header-title"><span id="header-title-button">__HP_NAME__</span></div>
+          <div id="author-byline" hidden></div>
+          <div id="header-aux">
+            <span id="follow-author"></span>
+            <span id="hpbar" aria-label="Identity"></span>
+            <button id="theme-button" type="button" class="square-button" aria-label="Switch to dark theme" title="Toggle theme" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
+            <button id="follow-button" type="button" class="square-button" aria-label="Follow this site" title="Follow this site" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a7 6 0 0 1 14 0v1M19 7v6M16 10h6"/></svg></button>
+            <button id="fork-button" type="button" class="square-button" aria-label="Make your own site" title="Make your own site"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button>
+            <a id="rss-button" class="square-button" href="./rss.xml" target="_blank" aria-label="RSS feed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="19" r="1" fill="currentColor"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></svg></a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="subheader-container">
+      <div id="subheader-about"><p>Your site, your ID. Croptop is the CMS, Hypersnap is the state, Hyperpass is the login.</p>
+</div>
+      <div id="nav-container">
+        <div id="nav">
+          
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<dialog id="follow-dialog" aria-labelledby="follow-title">
+  <form method="dialog">
+    <button class="square-button exit-button mobile-padding" aria-label="Close"><span class="exit-button-text">×</span></button>
+    <h2 id="follow-title">Follow __HP_NAME__</h2>
+  </form>
+  <p>Croptop checks for new posts and helps host this site by keeping a copy on your device.</p>
+  <div class="follow-actions">
+    <a class="square-button" id="follow-mac">Open in Mac app</a>
+    <a class="square-button" id="follow-console" target="_blank" rel="noreferrer">Open in web</a>
+  </div>
+  <p>Or click + beside Following in Croptop and paste this address.</p>
+  <div class="follow-actions">
+    <input aria-label="Site address" readonly value="__HP_IPNS__">
+    <button type="button" class="square-button" aria-live="polite">Copy</button>
+  </div>
+  <a href="https://crop.top/" target="_blank" rel="noreferrer">Get Croptop</a>
+</dialog>
+<script>
+  (() => {
+    const dialog = document.getElementById("follow-dialog");
+    const address = dialog.querySelector("input");
+    if (!/^k51[a-z0-9]{59}$/.test(address.value)) return;
+    const button = document.getElementById("follow-button");
+    const copy = dialog.querySelector('button[type="button"]');
+    // Only the Mac app registers the follow URL. iPad can report MacIntel.
+    const mac = document.getElementById("follow-mac");
+    if (/^Mac/i.test(navigator.platform) && navigator.maxTouchPoints < 2) {
+      mac.href = "croptop://follow/" + address.value;
+    } else {
+      mac.remove();
+    }
+    document.getElementById("follow-console").href = "http://127.0.0.1:8086/#/follow/" + address.value;
+    button.hidden = false;
+    button.onclick = () => {
+      copy.textContent = "Copy";
+      dialog.showModal();
+    };
+    address.onclick = () => address.select();
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(address.value);
+        copy.textContent = "Copied";
+      } catch {
+        address.focus();
+        address.select();
+        copy.textContent = "Copy manually";
+      }
+    };
+    dialog.addEventListener("keydown", event => {
+      if (event.key === "Escape") event.stopPropagation();
+    });
+  })();
+
+
+  const adjustSubheaderPlacement = () => {
+    const subheaderContainer = document.getElementById('subheader-container');
+    const headerAvatar = document.getElementById('header-avatar');
+
+    // If there's an avatar, shift the subheader's placement next to it.
+    if (headerAvatar) {
+      subheaderContainer.classList.add('shifted');
+    }
+  }
+
+  const showNav = () => {
+    const topDomShrinkWrapper = document.getElementById('top-dom-shrink-wrapper');
+    const subheaderAbout = document.getElementById('subheader-about');
+    const navContainer = document.getElementById('nav-container');
+    const nav = document.getElementById('nav');
+    const headerContainer = document.getElementById('header-container');
+    const subheaderContainer = document.getElementById('subheader-container');
+    const headerAvatar = document.getElementById('header-avatar');
+    const headerTitle = document.getElementById('header-title');
+    const headerAux = document.getElementById('header-aux');
+    navContainer.style.display = nav.children.length == 0 ? "none" :  "block";
+    if (subheaderAbout) subheaderAbout.style.display = "block";
+    if (headerAvatar) headerAvatar.classList.remove("small");
+    headerTitle.classList.remove("small");
+    headerAux.classList.remove("small");
+    headerContainer.classList.remove("small");
+    const expandedHeight = headerContainer.offsetHeight + subheaderContainer.offsetHeight + parseInt(window.getComputedStyle(subheaderContainer).marginTop);
+    topDomShrinkWrapper.style.height = Math.max(headerContainer.offsetHeight, expandedHeight) + "px";
+  }
+
+  const hideNav = () => {
+    const topDom = document.getElementById('top-dom');
+    const topDomShrinkWrapper = document.getElementById('top-dom-shrink-wrapper');
+    const subheaderAbout = document.getElementById('subheader-about');
+    const navContainer = document.getElementById('nav-container');
+    const headerContainer = document.getElementById('header-container');
+    const subheaderContainer = document.getElementById('subheader-container');
+    const headerAvatar = document.getElementById('header-avatar');
+    const headerTitle = document.getElementById('header-title');
+    const headerAux = document.getElementById('header-aux');
+    navContainer.style.display = "none";
+    if (subheaderAbout) subheaderAbout.style.display = "none";
+    if (headerAvatar) headerAvatar.classList.add("small");
+    headerTitle.classList.add("small");
+    headerAux.classList.add("small");
+    headerContainer.classList.add("small");
+    topDomShrinkWrapper.style.height = headerContainer.offsetHeight + "px";
+  }
+
+  const setupForking = () => {
+    const modal = document.getElementById("fork-modal");
+    const button = document.getElementById("fork-button");
+    const close = modal.querySelector(".exit-button");
+    let previousOverflow;
+    button.onclick = () => {
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      modal.style.display = "block";
+      toggleNavVisibility();
+      const headerHeight = document.getElementById("top-dom").offsetHeight;
+      modal.style.paddingTop = headerHeight + "px";
+      modal.style.height = `calc(100vh - ${headerHeight}px)`;
+      close.focus({preventScroll: true});
+    };
+    close.onclick = () => {
+      document.body.style.overflow = previousOverflow;
+      modal.style.display = "none";
+      toggleNavVisibility();
+      button.focus({preventScroll: true});
+    };
+    modal.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        close.click();
+      }
+    });
+  }
+
+  const titleButton = document.getElementById('header-title-button');
+  titleButton.addEventListener('click', () => {
+    
+    window.location.href = './';
+    
+  });
+
+  const themeButton = document.getElementById('theme-button');
+  if (themeButton && window.croptopTheme) {
+    const syncThemeButton = (mode) => {
+      const dark = mode === "dark";
+      themeButton.setAttribute("aria-pressed", String(dark));
+      themeButton.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+      themeButton.title = dark ? "Switch to light theme" : "Switch to dark theme";
+    };
+    syncThemeButton(window.croptopTheme.get());
+    themeButton.addEventListener("click", () => {
+      syncThemeButton(window.croptopTheme.toggle());
+    });
+  }
+</script>
+<!-- Snap CMS experiment: site-level identity + FTUE in template chrome.
+     Hyperpass SDK owns create-ID, passkey, and scope consent; this
+     template wraps it with choice/name/first-action states.
+     Extensions inherit identity via the hp-bridge relay below. -->
+<dialog id="ftue-dialog" aria-labelledby="ftue-title">
+  <button type="button" class="ftue-close" aria-label="Close">×</button>
+  <div class="ftue-step" data-step="choice">
+    <h2 id="ftue-title">Your ID for __HP_NAME__</h2>
+    <p>One account for Hypersnap. It works here and on other sites, and you own it.</p>
+    <button type="button" class="ftue-primary" data-ftue="get">Get an ID</button>
+    <button type="button" class="ftue-secondary" data-ftue="have">I have an ID</button>
+  </div>
+  <div class="ftue-step" data-step="name" hidden>
+    <h2>What should people call you?</h2>
+    <p>This name shows next to your posts and comments. You can change it later.</p>
+    <input id="ftue-name" type="text" maxlength="64" autocomplete="name"
+      placeholder="Display name" aria-label="Display name">
+    <button type="button" class="ftue-primary" data-ftue="continue">Continue</button>
+    <button type="button" class="ftue-secondary" data-ftue="skip">Skip for now</button>
+    <button type="button" class="ftue-back" data-ftue="back">Back</button>
+  </div>
+</dialog>
+<div id="ftue-banner" hidden></div>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+<script>
+(function(){
+  // Hyperpass template config: Template settings in the console
+  // (template.json schema), baked at publish. Clone setup: set
+  // Author FID + app name there, publish. Defaults keep a fresh
+  // clone working; blank owner FID hides Follow author.
+  var APP="__HP_APP__" ||
+    "__HP_NAME__".toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") ||
+    "hyperpass-site";
+  var OWNER_FID="__HP_FID__";
+  var COMMENTS_ON="True" || "true";
+  var NODE=String("https://hypersnap.castrater.xyz" ||
+    "https://hypersnap.castrater.xyz").replace(/\/$/,"");
+  var SCOPES=["cast.publish","reaction.like","reaction.remove","link.follow","link.unfollow"];
+  var pendingFollow=false, following=null, followBusy=false, followSeq=0;
+  var bar=document.getElementById("hpbar");
+  var dialog=document.getElementById("ftue-dialog");
+  var banner=document.getElementById("ftue-banner");
+  // Single-modal invariant: FTUE dialog XOR provider overlay.
+  // Provider pending blocks FTUE reopen (header/composer taps
+  // during consent used to stack FTUE over provider modal).
+  var providerPending=0;
+  function providerStart(){ providerPending++; if(dialog.open) dialog.close(); }
+  function providerEnd(){ providerPending=Math.max(0,providerPending-1); }
+  async function withProvider(fn){
+    providerStart();
+    try{ return await fn(); }
+    finally{ providerEnd(); render(Hyperpass.session()); }
+  }
+  if(!window.Hyperpass){
+    if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
+    return;
+  }
+  try{ Hyperpass.configure({ui:{placement:"modal",label:"Sign in with Hyperpass",chipFormat:"name"}}); }
+  catch(err){
+    if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
+    return;
+  }
+  function esc(s){ var d=document.createElement("div"); d.textContent=s||""; return d.innerHTML; }
+  function initials(sess){
+    var n=(sess.displayName||"").trim();
+    if(n) return n.split(/\s+/).slice(0,2).map(function(w){return w[0].toUpperCase();}).join("");
+    return "F"+String(sess.fid||"").slice(-2);
+  }
+  function flag(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
+  function setFlag(key){ try{ localStorage.setItem(key,"1"); }catch(e){} }
+  function showBanner(html){
+    banner.innerHTML=html+'<button type="button" class="ftue-banner-close" aria-label="Dismiss">×</button>';
+    banner.hidden=false;
+    banner.querySelector(".ftue-banner-close").onclick=function(){ banner.hidden=true; };
+  }
+  function firstAction(sess, nameNote){
+    var key="snapcms-ftue-done-"+sess.fid;
+    if(flag(key)) return;
+    setFlag(key);
+    var who=sess.displayName?(", "+esc(sess.displayName)):"";
+    showBanner("<strong>You're in"+who+".</strong> "+
+      (nameNote?esc(nameNote)+" ":"")+
+      "Follow the author, comment on a post, or play a snap. "+
+      '<button type="button" class="ftue-link" data-ftue-recovery>Save your recovery</button>');
+    var rec=banner.querySelector("[data-ftue-recovery]");
+    if(rec) rec.onclick=function(){
+      banner.hidden=true;
+      openAccount();
+    };
+  }
+
+  function openAccount(){
+    if(providerPending) return;
+    providerStart();
+    Hyperpass.account({sections:["account","security","move"]});
+    var iv=setInterval(function(){
+      var open=[...document.querySelectorAll("iframe")]
+        .some(function(f){ return /\/auth/.test(f.src||"") &&
+          f.offsetParent!==null; });
+      if(!open){ clearInterval(iv); providerEnd();
+        render(Hyperpass.session()); }
+    },400);
+    setTimeout(function(){ clearInterval(iv);
+      if(providerPending>0){ providerEnd(); render(Hyperpass.session()); }
+    },300000);
+  }
+  // Actions request the full template scope set first, so a consent
+  // modal always shows complete context (follow + unfollow + post +
+  // like), never a lone scope. Silent when all already granted.
+  var scopesReadyFor = null;
+  async function ensureScopes(){
+    var sess = Hyperpass.session();
+    if (!sess) return null;
+    if (scopesReadyFor === String(sess.fid)) return sess;
+    sess = await withProvider(function(){ return Hyperpass.connect({app:APP, scopes:SCOPES}); });
+    scopesReadyFor = String(sess.fid);
+    render(sess);
+    return sess;
+  }
+  async function hpRequest(req){
+    await ensureScopes();
+    return withProvider(function(){
+      return Hyperpass.request(Object.assign({scopes:SCOPES}, req)); });
+  }
+  var authorProfile=null, unfollowArmed=false;
+  function renderByline(){
+    var el=document.getElementById("author-byline"); if(!el) return;
+    if(!OWNER_FID){ el.hidden=true; return; }
+    el.hidden=false; el.innerHTML="";
+    var av=document.createElement("span"); av.className="author-avatar";
+    if(authorProfile && authorProfile.pfp){
+      var img=document.createElement("img"); img.alt=""; img.src=authorProfile.pfp; av.appendChild(img);
+    } else av.textContent="·";
+    var nm=document.createElement("span"); nm.className="author-name";
+    nm.textContent=(authorProfile && authorProfile.name) || "Author";
+    el.append(av,nm);
+  }
+  async function loadAuthor(){
+    if(!OWNER_FID) return;
+    try{ var pr=await loadProfiles([OWNER_FID]);
+      if(pr[OWNER_FID]) authorProfile=pr[OWNER_FID];
+    }catch(e){}
+    renderByline(); renderFollow(Hyperpass.session());
+  }
+  function renderFollow(sess){
+    renderByline();
+    var mount=document.getElementById("follow-author");
+    if(!mount) return;
+    mount.innerHTML="";
+    if(!OWNER_FID) return;
+    var b=document.createElement("button");
+    b.type="button"; b.className="ftue-pill ftue-follow";
+    if(sess && String(sess.fid)===OWNER_FID){
+      b.textContent="Settings"; b.title="Your site, your account";
+      b.onclick=function(){ openAccount(); };
+      mount.appendChild(b); return;
+    }
+    if(!sess){ b.textContent="Follow"; }
+    else if(following===null){ b.textContent="···"; b.disabled=true;
+      b.setAttribute("aria-label","Checking follow state"); }
+    else if(following && unfollowArmed){ b.textContent="Unfollow?";
+      b.className+=" ftue-follow-danger"; }
+    else if(following){ b.textContent="Following";
+      b.setAttribute("aria-pressed","true"); b.title="Tap to unfollow"; }
+    else b.textContent="Follow";
+    b.disabled=b.disabled||followBusy;
+    b.onclick=async function(){
+      if(!Hyperpass.session()){ pendingFollow=true; openFtue(); return; }
+      if(following && !unfollowArmed){ unfollowArmed=true;
+        renderFollow(Hyperpass.session());
+        setTimeout(function(){ if(unfollowArmed){ unfollowArmed=false;
+          renderFollow(Hyperpass.session()); } },4000);
+        return; }
+      unfollowArmed=false;
+      await toggleFollow();
+    };
+    mount.appendChild(b);
+  }
+  async function refreshFollowing(sess){
+    var seq=followSeq;
+    if(!sess || String(sess.fid)===OWNER_FID){ following=null; renderFollow(sess); return; }
+    if(following===null) renderFollow(sess);
+    try{
+      var j=await Hyperpass.node("/v1/linkById?fid="+encodeURIComponent(sess.fid)+
+        "&target_fid="+OWNER_FID+"&link_type=follow");
+      // A toggle that landed while this read was in flight wins;
+      // the node read may predate it.
+      if(seq!==followSeq) return;
+      following=!!(j && j.data);
+    }catch(e){ if(seq===followSeq && following===null) following=false; }
+    renderFollow(Hyperpass.session());
+  }
+  async function toggleFollow(){
+    if(followBusy) return;
+    followBusy=true; renderFollow(Hyperpass.session());
+    try{
+      await hpRequest({type:following?"link.unfollow":"link.follow",
+        targetFid:OWNER_FID});
+      following=!following; followSeq++;
+      showBanner(following?"<strong>Following the author.</strong>"
+        :"<strong>Unfollowed the author.</strong>");
+    }catch(err){
+      console.error("[snap-cms] follow failed",err);
+      if(!/cancel/i.test(String(err&&err.message||err)))
+        showBanner("<strong>Follow didn't finish.</strong> <small>"+
+          esc(String(err&&err.message||err).slice(0,200))+"</small>");
+    }
+    followBusy=false; renderFollow(Hyperpass.session());
+  }
+  function broadcastState(sess){
+    document.querySelectorAll("iframe").forEach(function(f){
+      try{f.contentWindow.postMessage({type:"hp-bridge-state",data:sess},"*");}catch(_){}
+    });
+  }
+  function render(sess){
+    broadcastState(sess);
+    if (commentsState && commentsState.gate) commentsState.gate();
+    renderFollow(sess);
+    if(!bar) return;
+    bar.innerHTML="";
+    if(!sess){
+      scopesReadyFor = null;
+      var b=document.createElement("button");
+      b.type="button"; b.className="ftue-pill"; b.textContent="Sign in with Hyperpass";
+      b.onclick=openFtue;
+      bar.appendChild(b);
+      return;
+    }
+    var wrap=document.createElement("span"); wrap.className="ftue-chipwrap";
+    var chip=document.createElement("button");
+    chip.type="button"; chip.className="ftue-pill ftue-chip";
+    chip.title="FID "+sess.fid;
+    var av=document.createElement("span"); av.className="ftue-avatar";
+    if(sess.pfp){ var img=document.createElement("img"); img.alt=""; img.src=sess.pfp; av.appendChild(img); }
+    else av.textContent=initials(sess);
+    var nm=document.createElement("span"); nm.className="ftue-chipname";
+    nm.textContent=sess.displayName||("FID "+sess.fid);
+    var chev=document.createElement("span"); chev.textContent="▾"; chev.setAttribute("aria-hidden","true");
+    chip.append(av,nm,chev);
+    var menu=document.createElement("div"); menu.className="ftue-menu"; menu.hidden=true;
+    var head=document.createElement("div"); head.className="ftue-menuhead";
+    head.textContent=(sess.displayName||"Hypersnap account")+" · FID "+sess.fid;
+    menu.appendChild(head);
+    [["Settings",function(){
+       withProvider(function(){ return Hyperpass.account({sections:["account","security","move"]}); })
+         .then(async function(){
+           var s=Hyperpass.session(); if(!s) return;
+           try{ var pr=await loadProfiles([s.fid]);
+             if(pr[s.fid]){ if(pr[s.fid].name) s.displayName=pr[s.fid].name;
+               if(pr[s.fid].pfp) s.pfp=pr[s.fid].pfp; }
+           }catch(e){}
+           render(s);
+         }).catch(function(){});
+     }],
+     ["Disconnect",function(){ Hyperpass.disconnect(); }]].forEach(function(pair){
+      var item=document.createElement("button");
+      item.type="button"; item.className="ftue-menuitem"; item.textContent=pair[0];
+      item.onclick=function(){ menu.hidden=true; pair[1](); };
+      menu.appendChild(item);
+    });
+    chip.onclick=function(){ menu.hidden=!menu.hidden; };
+    document.addEventListener("click",function(e){ if(!wrap.contains(e.target)) menu.hidden=true; });
+    wrap.append(chip,menu);
+    bar.appendChild(wrap);
+  }
+  function step(name){
+    dialog.querySelectorAll(".ftue-step").forEach(function(el){
+      el.hidden=el.getAttribute("data-step")!==name;
+    });
+    var focus=dialog.querySelector('[data-step="'+name+'"] input, [data-step="'+name+'"] button');
+    if(focus) focus.focus();
+  }
+  function openFtue(){ if(providerPending) return; step("choice"); if(!dialog.open) dialog.showModal(); }
+  dialog.querySelector(".ftue-close").onclick=function(){ dialog.close(); };
+  dialog.addEventListener("click",function(e){ if(e.target===dialog) dialog.close(); });
+  dialog.querySelector('[data-ftue="get"]').onclick=function(){ step("name"); };
+  dialog.querySelector('[data-ftue="back"]').onclick=function(){ step("choice"); };
+  dialog.querySelector('[data-ftue="have"]').onclick=function(){
+    dialog.close(); connectFlow(false,"");
+  };
+  dialog.querySelector('[data-ftue="continue"]').onclick=function(){
+    var name=document.getElementById("ftue-name").value.trim().slice(0,64);
+    dialog.close(); connectFlow(true,name);
+  };
+  dialog.querySelector('[data-ftue="skip"]').onclick=function(){
+    dialog.close(); connectFlow(true,"");
+  };
+  document.getElementById("ftue-name").addEventListener("keydown",function(e){
+    if(e.key==="Enter"){ e.preventDefault();
+      dialog.querySelector('[data-ftue="continue"]').click(); }
+  });
+  async function connectFlow(isNew,name){
+    var scopes=name?SCOPES.concat(["profile.update"]):SCOPES;
+    var sess;
+    // No = here: template rendering eats, breaking JS.
+    var prompt="select_account";
+    if(isNew==="switch") prompt="switch_account";
+    else if(isNew) prompt="create_account";
+    try{
+      sess=await withProvider(function(){ return Hyperpass.connect({app:APP,scopes:scopes,prompt:prompt}); });
+    }catch(err){
+      console.error("[snap-cms] sign-in failed",err);
+      if(!/cancel/i.test(String(err&&err.message||err)))
+        showBanner("<strong>Sign-in didn't finish.</strong> Try again when ready. <small>"+
+          esc(String(err&&err.message||err).slice(0,200))+"</small>");
+      return;
+    }
+    render(sess);
+    var nameNote="";
+    if(name&&sess.displayName!==name){
+      try{
+        await Hyperpass.request({type:"profile.update",displayName:name});
+        sess=Hyperpass.session()||sess;
+        if(!sess.displayName) sess.displayName=name;
+        render(sess);
+      }catch(err){
+        console.error("[snap-cms] profile.update failed",err);
+        nameNote="Your ID is ready, but the name didn't save. Add it in Settings. ("+
+          String(err&&err.message||err).slice(0,200)+")";
+      }
+    }
+    await refreshFollowing(sess);
+    if(pendingFollow){ pendingFollow=false;
+      if(!following && String(sess.fid)!==OWNER_FID) await toggleFollow(); }
+    if(isNew && isNew!=="switch") firstAction(sess,nameNote);
+    else if(nameNote) showBanner("<strong>"+esc(nameNote)+"</strong>");
+  }
+  // Native comments: template identity, Hypersnap thread anchored to
+  // the post URL. No extension, no iframe, no sign-in affordance here;
+  // signed-out composer tap opens the FTUE dialog above.
+  var commentsState = null;
+  function commentsEnabled(){ return !/^(false|off|0|no)$/i.test(String(COMMENTS_ON)); }
+  async function nodeJson(path){
+    var r = await fetch(NODE + path);
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  }
+  async function castsBy(q){
+    var j = await nodeJson("/v1/castsByParent?" + q).catch(function(){ return {messages:[]}; });
+    return (j.messages || []).map(function(m){
+      var b = (m.data && m.data.castAddBody) || {}, p = b.parentCastId || null;
+      return { fid:String(m.data.fid), hash:String(m.hash).replace(/^0x/,""),
+        text:b.text || "", ts:m.data.timestamp,
+        parentHash:p ? String(p.hash).replace(/^0x/,"") : null };
+    });
+  }
+  async function loadProfiles(fids){
+    var out = {};
+    await Promise.all(fids.map(async function(fid){
+      try {
+        var j = await nodeJson("/v1/userDataByFid?fid=" + fid), prof = {};
+        (j.messages || []).forEach(function(m){
+          var b = m.data && m.data.userDataBody; if (!b) return;
+          if (b.type === "USER_DATA_TYPE_PFP") prof.pfp = b.value;
+          if (b.type === "USER_DATA_TYPE_DISPLAY") prof.name = b.value;
+          if (b.type === "USER_DATA_TYPE_USERNAME" && !prof.name) prof.name = "@" + b.value;
+        });
+        out[fid] = prof;
+      } catch(e) { out[fid] = {}; }
+    }));
+    return out;
+  }
+  function mountComments(postId, container){
+    if (!commentsEnabled() || !postId || !container) return;
+    var parentUrl = location.origin + "/" + postId + "/";
+    var legacyParentUrl = "https://crop.top/?id=" + postId;
+    var st = { postId:postId, root:null, replyTo:null, all:[] };
+    commentsState = st;
+    container.innerHTML =
+      '<section class="hp-comments" aria-label="Comments">' +
+      '<div class="hp-comments-head"><strong id="hp-count">Comments</strong>' +
+      '<span id="hp-who"></span></div>' +
+      '<div class="hp-composer"><textarea id="hp-box" maxlength="320" rows="2" ' +
+      'placeholder="Add a comment..."></textarea>' +
+      '<div class="hp-composer-row"><button id="hp-post" type="button">Comment</button>' +
+      '<button id="hp-refresh" type="button" title="Refresh comments">&#8635;</button></div></div>' +
+      '<div id="hp-status" role="status"></div><div id="hp-list">Loading comments...</div></section>';
+    var $ = function(id){ return container.querySelector("#" + id); };
+    st.gate = function(){
+      var sess = Hyperpass.session();
+      $("hp-post").disabled = !!st.submitting;
+      $("hp-box").placeholder = sess ? "Add a comment..." : "Sign in above to comment";
+      $("hp-who").textContent = sess
+        ? "Commenting as " + (sess.displayName || ("FID " + sess.fid)) : "";
+    };
+    async function load(){
+      var roots = await castsBy(new URLSearchParams({pageSize:"50",reverse:"true",url:parentUrl}));
+      if (!roots.length) roots = await castsBy(new URLSearchParams(
+        {pageSize:"50",reverse:"true",url:legacyParentUrl}));
+      st.root = roots.length ? roots[roots.length - 1] : null;
+      var seen = new Set(roots.map(function(c){ return c.hash; }));
+      var all = roots.slice(), frontier = roots.slice();
+      for (var d = 0; d < 5 && frontier.length; d++){
+        var next = [];
+        for (var i = 0; i < frontier.length; i++){
+          var p = frontier[i];
+          var kids = await castsBy(new URLSearchParams(
+            {pageSize:"50",reverse:"true",fid:p.fid,hash:"0x" + p.hash}));
+          kids.forEach(function(c){ if (!seen.has(c.hash)){ seen.add(c.hash); all.push(c); next.push(c); } });
+        }
+        frontier = next;
+      }
+      st.all = all;
+      var kidsMap = new Map();
+      all.forEach(function(c){
+        var k = c.parentHash && seen.has(c.parentHash) ? c.parentHash : "root";
+        if (!kidsMap.has(k)) kidsMap.set(k, []);
+        kidsMap.get(k).push(c);
+      });
+      kidsMap.forEach(function(a){ a.sort(function(x,y){ return x.ts - y.ts; }); });
+      var n = all.filter(function(c){ return !st.root || c.hash !== st.root.hash; }).length;
+      $("hp-count").textContent = n + (n === 1 ? " Comment" : " Comments");
+      var list = $("hp-list"); list.replaceChildren();
+      if (!st.root) list.textContent = "Be first. Your comment turns commenting on for this post.";
+      else if (!n) list.textContent = "No comments yet. Start the conversation.";
+      var profiles = await loadProfiles([...new Set(all.map(function(c){ return c.fid; }))]);
+      var sess = Hyperpass.session();
+      function walk(key, depth){
+        (kidsMap.get(key) || []).forEach(function(c){
+          if (st.root && c.hash === st.root.hash){ walk(c.hash, 0); return; }
+          var prof = profiles[c.fid] || {};
+          var row = document.createElement("div"); row.className = "hp-row";
+          row.style.marginLeft = depth * 36 + "px";
+          var img = document.createElement("img"); img.className = "hp-avatar"; img.alt = "";
+          img.src = prof.pfp || ("data:image/svg+xml," + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72">' +
+            '<rect width="72" height="72" fill="#111"/><text x="36" y="47" font-size="32" ' +
+            'text-anchor="middle" fill="#fff" font-family="sans-serif">' +
+            (prof.name || ("F" + c.fid)).trim().charAt(0).toUpperCase() + "</text></svg>"));
+          var body = document.createElement("div");
+          var meta = document.createElement("div"); meta.className = "hp-meta";
+          var name = document.createElement("span"); name.className = "hp-name";
+          name.textContent = prof.name || ("FID " + c.fid);
+          meta.append(name, document.createTextNode("  " +
+            new Date((c.ts + 1609459200) * 1000).toLocaleDateString()));
+          var txt = document.createElement("div"); txt.className = "hp-txt";
+          txt.textContent = c.text.replace(/https?:\/\/\S+/g, "[external link]");
+          var acts = document.createElement("div"); acts.className = "hp-acts";
+          var likeB = document.createElement("button"); likeB.type = "button";
+          likeB.textContent = "\uD83D\uDC4D"; likeB.title = "Like"; likeB.style.opacity = ".45";
+          likeB.onclick = async function(){
+            if (!Hyperpass.session()){ openFtue(); return; }
+            var was = likeB.dataset.liked === "1";
+            try {
+              await hpRequest({ type: was ? "reaction.remove" : "reaction.like",
+                targetFid:c.fid, targetHash:c.hash });
+              likeB.dataset.liked = was ? "" : "1";
+              likeB.style.opacity = was ? ".45" : "1";
+            } catch(e){ $("hp-status").textContent = "Like failed: " + e.message; }
+          };
+          var replyB = document.createElement("button"); replyB.type = "button";
+          replyB.textContent = "Reply";
+          replyB.onclick = function(){
+            st.replyTo = c;
+            $("hp-box").placeholder = "Reply to " + (prof.name || ("FID " + c.fid)) + "...";
+            $("hp-box").focus();
+            $("hp-status").textContent = "Replying. Comment sends the reply, refresh clears.";
+          };
+          acts.append(likeB, replyB);
+          body.append(meta, txt, acts);
+          row.append(img, body); list.appendChild(row); walk(c.hash, depth + 1);
+        });
+      }
+      walk("root", 0);
+      st.gate();
+    }
+    st.load = load;
+    $("hp-refresh").onclick = function(){ st.replyTo = null; load(); };
+    $("hp-box").addEventListener("focus", function(){
+      if (!Hyperpass.session()) openFtue();
+    });
+    $("hp-post").onclick = async function(){
+      if (!Hyperpass.session()){ openFtue();
+        $("hp-status").textContent = "Sign in above to comment."; return; }
+      var text = $("hp-box").value.trim(); if (!text) return;
+      st.submitting = true; $("hp-post").disabled = true;
+      try {
+        if (!st.root && !st.replyTo){
+          var anchor = await hpRequest({ type:"cast.publish",
+            text:"Comments: " + parentUrl, parentUrl:parentUrl, embedUrl:parentUrl });
+          st.root = { fid:String(Hyperpass.session().fid),
+            hash:String(anchor.hash).replace(/^0x/,"") };
+        }
+        await hpRequest({ type:"cast.publish", text:text,
+          ...(st.replyTo ? { parentFid:st.replyTo.fid, parentHash:st.replyTo.hash }
+                         : { parentFid:st.root.fid, parentHash:st.root.hash }) });
+        $("hp-box").value = ""; st.replyTo = null;
+        $("hp-box").placeholder = "Add a comment...";
+        var before = $("hp-list").children.length;
+        for (var i = 0; i < 4; i++){
+          await load();
+          if ($("hp-list").children.length > before) break;
+          await new Promise(function(r){ setTimeout(r, 3000); });
+        }
+      } catch(e){ $("hp-status").textContent = "Post failed: " + e.message; }
+      st.submitting = false; st.gate();
+    };
+    st.gate();
+    load().catch(function(){ $("hp-list").textContent = "Could not load comments."; });
+  }
+  window.addEventListener("croptop:navigate", function(e){
+    var d = e.detail || {};
+    if (d.postId && d.container) mountComments(d.postId, d.container);
+    else commentsState = null;
+  });
+  render(Hyperpass.session()); refreshFollowing(Hyperpass.session());
+  function reply(src,id,ok,data){ src.postMessage({type:"hp-bridge-result",id:id,ok:ok,data:data},"*"); }
+  window.addEventListener("message",async function(e){
+    var d=e.data||{}; if(d.type!=="hp-bridge") return;
+    try{
+      if(d.action==="openFtue"){
+        if(!Hyperpass.session()) openFtue();
+        reply(e.source,d.id,true,Hyperpass.session());
+      }else if(d.action==="state"){
+        reply(e.source,d.id,true,Hyperpass.session());
+      }else if(d.action==="connect"){
+        var s2=await withProvider(function(){ return Hyperpass.connect({app:APP,scopes:SCOPES,prompt:"select_account"}); });
+        render(s2); reply(e.source,d.id,true,s2);
+      }else if(d.action==="request"){
+        var r=await Hyperpass.request(d.request); reply(e.source,d.id,true,r);
+      }else reply(e.source,d.id,false,"unknown action");
+    }catch(err){ reply(e.source,d.id,false,String(err&&err.message||err)); }
+  });
+  loadAuthor();
+  Hyperpass.onChange(function(s){
+    render(s); refreshFollowing(s);
+    broadcastState(s);
+  });
+})();
+</script>
+
+        
+<style>
+  #tags-container { min-width: 0; }
+  #post-mode-button { margin-left: 0; }
+  #search-toggle { margin-right: 0; background: transparent; justify-content: center; width: 28px; height: 28px; box-sizing: content-box; }
+  #search-group svg { width: 16px; height: 16px; }
+  #search-toggle:hover, #search-toggle[aria-expanded="true"] { color: var(--foreground-color); }
+  #search-toggle[aria-expanded="false"] .close-icon, #search-toggle[aria-expanded="true"] .search-icon { display: none; }
+  #search-group { display: flex; flex-shrink: 0; margin-left: auto; }
+  #search-group:has(#search-toggle[aria-expanded="true"]) { width: min(24em, 50%); }
+  #search-controls:not([hidden]) { display: flex; flex: 1; min-width: 0; }
+  #search-controls:not([hidden]) + #search-toggle { margin-left: 0; border-left: 0; padding-left: calc(var(--spacing-1) + var(--border-width)); }
+  #ask-posts { position: relative; display: grid; place-items: center; aspect-ratio: 1; padding: 0; color: inherit; background: transparent; border: var(--border-width) solid var(--control-border-color); border-left: 0; cursor: pointer; }
+  #ask-posts::before { content: ""; position: absolute; inset: 18% auto 18% 0; width: var(--border-width); background: var(--control-border-color); }
+  #ask-posts[aria-pressed="true"] { color: var(--link-color); box-shadow: inset 0 -2px currentColor; }
+  #post-search { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: inherit; background: transparent; border: var(--border-width) solid var(--control-border-color); border-right: 0; padding: 0 8px; outline: none; }
+  #search-toggle:focus-visible, #ask-posts:focus-visible, #search-controls:has(#post-search:focus-visible) { outline: 2px solid var(--link-color); outline-offset: -2px; }
+  @media (max-width: 600px) {
+    #tags-container { flex: 1; }
+    #body-header:has(#search-toggle[aria-expanded="true"]) :is(#tags-container, #post-mode-button) {
+      /* The tag loader sets display inline. */
+      display: none !important;
+    }
+    #search-group:has(#search-toggle[aria-expanded="true"]) {
+      flex: 1;
+      min-width: 0;
+      margin: 0 var(--spacing-2);
+    }
+  }
+  #search-results { margin: 0 var(--spacing-4); overflow-wrap: anywhere; }
+  #search-results a { display: block; padding: 1em 0; border-bottom: var(--border-width) solid var(--control-border-color); color: inherit; }
+  #search-results a:hover strong { color: var(--link-color); }
+  #search-results small { display: block; color: var(--foreground-secondary-color); }
+  #match-count { color: var(--foreground-secondary-color); margin-bottom: var(--spacing-3); }
+</style>
+<div id="body-dom">
+  <div id="body-header">
+    <div id="tags-container">
+      <div id="tags">
+        <div id="default-tag" class="tag"><span class="tag-text">all</span></div>
+        
+      </div>
+    </div>
+    <div id="search-group">
+      <div id="search-controls" hidden>
+        <input id="post-search" type="text" role="searchbox" inputmode="search" enterkeyhint="search" placeholder="Search posts" aria-label="Search posts" aria-controls="search-results" maxlength="256" autocomplete="off">
+        <button id="ask-posts" type="button" aria-pressed="false" aria-controls="search-results" aria-label="Ask this site" title="Ask this site">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#magnifier"/></svg>
+        </button>
+      </div>
+      <button type="button" id="search-toggle" class="post-mode-button" aria-label="Search posts" aria-controls="search-controls" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <g id="magnifier" class="search-icon"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5"/></g>
+          <path class="close-icon" d="m5 5 14 14M19 5 5 19"/>
+        </svg>
+      </button>
+    </div>
+    <div id="post-mode-button" class="post-mode-button" role="group" aria-label="Post view">
+      <button type="button" id="single-post-mode-button" class="post-mode-button-icon" aria-label="Single" aria-pressed="false" title="Single"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3h18v18H3z"/></svg></button>
+      <button type="button" id="grid-post-mode-button" class="post-mode-button-icon post-mode-button-active" aria-label="Tiles" aria-pressed="true" title="Tiles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></button>
+      <button type="button" id="more-post-mode-button" class="post-mode-button-icon" aria-label="More" aria-pressed="false" title="More"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="5" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg></button>
+      <button type="button" id="list-post-mode-button" class="post-mode-button-icon" aria-label="List" aria-pressed="false" title="List"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+    </div>
+  </div>
+  <div class="body-content">
+    <section id="search-results" aria-label="Search results" hidden>
+      <div id="match-count" role="status"></div>
+      <div id="matches"></div>
+    </section>
+    <div id="post-frames-container"></div>
+    <div id="post-list-container"></div>
+    <div id="posts-loading-animation" class="body-loading-animation loading-animation"></div>
+  </div>
+</div>
+<div id="fork-modal" role="dialog" aria-label="Make your own site" class="modal negative-space">
+    <div class="modal-content body-content centered-content content-top-offset negative-space">
+      <button type="button" aria-label="Close" class="square-button exit-button mobile-padding negative-space"><span class="exit-button-text negative-space">×</span></button>
+      <div id="fork-header" class="body-header mobile-padding negative-space">
+        <div class="fork-title">Make your own site</div>
+        Get your own site like this one and learn how to start posting at <a href="https://crop.top/" target="_blank" rel="noopener">https://crop.top</a>.
+      </div>
+    </div>
+</div>
+
+
+<div id="post-modal" class="modal negative-space">
+  <div class="modal-content body-content centered-content content-top-offset negative-space">
+    <button type="button" aria-label="Close" class="square-button exit-button mobile-padding negative-space"><span class="exit-button-text negative-space">×</span></button>
+    <div id="post-header" class="post-header body-header mobile-padding negative-space">
+  <div id="post-title">
+    <div id="post-date"></div>
+    <div id="post-name"></div>
+  </div>
+  <div id="post-subtitle" class="negative-space">
+      <span id="post-link"></span>
+  </div>
+</div>
+
+<img id="post-cover-image"></img>
+<video id="post-cover-video"></video>
+<div id="post-cover-audio-container" class="mobile-padding">
+  <audio id="post-cover-audio"></audio>
+</div>
+<div id="post-content" class="mobile-padding"></div>
+<div id="post-attachments" class="mobile-padding"></div>
+<div id="post-aggregation" class="mobile-padding"></div>
+<div id="post-custom" class="mobile-padding"></div>
+<script>
+
+  // Tell custom code which post is showing, and give it an empty box on the post
+  // to fill. postId is null when an opened post closes.
+  const announcePost = (postId) => {
+    const container = document.getElementById("post-custom");
+    container.replaceChildren();
+    window.dispatchEvent(new CustomEvent("croptop:navigate", { detail: { postId, container: postId ? container : null } }));
+  };
+
+
+
+  // Cache DOM elements for better performance
+  const PostDOM = {
+
+    postName: document.getElementById("post-name"),
+    postDate: document.getElementById("post-date"),
+    postSubtitle: document.getElementById("post-subtitle"),
+    postLink: document.getElementById("post-link"),
+    postCoverImage: document.getElementById("post-cover-image"),
+    postCoverVideo: document.getElementById("post-cover-video"),
+    postCoverAudioContainer: document.getElementById("post-cover-audio-container"),
+    postCoverAudio: document.getElementById("post-cover-audio"),
+    postContent: document.getElementById("post-content"),
+
+    postAttachments: document.getElementById("post-attachments"),
+    postAggregation: document.getElementById("post-aggregation"),
+
+  };
+
+
+  const loadAndRenderArticle = (articleID) => {
+    return fetch(`./${articleID}/article.json`)
+      // only if response is 200 OK, parse the JSON
+      .then(response => {
+        if (!response.ok) {
+          throw Error(response.statusText); // Throw an error if response is not OK.
+        }
+        return response.json();
+      })
+      .then(data => {
+        return renderMarkdown(data.content);
+      });
+  }
+
+
+  const getCleanerURL = (url) => {
+    const parsedUrl = new URL(url);
+    return `${parsedUrl.protocol}//${parsedUrl.host}${parsedUrl.pathname}`;
+  }
+
+
+  const decoratePostPage = async (postId, name, date, link, content, imageSrc, videoSrc, audioSrc, thumbnailAutogenerated, slug="") => {
+
+    let postContentHasImgTags = false;
+    if (content) {
+      PostDOM.postContent.style.display = "block";
+      PostDOM.postContent.innerHTML = content;
+      // In-page links (#fn1) get the post's own address, which the index's
+      // <base> would otherwise replace (for middle-click and Copy Link).
+      for (const a of PostDOM.postContent.querySelectorAll("a[href^='#']")) {
+        a.dataset.hash = a.getAttribute("href");
+        a.href = new URL(a.dataset.hash, location.href).href;
+      }
+      if (window.croptop) croptop.activate(PostDOM.postContent, postId);
+      let imgs = PostDOM.postContent.getElementsByTagName("img");
+      for (let img of imgs) {
+        let src = img.getAttribute("src");
+        if (src) {
+          postContentHasImgTags = true;
+        }
+        // Only relative paths need the post's folder; any URL with a scheme (https:, data:, blob:) or a root path is left alone.
+        if (src && !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith("/")) {
+          // Fix relative paths for homepage.
+          // No need to fix on /UUID/ pages.
+          // No need to fix on /slug/ pages.
+          let prefix = getCleanerURL(document.baseURI);
+          if (slug.length > 0) {
+            if (!prefix.includes(slug) && !prefix.includes(postId)) {
+              let fixedSrc = `${prefix}${slug}/${src}`;
+              img.setAttribute("src", fixedSrc);
+            } else {
+              console.log(`No need to fix prefix for ${src}`);
+            }
+          } else {
+            if (!prefix.includes(postId)) {
+              let fixedSrc = `${prefix}${postId}/${src}`;
+              img.setAttribute("src", fixedSrc);
+            } else {
+              console.log(`No need to fix prefix for ${src}`);
+            }
+          }
+          // Old behavior: remove all relative images because the designated hero image is shown in postCoverImage tag.
+          // postContent.removeChild(img);
+        }
+      }
+    } else {
+      PostDOM.postContent.style.display = "none";
+    }
+
+
+    // Decorate the frame's title.
+    PostDOM.postName.innerHTML = name;
+    PostDOM.postDate.innerHTML = `${date} `;
+
+
+    // Show and populate the frame's subtitle if there's a link.
+    if (link) {
+      PostDOM.postSubtitle.style.display = "block";
+      const a = document.createElement("a");
+      a.href = link;
+      a.target = "_blank";
+      a.textContent = link;
+      PostDOM.postLink.replaceChildren(a);
+    } else {
+      PostDOM.postSubtitle.style.display = "none";
+    }
+
+    // Decorate the image or video content.
+
+    if (videoSrc) {
+      PostDOM.postCoverImage.style.display = "none";
+      PostDOM.postCoverAudioContainer.style.display = "none";
+      PostDOM.postCoverVideo.style.display = "block";
+      PostDOM.postCoverVideo.autoplay = true;
+      PostDOM.postCoverVideo.loop = true;
+      PostDOM.postCoverVideo.muted = true;
+      PostDOM.postCoverVideo.controls = true;
+      PostDOM.postCoverVideo.playsInline = true;
+      PostDOM.postCoverVideo.preload = "auto";
+      PostDOM.postCoverVideo.poster = "./" + postId + "/_videoThumbnail.png";
+      PostDOM.postCoverImage.src = "";
+      PostDOM.postCoverVideo.src = videoSrc;
+    } else if (audioSrc) {
+      PostDOM.postCoverImage.style.display = "none"
+      PostDOM.postCoverVideo.style.display = "none"
+      PostDOM.postCoverAudioContainer.style.display = "block";
+      PostDOM.postCoverAudio.autoplay = false;
+      PostDOM.postCoverAudio.loop = false;
+      PostDOM.postCoverAudio.muted = false;
+      PostDOM.postCoverAudio.controls = true;
+      PostDOM.postCoverAudio.src = audioSrc;
+      PostDOM.postCoverVideo.src = "";
+      PostDOM.postCoverImage.src = "";
+    } else if (imageSrc && postContentHasImgTags) {
+      PostDOM.postCoverVideo.src = "";
+      PostDOM.postCoverVideo.style.display = "none";
+      PostDOM.postCoverImage.src = "";
+      PostDOM.postCoverImage.style.display = "none";
+      PostDOM.postCoverAudioContainer.style.display = "none";
+    } else if (imageSrc && !thumbnailAutogenerated && !postContentHasImgTags) {
+      PostDOM.postCoverImage.style.display = "block"
+      PostDOM.postCoverVideo.style.display = "none"
+      PostDOM.postCoverAudioContainer.style.display = "none";
+      PostDOM.postCoverVideo.src = "";
+      PostDOM.postCoverImage.src = imageSrc;
+    } else {
+      PostDOM.postCoverImage.style.display = "none"
+      PostDOM.postCoverVideo.style.display = "none"
+      PostDOM.postCoverAudioContainer.style.display = "none";
+      PostDOM.postCoverVideo.src = "";
+      PostDOM.postCoverImage.src = "";
+    }
+
+  }
+
+  // A random attachment used to stand in for a cover; scripts and data files are not pictures.
+  const isImageName = name => /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(name);
+  const pickImageAttachment = (attachments) => {
+    const images = (attachments || []).filter(isImageName);
+    return images.length ? images[Math.floor(Math.random() * images.length)] : null;
+  };
+
+  const extensionAttachment = (name, url) => {
+    const box = document.createElement("section");
+    box.className = "extension-attachment";
+    box.innerHTML = '<strong>Croptop extension</strong><a class="attachment-link"></a>' +
+      '<details><summary>Inspect JSON</summary><pre tabindex="0"></pre></details>' +
+      '<small>Only install code you trust. In Site settings, choose Advanced → Add extension and select the downloaded file.</small>';
+    const link = box.querySelector("a");
+    link.href = url;
+    link.download = name;
+    link.textContent = name;
+
+    const details = box.querySelector("details");
+    const source = box.querySelector("pre");
+    // Only read the file on request. Its contents never become markup.
+    let busy = false;
+    details.ontoggle = async () => {
+      if (!details.open || busy) return;
+      busy = true;
+      source.textContent = "Loading…";
+      try {
+        const response = await fetch(link.href, { credentials: "omit" });
+        if (!response.ok) throw Error();
+        source.textContent = await response.text();
+        details.ontoggle = null;
+      } catch {
+        source.textContent = "Could not load the file. Reopen to retry.";
+        busy = false;
+      }
+    };
+    return box;
+  };
+
+  const decorateAttachments = async (post) => {
+    PostDOM.postAttachments.innerHTML = '';
+    const previousPreview = document.getElementById("preview-pdf");
+    if (previousPreview) {
+      previousPreview.remove();
+    }
+    for (const attachment of new Set(post.attachments)) {
+      if (/^[^/\\]+\.croptop\.json$/i.test(attachment)) {
+        const url = "./" + post.id + "/" + encodeURIComponent(attachment);
+        PostDOM.postAttachments.appendChild(extensionAttachment(attachment, url));
+        continue;
+      }
+      const attachmentFullURL = "./" + post.id + "/" + attachment;
+      if (attachment.endsWith(".pdf")) {
+        const preview = document.createElement("embed");
+        preview.src = attachmentFullURL;
+        preview.className = "preview-pdf";
+        preview.id = "preview-pdf";
+
+        if (PostDOM.postCoverImage) {
+          PostDOM.postCoverImage.style.display = "none";
+        }
+
+
+        PostDOM.postCoverImage.before(preview);
+
+        const link = document.createElement("a");
+        link.href = attachmentFullURL;
+        link.target = "_blank";
+        link.innerHTML = attachment;
+        link.className = "attachment-link";
+        PostDOM.postAttachments.appendChild(link);
+
+        PostDOM.postAttachments.style.paddingTop = "1em";
+      }
+    }
+  }
+
+  const decorateAggregation = async (post) => {
+    PostDOM.postAggregation.replaceChildren();
+    const domain = post.originalSiteDomain;
+    const id = post.originalPostID;
+    if (!domain || !id || !/^[a-f0-9-]{36}$/i.test(id)) return;
+    let host;
+    if (/^k51[a-z0-9]{20,100}$/.test(domain)) host = domain + ".crop.top";
+    else if (/^[a-z0-9.-]+\.eth$/i.test(domain)) host = domain.slice(0, -4) + ".crop.top";
+    else if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) host = domain;
+    else return;
+    const link = document.createElement("a");
+    link.href = "https://" + host + "/" + encodeURIComponent(id) + "/";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Posted by " + (post.originalSiteName || domain);
+    link.className = "aggregation-link";
+    PostDOM.postAggregation.appendChild(link);
+    PostDOM.postAggregation.style.paddingTop = "1em";
+  }
+
+</script>
+
+
+  </div>
+</div>
+<script>
+  // Configuration constants.
+  const IndexCONFIG = {
+    horizontalMargin: 20,
+    verticalMargin: 20,
+    postFrameWidthClasses: ["post-frame-w1"], //, "post-frame-w3", "post-frame-w3"];
+    noScrollEffectEdgeDistance: 80,
+    toggleNavVisibilityScrollThreshold: 50,
+    pagingMargingBottom: 400,
+    defaultPageSize: 24,
+    eagerImageCount: 6,
+    scrollFast: 3
+  };
+
+  // DOM element cache for better performance.
+  const IndexDOM = {
+    postModal: document.getElementById("post-modal"),
+    postFramesContainer: document.getElementById("post-frames-container"),
+    postListContainer: document.getElementById("post-list-container"),
+    postsLoadingAnimation: document.getElementById("posts-loading-animation"),
+
+    postModeButton: document.getElementById("post-mode-button"),
+    singlePostModeButton: document.getElementById("single-post-mode-button"),
+    gridPostModeButton: document.getElementById("grid-post-mode-button"),
+    morePostModeButton: document.getElementById("more-post-mode-button"),
+    listPostModeButton: document.getElementById("list-post-mode-button"),
+    tagsContainer: document.getElementById("tags-container"),
+    defaultTag: document.getElementById("default-tag"),
+    topDomShrinkWrapper: document.getElementById("top-dom-shrink-wrapper"),
+    headerContainer: document.getElementById("header-container"),
+    topDom: document.getElementById("top-dom"),
+    bodyDom: document.getElementById("body-dom"),
+  };
+
+  // Layout variables.
+  let posts = [];
+  let currentRow = 1;
+  let greatestRightInRow = 0;
+  let rows = [];
+  let lastScrollTop = 0;
+
+  // State variables.
+  let nextPageOffset = 0;
+  let canLoadNewPosts = true;
+  let hasDecoratedTags = false;
+  let activeTags = [];
+  let projectTags =  {};
+  let postsGeneration = 0;
+  // The owner picks the opening view in the app; anything unknown is tiles.
+  let postMode = ["single", "frames", "more", "list"].includes("frames") ? "frames" : "frames";
+
+  // Note: showNav and hideNav functions are defined in top-dom.html
+
+
+  const appendVideoPreview = (container, post, title, posterSrc, videoSrc, className, eager = false) => {
+    const preview = document.createElement("div");
+    preview.classList.add("video-preview", className);
+    if (post.heroImageWidth > 0 && post.heroImageHeight > 0) {
+      preview.style.aspectRatio = `${post.heroImageWidth} / ${post.heroImageHeight}`;
+    }
+    if (posterSrc) {
+      const poster = document.createElement("img");
+      poster.alt = "";
+      poster.decoding = "async";
+      poster.loading = eager ? "eager" : "lazy";
+      if (eager) poster.fetchPriority = "high";
+      poster.addEventListener("error", () => poster.remove(), { once: true });
+      poster.src = posterSrc;
+      preview.appendChild(poster);
+    }
+    const play = document.createElement("button");
+    play.type = "button";
+    play.setAttribute("aria-label", `Play video: ${title}`);
+    play.textContent = "▶";
+    play.addEventListener("click", event => {
+      event.stopPropagation();
+      pauseFeedVideos();
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute("aria-label", title);
+      video.addEventListener("click", event => event.stopPropagation());
+      video.src = videoSrc;
+      preview.replaceChildren(video);
+      video.focus({ preventScroll: true });
+      // If the browser declines playback, its native controls remain available.
+      video.play().catch(() => {});
+    });
+    preview.appendChild(play);
+    container.appendChild(preview);
+  };
+
+  const pauseFeedVideos = () => {
+    document.querySelectorAll(".video-preview video").forEach(video => video.pause());
+  };
+
+  const setFeedExcerpt = (el, content, length) => {
+    const excerpt = document.createElement("template");
+    excerpt.innerHTML = content.slice(0, length).replace(/\n/g, "<br>");
+    // Keep inline movie markup inert until the reader opens its post.
+    for (const video of excerpt.content.querySelectorAll("video")) video.replaceWith("▶ Open post to play");
+    el.appendChild(excerpt.content);
+  };
+
+  // Change the preview only. Opening the card still opens the original post.
+  const imageHits = new WeakMap();
+  const decorateImageHit = (post, subtitle) => {
+    const hit = imageHits.get(post);
+    if (!hit) return;
+    subtitle.append(", " + hit.label + ", " + hit.snippet);
+    if (hit.name) return './' + post.id + '/' + encodeURIComponent(hit.name);
+  };
+
+  // A gateway can time out while fetching a newly published file. Retry once on the same origin.
+  const loadFeedImage = (image, src) => {
+    image.addEventListener("error", () => {
+      setTimeout(() => {
+        if (image.isConnected && image.getAttribute("src") === src && !image.naturalWidth) {
+          image.src = src;
+        }
+      }, 1200);
+    }, { once: true });
+    image.src = src;
+  };
+
+  const decoratePostFrame = async (postFrame, post, postId, date, name, link, tags, content, coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated, eager = false, feedImageSrc = coverImageSrc) => {
+
+
+    // Set a default name if needed.
+    if (name === undefined || name === null || name === "") name = "untitled";
+
+    // Get references to frame elements that need decorating.
+    const subtitle = postFrame.querySelector(".post-frame-subtitle");
+    const title = postFrame.querySelector(".post-frame-title");
+
+    // Set the frame and img's ID.
+    postFrame.id = 'frame-' + postId;
+    if (post.heroImageWidth && post.heroImageHeight) {
+      postFrame.setAttribute("data-mediaWidth", post.heroImageWidth);
+      postFrame.setAttribute("data-mediaHeight", post.heroImageHeight);
+    }
+
+    if (post.pinned && post.pinned > 0) {
+      const icon = document.createElement("div");
+      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z" fill="var(--background-color)"/><path d="M12 14v8"/></svg>';
+      icon.setAttribute('aria-label', 'Pinned post');
+      icon.classList.add("post-frame-pinned-icon");
+      postFrame.appendChild(icon);
+    }
+
+    const verb = content.length > 150 ? "read" : "see";
+
+    // Set the content.
+    title.innerHTML = name;
+    subtitle.innerHTML = `${date}${ (post.pinned && post.pinned > 0 ) ? '<span class="space">•</span>pinned' : "" }<span class="space">•</span><span class="post-frame-state">click to ${verb}</span>${ Object.keys(tags).length ? '<span class="space">•</span>' : "" }${Object.values(tags).map(tag => `<div class="tag">${tag}</div>`).join(" ")}`;
+
+    if (post.originalSiteName) {
+      const author = document.createElement("span");
+      author.className = "post-author";
+      author.textContent = post.originalSiteName + " · ";
+      subtitle.prepend(author);
+    }
+
+    if (name == "✃") title.classList.add("bigger-font");
+
+    const imageHit = decorateImageHit(post, subtitle);
+    if (imageHit) feedImageSrc = imageHit;
+
+    if (!imageHit && coverVideoSrc) {
+      appendVideoPreview(postFrame, post, name, feedImageSrc, coverVideoSrc, "post-frame-video", eager);
+    } else if (!imageHit && coverAudioSrc) {
+      const frameAudioContainer = document.createElement("div");
+      const frameAudio = document.createElement("audio");
+      const frameAudioSource = document.createElement("source");
+      const frameAudioCurrentTime = document.createElement("span");
+      const frameAudioDuration = document.createElement("span");
+      const frameAudioAnimation = document.createElement("span");
+      frameAudioContainer.classList.add("post-frame-audio-container");
+      frameAudioCurrentTime.classList.add("post-frame-audio-play-clock");
+      frameAudioDuration.classList.add("post-frame-audio-play-clock");
+      frameAudioAnimation.id = 'frame-audio-' + postId;
+      frameAudio.autoplay = false;
+      frameAudio.loop = true;
+      frameAudio.muted = false;
+      frameAudio.controls = false;
+      frameAudio.preload = "none";
+      subtitle.innerHTML = `${subtitle.innerHTML}`;
+      frameAudioSource.src = coverAudioSrc;
+      frameAudioSource.loading = "lazy";
+      frameAudio.appendChild(frameAudioSource);
+      frameAudioContainer.appendChild(frameAudio);
+      frameAudioContainer.appendChild(frameAudioAnimation);
+      frameAudioContainer.appendChild(frameAudioCurrentTime);
+      frameAudioContainer.appendChild(frameAudioDuration);
+      postFrame.appendChild(frameAudioContainer);
+      prepareAudioAnimation(frameAudioAnimation.id);
+      frameAudio.addEventListener('loadedmetadata', () => {
+        frameAudioDuration.textContent = formatPlayclock(frameAudio.duration);
+        frameAudioCurrentTime.textContent = ` ${formatPlayclock(frameAudio.currentTime)} / `;
+      });
+      frameAudio.addEventListener('timeupdate', () => {
+          frameAudioCurrentTime.textContent = ` ${formatPlayclock(frameAudio.currentTime)} / `;
+      });
+      frameAudioContainer.addEventListener("mouseover", () => {
+        if (!frameAudio.paused) return;
+        frameAudio.play();
+        startAudioAnimation(frameAudioAnimation.id);
+      });
+      frameAudioContainer.addEventListener("mouseout", () => {
+        frameAudio.pause();
+        stopAudioAnimation(frameAudioAnimation.id);
+      });
+
+      const overlay = document.createElement("div");
+      overlay.innerHTML = "[▶]";
+      overlay.classList.add("overlay-play-icon");
+      postFrame.appendChild(overlay);
+
+    } else if (imageHit || (coverImageSrc && !coverAutogenerated)) {
+      const frameImage = document.createElement("img");
+      frameImage.classList.add("post-frame-image");
+      frameImage.style.display = "block";
+      frameImage.decoding = "async";
+      // Set loading/priority BEFORE src so browsers respect lazy loading instead of fetching eagerly.
+      frameImage.loading = eager ? "eager" : "lazy";
+      if (eager) frameImage.fetchPriority = "high";
+      if (post.heroImageWidth > 0 && post.heroImageHeight > 0) {
+        frameImage.width = post.heroImageWidth;
+        frameImage.height = post.heroImageHeight;
+        frameImage.style.aspectRatio = `${post.heroImageWidth} / ${post.heroImageHeight}`;
+      } else {
+        frameImage.addEventListener("load", () => scheduleFramesRelayout(), { once: true });
+      }
+      loadFeedImage(frameImage, feedImageSrc);
+      postFrame.appendChild(frameImage);
+    } else if (window.croptop && croptop.hasPreview(post)) {
+      const frameWidget = document.createElement("div");
+      frameWidget.classList.add("post-frame-widget");
+      postFrame.appendChild(frameWidget);
+      croptop.preview(frameWidget, postId, post, "frame");
+    } else {
+      const frameText = document.createElement("div");
+      frameText.classList.add("post-frame-text");
+      setFeedExcerpt(frameText, content, 200);
+      postFrame.appendChild(frameText);
+    }
+
+    // Summon a modal when the frame is clicked; fetch nft.json.cid.txt on demand (cached if already prefetched).
+    postFrame.addEventListener("click", async (e) => {
+      e.preventDefault();
+
+      await openFrame(post, {coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated});
+    });
+  }
+
+  const decoratePostRow = async (postRow, post, postId, date, name, link, tags, content, thumbnailImageSrc, thumbnailVideoSrc, thumbnailAudioSrc, thumbnailAutogenerated, eager = false, feedImageSrc = thumbnailImageSrc) => {
+
+
+    // Set a default name if needed.
+    if (name === undefined || name === null || name === "") name = "untitled";
+
+    // Get references to frame elements that need decorating.
+    const subtitle = postRow.querySelector(".post-row-subtitle");
+    const title = postRow.querySelector(".post-row-title");
+    const thumbnail = postRow.querySelector(".post-row-thumbnail");
+
+    const verb = content.length > 150 ? "read" : "see";
+
+    // Set the frame and img's ID.
+    postRow.id = 'row-' + postId;
+
+    // Set the content.
+    title.innerHTML = name;
+    subtitle.innerHTML = `${date} • <span class="post-row-state">click to ${verb}</span> ${ Object.keys(tags).length ? "•" : "" }${Object.values(tags).map(tag => `<div class="tag">${tag}</div>`).join(" ")}`;
+
+    if (post.originalSiteName) {
+      const author = document.createElement("span");
+      author.className = "post-author";
+      author.textContent = post.originalSiteName + " · ";
+      subtitle.prepend(author);
+    }
+
+    if (name == "✃") title.classList.add("bigger-font");
+
+    const imageHit = decorateImageHit(post, subtitle);
+    if (imageHit) feedImageSrc = imageHit;
+
+    if (!imageHit && thumbnailVideoSrc) {
+      appendVideoPreview(thumbnail, post, name, feedImageSrc, thumbnailVideoSrc, "row-thumbnail-video", eager);
+    } else if (!imageHit && thumbnailAudioSrc) {
+      const rowAudioContainer = document.createElement("div");
+      const rowAudio = document.createElement("audio");
+      const rowAudioSource = document.createElement("source");
+      const rowAudioCurrentTime = document.createElement("span");
+      const rowAudioDuration = document.createElement("span");
+      const rowAudioAnimation = document.createElement("span");
+      rowAudioContainer.classList.add("post-row-audio-container");
+      rowAudioCurrentTime.classList.add("post-row-audio-play-clock");
+      rowAudioDuration.classList.add("post-row-audio-play-clock");
+      rowAudioAnimation.id = 'row-audio-' + postId;
+      rowAudio.autoplay = false;
+      rowAudio.loop = true;
+      rowAudio.muted = false;
+      rowAudio.controls = false;
+      rowAudio.preload = "none";
+      subtitle.innerHTML = `${subtitle.innerHTML} • [▶]`
+      rowAudioSource.src = thumbnailAudioSrc;
+      rowAudioSource.loading = "lazy";
+      rowAudio.addEventListener('loadedmetadata', () => {
+        rowAudioDuration.textContent = formatPlayclock(rowAudio.duration);
+        rowAudioCurrentTime.textContent = ` ${formatPlayclock(rowAudio.currentTime)} / `;
+      });
+      rowAudio.addEventListener('timeupdate', () => {
+          rowAudioCurrentTime.textContent = ` ${formatPlayclock(rowAudio.currentTime)} / `;
+      });
+      rowAudio.appendChild(rowAudioSource);
+      rowAudioContainer.appendChild(rowAudio);
+      rowAudioContainer.appendChild(rowAudioAnimation);
+      rowAudioContainer.appendChild(rowAudioCurrentTime);
+      rowAudioContainer.appendChild(rowAudioDuration);
+      thumbnail.appendChild(rowAudioContainer);
+      prepareAudioAnimation(rowAudioAnimation.id);
+      postRow.addEventListener("mouseover", () => {
+        if (!rowAudio.paused) return;
+        rowAudio.play();
+        startAudioAnimation(rowAudioAnimation.id);
+      });
+      postRow.addEventListener("mouseout", () => {
+        rowAudio.pause();
+        stopAudioAnimation(rowAudioAnimation.id);
+      });
+    } else if (imageHit || (thumbnailImageSrc && !thumbnailAutogenerated)) {
+      const thumbnailImage = document.createElement("img");
+      thumbnailImage.classList.add("row-thumbnail-image");
+      thumbnailImage.style.display = "block";
+      thumbnailImage.decoding = "async";
+      thumbnailImage.loading = eager ? "eager" : "lazy";
+      if (eager) thumbnailImage.fetchPriority = "high";
+      loadFeedImage(thumbnailImage, feedImageSrc);
+      thumbnail.appendChild(thumbnailImage);
+    } else if (window.croptop && croptop.hasPreview(post)) {
+      const thumbnailWidget = document.createElement("div");
+      thumbnailWidget.classList.add("post-row-thumbnail-widget");
+      thumbnail.appendChild(thumbnailWidget);
+      croptop.preview(thumbnailWidget, postId, post, "row");
+    } else {
+      const thumbnailTextContainer = document.createElement("div");
+      const thumbnailText = document.createElement("div");
+      thumbnailTextContainer.classList.add("post-row-thumbnail-text-container");
+      thumbnailText.classList.add("post-row-thumbnail-text");
+      setFeedExcerpt(thumbnailText, content, 100);
+      thumbnailTextContainer.appendChild(thumbnailText)
+      thumbnail.appendChild(thumbnailTextContainer);
+    }
+
+    // Summon a modal when the row is clicked; fetch nft.json.cid.txt on demand.
+    postRow.addEventListener("click", async (e) => {
+      e.preventDefault();
+
+      const opened = openPostModal(postId);
+
+      // Make the modal look right.
+
+      if (opened !== postGeneration) return;
+      await decoratePostModal(opened, post, postId, name, date, link, renderMarkdown(content), thumbnailImageSrc, thumbnailVideoSrc, thumbnailAudioSrc, thumbnailAutogenerated);
+    });
+  }
+
+  /// Wait only until the frame's media has known dimensions (instant when hero dimensions are in planet.json).
+  const loadMedia = async (container) => {
+    if (container.querySelector(".video-preview")) return; // The preview reserves its own dimensions.
+    const media = container.querySelector('img:first-of-type');
+    if (!media) return;
+    const mediaWidth = container.getAttribute("data-mediaWidth");
+    const mediaHeight = container.getAttribute("data-mediaHeight");
+    if (mediaWidth && mediaHeight) {
+      media.style.width = "100%";
+      media.style.aspectRatio = `${mediaWidth}/${mediaHeight}`;
+      return;
+    }
+    if (media.complete || (media.naturalWidth && media.naturalHeight)) return;
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
+        media.removeEventListener("load", done);
+        media.removeEventListener("error", done);
+        resolve();
+      };
+      media.addEventListener("load", done, { once: true });
+      media.addEventListener("error", done, { once: true });
+      const fallbackTimer = setTimeout(done, 2500);
+      const checkForDimensions = () => {
+        if (settled) return;
+        if (media.naturalWidth && media.naturalHeight) return done();
+        requestAnimationFrame(checkForDimensions);
+      };
+      checkForDimensions();
+    });
+  }
+
+  /// Get the top.
+  const getTopTarget = (postFrame, row) => {
+    if (row == 1) {
+      return IndexDOM.postFramesContainer.offsetTop;
+    }
+
+    let previousRow = rows[row - 2];
+    let candidatePostFrame;
+
+    for (let j = 0; j < previousRow.postFrameReferences.length; j++) {
+      let postFrameToCheck = previousRow.postFrameReferences[j];
+
+      if (
+        postFrame.left < postFrameToCheck.right + IndexCONFIG.horizontalMargin &&
+        postFrame.right + IndexCONFIG.horizontalMargin > postFrameToCheck.left &&
+        (candidatePostFrame == null || postFrameToCheck.bottom > candidatePostFrame.bottom)
+      ) candidatePostFrame = postFrameToCheck;
+      else if (j == previousRow.postFrameReferences.length - 1 && postFrame.left >= postFrameToCheck.right + IndexCONFIG.horizontalMargin) {
+        return candidatePostFrame ? candidatePostFrame.bottom : getTopTarget(postFrame, row - 1);
+      }
+    }
+
+    if (!candidatePostFrame) {
+      console.log({ postFrame, row, previousRow });
+    }
+
+    return candidatePostFrame.bottom;
+  }
+
+  const framePost = () => {
+    const frame = document.createElement("div");
+    const infoContainer = document.createElement("div");
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    const subtitle = document.createElement("div");
+
+    frame.classList.add("post-frame");
+    infoContainer.classList.add("post-frame-info-container");
+    info.classList.add("post-frame-info");
+    subtitle.classList.add("post-frame-subtitle");
+    title.classList.add("post-frame-title");
+
+    // Get random width.
+    const widthClass = IndexCONFIG.postFrameWidthClasses[Math.floor(Math.random() * IndexCONFIG.postFrameWidthClasses.length)];
+    frame.classList.add(widthClass);
+
+    info.appendChild(title);
+    info.appendChild(subtitle);
+    infoContainer.appendChild(info);
+    frame.appendChild(infoContainer);
+    IndexDOM.postFramesContainer.appendChild(frame);
+
+    return frame;
+  }
+
+  const listPost = () => {
+    const rowContainer = document.createElement("div");
+    const row = document.createElement("div");
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    const subtitle = document.createElement("div");
+    const thumbnail = document.createElement("div");
+
+    rowContainer.classList.add("post-row-container");
+    row.classList.add("post-row");
+    info.classList.add("post-row-info");
+    title.classList.add("post-row-title");
+    subtitle.classList.add("post-row-subtitle");
+    thumbnail.classList.add("post-row-thumbnail");
+
+    info.appendChild(title);
+    info.appendChild(subtitle);
+    row.appendChild(thumbnail);
+    row.appendChild(info);
+    rowContainer.appendChild(row);
+    IndexDOM.postListContainer.appendChild(rowContainer);
+
+    return row;
+  }
+
+  const positionAndShowPostFrame = async (postFrame) => {
+    if (postMode !== "frames") {
+      postFrame.style.marginTop = "";
+      postFrame.classList.add("post-frame-fade-in");
+      return;
+    }
+    if (!postFrame.isConnected) return;
+    if (!IndexDOM.postFramesContainer.classList.contains("post-frames-relayout")) await loadMedia(postFrame);
+    if (postMode !== "frames") {
+      postFrame.style.marginTop = "";
+      postFrame.classList.add("post-frame-fade-in");
+      return;
+    }
+
+    if (!postFrame.isConnected) return;
+    const rect = postFrame.getBoundingClientRect();
+    if (rect.left < greatestRightInRow) currentRow++;
+
+    greatestRightInRow = rect.right;
+
+    const heightDiff = rect.top - getTopTarget(rect, currentRow);
+    const newFrame = { left: rect.left, right: rect.right, bottom: rect.bottom - heightDiff + IndexCONFIG.verticalMargin };
+
+    if (currentRow > rows.length) rows.push({ postFrameReferences: [newFrame] });
+    else rows[rows.length - 1].postFrameReferences.push(newFrame);
+
+    const scrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    const marginTop = window.getComputedStyle(postFrame).display == "block" ? 0 : heightDiff + scrollTop - IndexCONFIG.verticalMargin;
+    postFrame.style.marginTop = marginTop ? -marginTop + "px" : "";
+    postFrame.classList.add("post-frame-fade-in");
+  }
+
+  // The index's own address, and the open post's while one is open.
+  const indexPath = location.pathname;
+  let openPostPath = null;
+  // Changes on every open and close, so a slow load for a post that has since
+  // closed stops before it writes into the modal.
+  let postGeneration = 0;
+
+  // Show the modal at the post's own address, the one a refresh or a shared
+  // link loads, and tell custom code at once. The post fills in afterwards.
+  const openPostModal = (postId) => {
+    pauseFeedVideos();
+    IndexDOM.postModal.style.display = "block";
+    toggleNavVisibility();
+    document.body.style.overflow = "hidden";
+    history.pushState({ modalOpened: true, postId }, "", "./" + postId + "/");
+    openPostPath = location.pathname;
+    announcePost(postId);
+    return ++postGeneration;
+  };
+
+  // Close without touching history: the close button goes Back, and popstate
+  // lands here.
+  const closePostModal = () => {
+    if (!openPostPath) return;
+    openPostPath = null;
+    postGeneration++;
+    document.body.style.overflow = "auto";
+    for (const id of ["post-cover-video", "post-cover-audio"]) document.getElementById(id).pause();
+    for (const id of ["post-cover-image", "post-cover-video", "post-content"]) document.getElementById(id).style.display = "none";
+    IndexDOM.postModal.style.display = "none";
+    toggleNavVisibility();
+    announcePost(null);
+  };
+  IndexDOM.postModal.querySelector(".exit-button").onclick = () => history.back();
+
+  window.addEventListener("popstate", () => {
+    if (location.pathname === indexPath) closePostModal();
+    // Forward onto a post that was closed: load its page.
+    else if (location.pathname !== openPostPath) location.reload();
+  });
+
+  // The <base> above would turn in-page links (#fn1, heading anchors) into
+  // loads of the index. Put the anchor on the current address without a
+  // history entry, so the close button's Back still returns to the index.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest?.("a[href^='#'], a[data-hash]");
+    if (!link || event.defaultPrevented || event.button !== 0) return;
+    event.preventDefault();
+    const hash = link.dataset.hash || link.getAttribute("href");
+    const url = new URL(hash, location.href).href;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || (link.target && link.target !== "_self")) {
+      window.open(url, "_blank", "noopener");
+      return;
+    }
+    const oldURL = location.href;
+    history.replaceState(history.state, "", url);
+    if (oldURL !== url) window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: url }));
+    let id = hash.slice(1);
+    try { id = decodeURIComponent(id); } catch {}
+    const target = id && (document.getElementById(id) || document.getElementsByName(id)[0]);
+    if (target) target.scrollIntoView();
+    else if (!id) (openPostPath ? IndexDOM.postModal : window).scrollTo(0, 0);
+  });
+
+  const decoratePostModal = async (opened, post, postId, name, date, link, content, imageSrc, videoSrc, audioSrc, coverAutogenerated) => {
+    requestAnimationFrame(() => {
+      // The nav is already hidden here, so the header is at its collapsed height.
+      const paddingTop = IndexDOM.topDom.offsetHeight;
+      IndexDOM.postModal.style.paddingTop = paddingTop + 'px';
+      IndexDOM.postModal.style.setProperty('--modal-header-height', paddingTop + 'px');
+    });
+
+    // Show the post page.
+    await decoratePostPage(postId, name, date, link, content, imageSrc, videoSrc, audioSrc, coverAutogenerated);
+    if (opened !== postGeneration) return;
+    await decorateAttachments(post);
+    if (opened !== postGeneration) return;
+    await decorateAggregation(post);
+  }
+
+  const videoFilenameFor = post => {
+    if (post.videoFilename) return post.videoFilename;
+    const isVideoName = name => /\.(mp4|m4v|mov|webm|ogv)$/i.test(name);
+    if (isVideoName(post.heroImageFilename)) return post.heroImageFilename;
+    if (post.hasVideo) return post.attachments?.find(isVideoName);
+  };
+
+  const videoPosterName = post => {
+    if (isImageName(post.heroImageFilename)) return post.heroImageFilename;
+    if (post.attachments?.includes("_videoThumbnail.png") || post.cids?.["_videoThumbnail.png"]) return "_videoThumbnail.png";
+    return pickImageAttachment(post.attachments);
+  };
+
+  const openFrame = async (post, {coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated}) => {
+    const opened = openPostModal(post.id);
+    // Make the modal look right.
+
+    if (opened !== postGeneration) return;
+    await decoratePostModal(opened, post, post.id, post.title, formatTimestamp(post.created), post.externalLink, renderMarkdown(post.content), coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated);
+  };
+
+  const frameMedia = post => {
+    const videoFilename = videoFilenameFor(post);
+    const coverImageName = videoFilename ? videoPosterName(post) : post.hasAudio ? '_audioThumbnail.png' : post.heroImageFilename ? post.heroImageFilename : pickImageAttachment(post.attachments);
+    const coverImageSrc = coverImageName && './' + post.id + '/' + coverImageName;
+    const feedImageName = post.heroThumbnailFilename || coverImageName;
+    const feedImageSrc = feedImageName && './' + post.id + '/' + feedImageName;
+    const coverVideoSrc = videoFilename ? './' + post.id + '/' + videoFilename : null;
+    const coverAudioSrc = post.hasAudio ? './' + post.id + '/' + post.audioFilename : null;
+    const coverAutogenerated = coverImageName == "_cover.png";
+    return {coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated, feedImageSrc};
+  };
+
+  const showPostFrames = async (newPosts, position = true) => {
+    const startOffset = posts.length - newPosts.length;
+    const newPostFrames = newPosts.map((post, i) => {
+      const {coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated, feedImageSrc} = frameMedia(post);
+      const frame = framePost();
+      decoratePostFrame(frame, post, post.id, formatTimestamp(post.created), post.title, post.externalLink, post.tags, post.content, coverImageSrc, coverVideoSrc, coverAudioSrc, coverAutogenerated, startOffset + i < IndexCONFIG.eagerImageCount, feedImageSrc);
+      return frame;
+    });
+
+    if (position) {
+      for (const postFrame of newPostFrames) await positionAndShowPostFrame(postFrame);
+    }
+  }
+
+  const showPostList = async (newPosts) => {
+    const startOffset = posts.length - newPosts.length;
+    const newPostRows = newPosts.map((post, i) => {
+      const videoFilename = videoFilenameFor(post);
+      const thumbnailImageName = videoFilename ? videoPosterName(post) : pickImageAttachment(post.attachments);
+      const thumbnailImageSrc = thumbnailImageName && './' + post.id + '/' + thumbnailImageName;
+      const feedImageName = post.heroThumbnailFilename || thumbnailImageName;
+      const feedImageSrc = feedImageName && './' + post.id + '/' + feedImageName;
+      const thumbnailVideoSrc = videoFilename ? './' + post.id + '/' + videoFilename : null;
+      const thumbnailAudioSrc = post.hasAudio ? './' + post.id + '/' + post.audioFilename : null;
+      const thumbnailAutogenerated = thumbnailImageName == "_cover.png";
+      const row = listPost();
+      decoratePostRow(row, post, post.id, formatTimestamp(post.created), post.title, post.externalLink, post.tags, post.content, thumbnailImageSrc, thumbnailVideoSrc, thumbnailAudioSrc, thumbnailAutogenerated, startOffset + i < IndexCONFIG.eagerImageCount, feedImageSrc);
+      return row;
+    });
+  }
+
+  const showPosts = async (posts) => {
+    postMode === "list" ? await showPostList(posts) : await showPostFrames(posts);
+  }
+
+  const searchInput = document.getElementById("post-search");
+  const askPosts = document.getElementById("ask-posts");
+  const results = document.getElementById("search-results");
+  const matches = document.getElementById("matches");
+  const matchCount = document.getElementById("match-count");
+  const normalizeSearch = text => text.toLowerCase().replace(/\s+/g, " ").trim();
+  const searchText = new WeakMap();
+  let searchablePosts;
+  let visiblePosts;
+  let feedData;
+  let searchDelay;
+
+  // An inert template keeps posts from executing code or loading images while indexing.
+  const postText = post => {
+    if (searchText.has(post)) return searchText.get(post);
+    const node = document.createElement("template");
+    node.innerHTML = post.content || "";
+    node.content.querySelectorAll("script,style,template,svg").forEach(el => el.remove());
+    node.content.querySelectorAll("img").forEach(el => {
+      const alt = el.alt.trim();
+      el.replaceWith(/^(screenshot |pasted graphic$|image$)|\.(png|jpe?g|gif|webp|heic)$/i.test(alt) ? "" : " " + alt + " ");
+    });
+    node.content.querySelectorAll("br,p,li,div,section,h1,h2,h3,h4,pre").forEach(el => el.after(" "));
+    const body = node.content.textContent.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|~~/g, "").replace(/\s+/g, " ").trim();
+    const tags = Object.entries(post.tags || {}).flat().join(" ");
+    const topics = Array.isArray(post.imageTopics) ? post.imageTopics.filter(t => typeof t === "string").join(", ") : "";
+    const imageText = typeof post.imageText === "string" ? post.imageText.replace(/\s+/g, " ").trim() : "";
+    const fields = [post.title || "", tags, body, topics, imageText].map(normalizeSearch);
+    const record = {body, topics, imageText, fields};
+    searchText.set(post, record);
+    return record;
+  };
+
+  // Earlier publishers only supplied the combined fields. A single image
+  // is unambiguous, otherwise keep the original cover unless attributed.
+  const matchedImage = (post, term, rank) => {
+    const names = (Array.isArray(post.attachments) ? post.attachments : []).filter(name => typeof name === "string" &&
+      /\.(png|jpe?g|gif|webp|heic|avif)$/i.test(name) && !/[\\/\x00-\x1f]/.test(name));
+    if (names.length === 1) return names[0];
+    if (!Array.isArray(post.imageMatches)) return;
+    return post.imageMatches.find(entry => {
+      if (!names.includes(entry?.filename)) return false;
+      const values = rank === 3 ? entry.topics : [entry.text];
+      return Array.isArray(values) && values.some(v => typeof v === "string" && normalizeSearch(v).includes(term));
+    })?.filename;
+  };
+
+  const findPosts = (articles, query) => {
+    const terms = normalizeSearch(query).match(/"[^"]+"|[^\s"]+/g)?.map(t => t.replaceAll('"', "")) || [];
+    const hits = [];
+    if (!terms.length) return hits;
+    for (const post of articles) {
+      const {topics, imageText, fields} = postText(post);
+      const ranks = terms.map(term => fields.findIndex(text => text.includes(term)));
+      if (ranks.includes(-1)) continue;
+      const rank = fields[0] === terms.join(" ") ? -1 : Math.max(...ranks);
+      // A title or caption can win the ranking while a different attachment matches too.
+      const imageRank = rank >= 3 ? rank : fields.findIndex((field, i) => i >= 3 && terms.every(t => field.includes(t)));
+      if (imageRank >= 3) {
+        const term = rank >= 3 ? terms[ranks.indexOf(rank)] : terms[0];
+        const name = matchedImage(post, term, imageRank);
+        const source = imageRank === 4 ? imageText : topics;
+        const start = Math.max(0, fields[imageRank].indexOf(term) - 70);
+        const snippet = (start ? "…" : "") + source.slice(start, start + 200) + (source.length > start + 200 ? "…" : "");
+        const card = {...post};
+        if (name && name !== post.heroImageFilename) {
+          delete card.heroImageWidth;
+          delete card.heroImageHeight;
+        }
+        imageHits.set(card, {name, label: imageRank === 3 ? "Image topic" : "Text in image", snippet});
+        hits.push({post:card, rank});
+      } else hits.push({post, rank});
+    }
+    return hits.sort((a,b) => a.rank - b.rank || b.post.created - a.post.created || a.post.id.localeCompare(b.post.id));
+  };
+
+  // Match the local reader's sentence windows. Quote only text from this feed.
+  const questionNoise = new Set("a the an and as at by in on is am are was were can could do does did for from how if i me my of to be this that it its which what where when who why would will should you your about with we our have has there show find tell".split(" "));
+  const passageTerms = text => new Set((text.toLowerCase().match(/[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)*/gu) || [])
+    .filter(word => !questionNoise.has(word))
+    .map(word => word.length > 4 ? word.replace(/^(.{3,}?)(?:ing|ed|s)$/, "$1") : word));
+
+  const findPassages = (articles, query) => {
+    const terms = passageTerms(query);
+    if (!terms.size) return [];
+    const hits = [];
+    for (const post of articles) {
+      const sentences = postText(post).body.split(/(?<=[.?!。！？])\s+/);
+      const frequency = new Map();
+      const keys = sentences.map(sentence => {
+        const found = [...passageTerms(sentence)].filter(word => terms.has(word));
+        for (const word of found) frequency.set(word, (frequency.get(word) || 0) + 1);
+        return found;
+      });
+      if (frequency.size * 2 <= terms.size) continue;
+      let best;
+      for (let i = 0; i < sentences.length; i++) {
+        if (!keys[i].length) continue;
+        const overlap = new Set(keys[i].concat(keys[i+1] || []));
+        if (overlap.size < Math.min(2, terms.size) || overlap.size * 2 < terms.size) continue;
+        const score = [...overlap].reduce((sum, word) => sum + 1 / frequency.get(word), 0);
+        if (best && score <= best.score) continue;
+        const snippet = overlap.size > keys[i].length ? sentences[i] + " " + sentences[i+1] : sentences[i];
+        if (snippet.length <= 640) best = {post, snippet, score};
+      }
+      if (best) hits.push({...best, coverage: frequency.size});
+    }
+    // Prefer the source covering more of the question when passage scores tie.
+    return hits.sort((a,b) => b.score - a.score || b.coverage - a.coverage || b.post.created - a.post.created).slice(0, 5);
+  };
+
+  const filterSearch = () => {
+    const query = searchInput.value.trim();
+    matches.replaceChildren();
+    results.hidden = !query;
+    if (!query) return searchablePosts;
+    const asking = askPosts.getAttribute("aria-pressed") === "true";
+    const hits = asking ? findPassages(searchablePosts, query) : findPosts(searchablePosts, query);
+    if (asking) {
+      matchCount.textContent = hits.length ? "Passages from this site" :
+        activeTags.length ? "No close passage. Select all tags to broaden the search." : "No close passage. Try a different question.";
+    } else matchCount.textContent = hits.length ? hits.length + (hits.length === 1 ? " match" : " matches") :
+      activeTags.length ? "No matches. Select all tags to broaden the search." : "No matching posts.";
+    if (!asking) return hits.map(hit => hit.post);
+    for (const {post, snippet} of hits) {
+      const link = document.createElement("a");
+      link.href = "./" + encodeURIComponent(post.id) + "/";
+      link.onclick = event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openFrame(post, frameMedia(post));
+      };
+      const title = document.createElement("strong");
+      title.textContent = post.title || "Untitled post";
+      const date = document.createElement("small");
+      date.textContent = formatTimestamp(post.created);
+      link.append(title, date, "“" + snippet + "”");
+      matches.append(link);
+    }
+    return [];
+  };
+  const searchPosts = () => {
+    clearTimeout(searchDelay);
+    if (feedData) return resetPage();
+    results.hidden = !searchInput.value.trim();
+    matchCount.textContent = document.getElementById("posts-retry") ? "Posts unavailable." : "Loading posts…";
+  };
+  const setAsking = asking => {
+    askPosts.setAttribute("aria-pressed", String(asking));
+    searchInput.placeholder = asking ? "Ask this site" : "Search posts";
+    searchInput.setAttribute("aria-label", searchInput.placeholder);
+  };
+  askPosts.addEventListener("click", () => {
+    searchInput.focus();
+    if (!searchInput.value.trim()) return;
+    setAsking(askPosts.getAttribute("aria-pressed") !== "true");
+    searchPosts();
+  });
+  searchInput.addEventListener("input", () => {
+    if (!searchInput.value.trim()) setAsking(false);
+    clearTimeout(searchDelay);
+    searchDelay = setTimeout(searchPosts, 120);
+  });
+  const searchToggle = document.getElementById("search-toggle");
+  const searchControls = document.getElementById("search-controls");
+  const setSearchOpen = open => {
+    searchControls.hidden = !open;
+    searchToggle.setAttribute("aria-expanded", String(open));
+    searchToggle.setAttribute("aria-label", open ? "Close search" : "Search posts");
+    if (open) {
+      searchInput.focus();
+    } else {
+      clearTimeout(searchDelay);
+      searchInput.value = "";
+      setAsking(false);
+      searchPosts();
+      searchToggle.focus();
+    }
+  };
+  searchToggle.addEventListener("click", () => setSearchOpen(searchControls.hidden));
+  searchControls.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setSearchOpen(false);
+    }
+  });
+
+  const loadPosts = async (pageSize) => {
+    if (!canLoadNewPosts) return;
+    canLoadNewPosts = false;
+    const generation = postsGeneration;
+    let more = true;
+    startLoadingAnimation('posts-loading-animation');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      if (!feedData) {
+        const now = Math.floor(Date.now() / 1000), t = now - (now % 10);
+        const response = await fetch(`./planet.json?t=${t}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`Posts unavailable (${response.status})`);
+        const data = await response.json();
+        if (generation !== postsGeneration) return;
+        feedData = data;
+        
+      }
+      const data = feedData;
+      if (!hasDecoratedTags) {
+        projectTags = data.tags || {};
+        decorateTags();
+        setupBodyPadding();
+        hasDecoratedTags = true;
+      }
+      
+        const articles = data.articles || [];
+      
+      if (!nextPageOffset) {
+        searchablePosts = !activeTags.length ? articles : articles.filter(article => activeTags.every(tag => article.tags?.[tag]));
+        visiblePosts = filterSearch();
+      }
+      const newPosts = visiblePosts.slice(nextPageOffset, nextPageOffset + pageSize);
+      more = nextPageOffset + newPosts.length < visiblePosts.length;
+      if (!newPosts.length) return;
+      posts = posts.concat(newPosts);
+      nextPageOffset += newPosts.length;
+
+      stopLoadingAnimation('posts-loading-animation');
+      await showPosts(newPosts);
+
+    } catch (error) {
+      if (generation !== postsGeneration) return;
+      if (!searchablePosts) matchCount.textContent = 'Posts unavailable.';
+      console.warn('Unable to load posts:', error.message);
+      // Retry is explicit so a failing gateway cannot restart the spinner on every scroll.
+      more = false;
+      let retry = document.getElementById('posts-retry');
+      if (!retry) {
+        retry = document.createElement('button'); retry.type = 'button'; retry.id = 'posts-retry'; retry.className = 'square-button'; retry.textContent = 'Retry loading posts';
+        retry.style.cssText = 'width:auto;padding:10px 16px;margin:20px';
+        retry.onclick = () => { retry.remove(); canLoadNewPosts = true; loadPosts(pageSize); };
+        IndexDOM.postsLoadingAnimation.after(retry);
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (generation === postsGeneration) {
+        stopLoadingAnimation('posts-loading-animation');
+        canLoadNewPosts = more;
+      }
+    }
+  }
+
+  const toggleNavVisibility = () => {
+    const forkModal = document.getElementById('fork-modal');
+
+    const currentScrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    const maxScrollTop = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+
+    if (IndexDOM.postModal.style.display == "block" || forkModal.style.display == "block") {
+      hideNav();
+      IndexDOM.topDomShrinkWrapper.style.borderBottomWidth = "1px";
+    } else {
+      if (currentScrollTop <= 0) {
+        showNav();
+        IndexDOM.topDomShrinkWrapper.style.borderBottomWidth = "0px";
+      } else {
+        IndexDOM.topDomShrinkWrapper.style.borderBottomWidth = "1px";
+        if (Math.abs(currentScrollTop - lastScrollTop) < IndexCONFIG.toggleNavVisibilityScrollThreshold) return;
+        if (lastScrollTop > IndexCONFIG.noScrollEffectEdgeDistance && maxScrollTop - lastScrollTop > IndexCONFIG.noScrollEffectEdgeDistance) {
+          if (currentScrollTop > lastScrollTop) hideNav();
+          else showNav();
+        }
+      }
+      lastScrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    }
+  }
+
+  const pageMorePostsIfNeeded = () => {
+    const currentScrollTop = window.pageYOffset || document.documentElement.scrollTop;
+    const maxScrollTop = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+
+    if (maxScrollTop - currentScrollTop < IndexCONFIG.pagingMargingBottom) loadPosts(IndexCONFIG.defaultPageSize);
+  }
+
+  const didScroll = () => {
+    toggleNavVisibility();
+    pageMorePostsIfNeeded();
+  }
+
+  const layoutFrames = async () => {
+    currentRow = 1;
+    greatestRightInRow = 0;
+    rows = [];
+    const frames = Array.from(IndexDOM.postFramesContainer.children);
+    IndexDOM.postFramesContainer.classList.add("post-frames-relayout");
+    try {
+      for (const frame of frames) frame.style.marginTop = "";
+      for (const frame of frames) await positionAndShowPostFrame(frame);
+    } finally {
+      IndexDOM.postFramesContainer.classList.remove("post-frames-relayout");
+    }
+  };
+
+  let relayoutTimer;
+  const scheduleFramesRelayout = () => {
+    if (postMode !== "frames" || window.matchMedia("(max-width: 600px)").matches) return;
+    clearTimeout(relayoutTimer);
+    relayoutTimer = setTimeout(() => { layoutFrames(); }, 60);
+  };
+
+  const setupPostMode = () => {
+    const controls = [
+      ["single", IndexDOM.singlePostModeButton],
+      ["frames", IndexDOM.gridPostModeButton],
+      ["more", IndexDOM.morePostModeButton],
+      ["list", IndexDOM.listPostModeButton],
+    ];
+    // Mobile is a feed regardless: single and more collapse into frames.
+    const mobile = window.matchMedia("(max-width: 600px)");
+    const effectiveMode = () => (mobile.matches && postMode !== "list") ? "frames" : postMode;
+    const toggleView = () => {
+      const mode = effectiveMode();
+      IndexDOM.postFramesContainer.classList.toggle("post-frames-more", mode === "more");
+      IndexDOM.postFramesContainer.classList.toggle("post-frames-single", mode === "single");
+      IndexDOM.postFramesContainer.style.display = mode === "list" ? "none" : mode === "more" ? "grid" : "block";
+      IndexDOM.postListContainer.style.display = mode === "list" ? "block" : "none";
+      for (const [m, button] of controls) {
+        button.classList.toggle("post-mode-button-active", mode === m);
+        button.setAttribute("aria-pressed", String(mode === m));
+      }
+    };
+    for (const [mode, button] of controls) {
+      button.addEventListener("click", async () => {
+        if (postMode === mode) return;
+        for (const [, control] of controls) control.disabled = true;
+        try {
+          pauseFeedVideos();
+          postMode = mode;
+          toggleView();
+          if (mode === "list") {
+            await showPostList(posts.slice(IndexDOM.postListContainer.children.length));
+          } else {
+            await showPostFrames(posts.slice(IndexDOM.postFramesContainer.children.length), false);
+            await layoutFrames();
+          }
+        } finally {
+          for (const [, control] of controls) control.disabled = false;
+        }
+      });
+    }
+    let resizeTimer;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { toggleView(); if (effectiveMode() === "frames") layoutFrames(); }, 150);
+    });
+    toggleView();
+  };
+
+  const resetPage = async () => {
+    postsGeneration++;
+    document.getElementById('posts-retry')?.remove();
+    IndexDOM.postFramesContainer.innerHTML = "";
+    IndexDOM.postListContainer.innerHTML = "";
+
+    posts = [];
+    nextPageOffset = 0;
+    currentRow = 1;
+    greatestRightInRow = 0;
+    rows = [];
+    lastScrollTop = 0;
+    canLoadNewPosts = true;
+    await loadPosts(IndexCONFIG.defaultPageSize);
+  }
+
+  const decorateTags = () => {
+    const allCustomTags = IndexDOM.tagsContainer.querySelectorAll('.custom-tag');
+    const tagsKey = 'tags';
+    const tagValuePrefix = "custom-tag-";
+
+    if (!Object.keys(projectTags).length) {
+      IndexDOM.tagsContainer.style.display = "none";
+      return;
+    } else {
+      IndexDOM.tagsContainer.style.display = "block";
+
+      const slider = IndexDOM.tagsContainer;
+      const markClipped = () => slider.classList.toggle('clipped', slider.scrollLeft + slider.clientWidth < slider.scrollWidth - 1);
+      slider.addEventListener('scroll', markClipped, { passive: true });
+      const tagsResize = new ResizeObserver(markClipped);
+      tagsResize.observe(slider);
+      tagsResize.observe(slider.firstElementChild);
+      let isDown = false;
+      let startX;
+      let scrollLeft;
+
+      let isDragging = false;
+      slider.addEventListener('mousedown', (e) => {
+        // Don't start dragging if clicking on a tag
+        if (e.target.closest('.tag')) {
+          return;
+        }
+        isDown = true;
+        isDragging = false;
+        slider.classList.add('active');
+        startX = e.pageX - slider.offsetLeft;
+        scrollLeft = slider.scrollLeft;
+      });
+      slider.addEventListener('mouseleave', () => {
+        isDown = false;
+        isDragging = false;
+        slider.classList.remove('active');
+      });
+      slider.addEventListener('mouseup', (e) => {
+        // If we were dragging, don't trigger tag clicks
+        if (isDragging) {
+          e.preventDefault();
+        }
+        isDown = false;
+        isDragging = false;
+        slider.classList.remove('active');
+      });
+      slider.addEventListener('mousemove', (e) => {
+        if(!isDown) return;
+        isDragging = true;
+        e.preventDefault();
+        const x = e.pageX - slider.offsetLeft;
+        const walk = (x - startX) * IndexCONFIG.scrollFast; //scroll-fast
+        slider.scrollLeft = scrollLeft - walk;
+      });
+    }
+
+    // If no tags are active, set the default tag to active.
+    if (!activeTags.length) IndexDOM.defaultTag.classList.add("active");
+    // Clear tags when the default is clicked.
+    IndexDOM.defaultTag.addEventListener('click', (e) => {
+      // Prevent the default action
+      e.preventDefault();
+
+      // Nothing to do if the default is already selected.
+      if (IndexDOM.defaultTag.classList.contains("active")) return;
+
+      // Make it active.
+      IndexDOM.defaultTag.classList.add("active");
+
+      // No more active tags.
+      for (const customTag of allCustomTags)
+        if (customTag.classList.contains("active")) customTag.classList.remove("active");
+
+      activeTags = [];
+
+      // Get a reference to the current URL.
+      const url = new URL(window.location.href);
+
+      // Create the base URL (protocol + host + pathname)
+      const baseUrl = `${url.protocol}//${url.host}${url.pathname}`;
+
+      history.replaceState(null, "", baseUrl.toString());
+
+      // Reset the page.
+      resetPage();
+    });
+
+    // Loop through the project's tags to set up click behavior.
+    for (let tag of Array.from(allCustomTags)) {
+      // Get the tag value.
+      const tagValue = tag.id.replace(tagValuePrefix, "");
+
+      // Set the active tags.
+      if (activeTags.includes(tagValue)) tag.classList.add("active");
+
+      // Set the tag text.
+      const label = projectTags[tagValue];
+      if (typeof label !== 'string' || !label.trim()) { tag.remove(); continue; }
+      tag.querySelector('.tag-text').textContent = label;
+
+      // Add/remove tag on click.
+      tag.addEventListener('click', (e) => {
+        // Prevent the default action
+        e.preventDefault();
+
+        // Get a reference to the current URL.
+        const url = new URL(window.location.href);
+
+        // If there weren't
+        if (!activeTags.length) IndexDOM.defaultTag.classList.remove("active");
+
+        // Set the active tags.
+        if (activeTags.includes(tagValue)) {
+          tag.classList.remove("active");
+
+        if (activeTags.length == 1) {
+           return IndexDOM.defaultTag.click();
+          } else {
+            // Get the values that'll be set after a click.
+            // Get a reference to tags not including the active one.
+            activeTags = activeTags.filter(activeTag => activeTag !== tagValue);
+
+            url.searchParams.delete(tagsKey);
+
+            // Set all tags except the active one.
+            for (const activeTag of activeTags) url.searchParams.append(tagsKey, activeTag);
+          }
+        } else {
+          tag.classList.add("active");
+
+          // Add a new parameter to the URL
+          url.searchParams.append(tagsKey, tagValue);
+          activeTags.push(tagValue);
+        }
+
+        history.pushState(null, "", url.toString());
+
+        // Reset the page.
+        resetPage();
+      });
+    }
+  }
+
+  const setupBodyPadding = () => {
+    IndexDOM.bodyDom.style.paddingTop = IndexDOM.topDom.offsetHeight + "px";
+    // Adjust scroll top to the offset.
+    document.documentElement.style.scrollPaddingTop = IndexDOM.topDom.offsetHeight + "px";
+  }
+
+  // if there is ?id= in the url, open the object page.
+  const urlParams = new URLSearchParams(window.location.search);
+  const id = urlParams.get('id');
+  const previewId = urlParams.get('preview');
+  if (previewId && window.croptop) {
+    // ?preview=<post id>: only that post's feed preview, filling the viewport.
+    // The console embeds this in its post tiles; anyone can embed it.
+    document.body.innerHTML = "";
+    document.body.style.cssText = "margin:0;overflow:hidden;background:var(--surface-background-color);color:var(--foreground-color)";
+    const el = document.createElement("div");
+    el.className = "post-frame-widget";
+    el.style.cssText = "position:fixed;inset:0;width:auto;height:auto";
+    document.body.appendChild(el);
+    croptop.site().then((site) => {
+      const post = site.articles.find((a) => a.id === previewId);
+      if (post) croptop.preview(el, previewId, post, urlParams.get("preview-size") === "row" ? "row" : "frame"); else el.textContent = "no such post";
+    });
+    // Embedders cannot see clicks inside the frame; tell them so they can open the post.
+    el.addEventListener("click", () => { if (window.parent !== window) window.parent.postMessage({ type: "croptop-preview-click", post: previewId }, "*"); });
+  } else if (id) {
+    const anchor = window.location.hash.substring(1);
+    if (anchor) {
+      window.location.href = './' + id + '/#' + anchor;
+    } else {
+      window.location.href = './' + id + '/';
+    }
+  } else {
+    activeTags = urlParams.getAll('tags');
+    window.addEventListener("scroll", didScroll);
+    setupForking();
+    setupPostMode();
+    setupBodyPadding();
+    adjustSubheaderPlacement();
+
+    loadPosts(IndexCONFIG.defaultPageSize);
+  }
+
+  let isUserScroll = false;
+  window.addEventListener('load', function() {
+    window.requestAnimationFrame(() => {
+      window.addEventListener('scroll', function() {
+        if (isUserScroll) didScroll();
+      });
+      window.requestAnimationFrame(() => {
+        isUserScroll = true;
+      });
+    });
+  });
+</script>
+
+      </div>
+    </div>
+    
+    
+  </body>
+</html>

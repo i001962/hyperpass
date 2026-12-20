@@ -3,6 +3,7 @@ import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
+import { relaySitePush, relayHostKeys } from "./site-push.js";
 import { SITE_HELLO_CID, SITE_HELLO_HTML, SITE_HELLO_CID_LEGACY,
   SITE_HELLO_HTML_LEGACY } from "./site-hello.js";
 
@@ -416,6 +417,15 @@ export default {
         const routed = await pushToRouting(name, envelope).catch(() => false);
         return json(200, { name, value: verified.value,
           sequence: verified.sequence, routed });
+      }
+      if (url.pathname === "/api/site-push" && request.method === "POST") {
+        const pushed = await relaySitePush(request);
+        return json(pushed.status, pushed.body);
+      }
+      if (url.pathname.startsWith("/api/host-keys/") && request.method === "GET") {
+        const name = decodeURIComponent(url.pathname.slice("/api/host-keys/".length));
+        const host = await relayHostKeys(name);
+        return json(host.status, host.body);
       }
       if (url.pathname === "/api/submit" && request.method === "POST") {
         const { message } = await readJson(request);

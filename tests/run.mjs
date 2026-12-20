@@ -39,6 +39,19 @@ const server = http.createServer((req, res) => {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "not published" }));
   }
+  if (u.pathname.startsWith("/api/host-keys/"))
+    return json({ error: "not found" });
+  if (u.pathname === "/api/site-push" && req.method === "POST") {
+    const chunks = []; req.on("data", c => chunks.push(c));
+    return req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("latin1");
+      state.sitePush = { headers: req.headers, raw,
+        planetIpns: (raw.match(/"ipns":\s*"(k51[0-9a-z]+)"/) || [])[1],
+        ownerFid: (raw.match(/"hyperpassOwnerFid":\s*"(\d+)"/) || [])[1] };
+      json({ cid: req.headers["x-croptop-cid"],
+        sequence: Number(req.headers["x-croptop-seq"]), files: 31 });
+    });
+  }
   if (u.pathname === "/api/site-record" && req.method === "POST") {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => {
@@ -167,19 +180,31 @@ if (regEnabled) {
   await page.waitForFunction(() =>
     document.getElementById("publishSite")?.style.display !== "none",
     null, { timeout: 5000 }).catch(() => {});
-  check("publish hello offered", await page.evaluate(() =>
+  check("publish starter offered", await page.evaluate(() =>
     document.getElementById("publishSite")?.style.display !== "none"));
   check("export site key offered", await page.evaluate(() =>
     document.getElementById("exportSiteKey")?.style.display !== "none"));
   await page.evaluate(() => document.getElementById("publishSite").click());
   await page.waitForFunction(() =>
-    document.getElementById("siteNote")?.textContent.includes("starter page"),
-    null, { timeout: 10000 }).catch(() => {});
-  check("hello publish signs and posts record",
+    /Your site is live|Publish failed/.test(
+      document.getElementById("siteNote")?.textContent || ""),
+    null, { timeout: 20000 }).catch(() => {});
+  console.log("siteNote", await page.evaluate(() =>
+    document.getElementById("siteNote").textContent));
+  check("starter publish pushes per-user folder and posts record",
     Boolean(state.siteRecordPost?.record) &&
+    Boolean(state.sitePush?.headers["x-croptop-sig"]) &&
+    state.sitePush.planetIpns === state.sitePush.headers["x-croptop-ipns"] &&
+    state.sitePush.ownerFid === String(state.fid) &&
+    state.sitePush.headers["x-croptop-cid"] !==
+      "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" &&
     await page.evaluate(() =>
       document.getElementById("siteNote").textContent.includes("starter page") &&
-      document.getElementById("openSite").style.display !== "none"));
+      document.getElementById("openSite").style.display !== "none"),
+    JSON.stringify({ push: state.sitePush && { ipns: state.sitePush.planetIpns,
+      hdr: state.sitePush.headers["x-croptop-ipns"],
+      fid: state.sitePush.ownerFid, cid: state.sitePush.headers["x-croptop-cid"] },
+      record: Boolean(state.siteRecordPost?.record) }));
 }
 
 // 3. No raw seed in app-origin storage keys naming.
@@ -1063,7 +1088,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("settings site published: Croptop link, display name title, copy shown",
     /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
-    sitePub.copy !== "none" && sitePub.publish === "none" &&
+    sitePub.copy !== "none" && sitePub.publish !== "none" &&
     /Your site is live\. This starter page holds your address/.test(sitePub.note), JSON.stringify(sitePub));
   await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   await pP.click("#settingsSiteCopy");

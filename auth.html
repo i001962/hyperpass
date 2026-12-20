@@ -337,7 +337,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1305";
+const APP_VERSION = "v2026.12.20-1336";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1872,12 +1872,12 @@ function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
   if (!siteRecord) {
     note.textContent = "Your permanent site address, derived from your seed phrase. Publish the hello page to make your link live.";
-    publish.textContent = "Publish hello page";
+    publish.textContent = "Publish starter page";
     publish.style.display = ""; open.style.display = "none";
   } else if (isHelloRecord()) {
     note.textContent = "Your site is live. This starter page holds your address until you publish your own site. Copy your site link to share it.";
     publish.textContent = "Update starter page";
-    publish.style.display = isLegacyHelloRecord() ? "" : "none";
+    publish.style.display = "";
     open.style.display = "";
   } else {
     note.textContent = "Your site is live.";
@@ -1925,7 +1925,7 @@ function renderSettingsSite() {
   if (!siteRecord) {
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = "Not published yet. This is your permanent address. Publish the hello page to make your link live.";
-    publish.textContent = "Publish hello page";
+    publish.textContent = "Publish starter page";
     publish.style.display = "";
     return;
   }
@@ -1936,7 +1936,7 @@ function renderSettingsSite() {
   note.textContent = isHelloRecord()
     ? "Your site is live. This starter page holds your address until you publish your own site."
     : "Your site is live.";
-  if (isLegacyHelloRecord()) {
+  if (isHelloRecord()) {
     publish.textContent = "Update starter page";
     publish.style.display = "";
   }
@@ -2013,29 +2013,70 @@ async function publishHelloSite() {
   const mat = siteMaterial();
   if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
   btn.disabled = true; $("settingsPublishSite").disabled = true;
-  note.textContent = "Publishing…";
-  $("settingsSiteNote").textContent = "Publishing…";
+  const say = t => { note.textContent = t;
+    $("settingsSiteNote").textContent = t; };
+  say("Publishing your starter page…");
   try {
     const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
       await import("./site-key.js");
+    const starter = await import("./site-starter.js");
     const key = await deriveSiteKey(mat.material, 0, { label: mat.label });
     cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+    // Per-user render: planet ipns = derived k51, fresh stable site
+    // id, display name, owner FID/app template settings, welcome post.
+    const manifest = await (await fetch("./site-starter/manifest.json")).json();
+    const bundle = new Map();
+    await Promise.all(manifest.files.map(async path => {
+      let r = await fetch("./site-starter/" + path);
+      if (!r.ok) r = await fetch("https://" + starter.STARTER_SOURCE_CID +
+        ".crop.top/" + path);
+      if (!r.ok) throw new Error("starter file missing: " + path);
+      bundle.set(path, new Uint8Array(await r.arrayBuffer()));
+    }));
+    const display = (profileSettingsLoaded && profileSettingsLoaded.display) || "";
+    const rendered = await starter.renderStarter(bundle, {
+      ipnsName: key.ipnsName, fid: session.fid, displayName: display });
+    const { cid, root } = await starter.unixfsFolderCid(rendered.files);
+    // Sequence must beat both our stored record and the host head.
+    let sequence = (siteRecord ? siteRecord.sequence : 0) + 1;
+    try {
+      const host = await relay("/api/host-keys/" + key.ipnsName);
+      if (host && host.sequence >= sequence) sequence = host.sequence + 1;
+    } catch (e) { /* host has never seen this name */ }
     const validity = new Date(Date.now() + 30 * 86400e3)
       .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
     const record = await signIpnsRecord(key, {
-      value: "/ipfs/" + SITE_HELLO_CID, validity,
-      sequence: (siteRecord ? siteRecord.sequence : 0) + 1,
-      ttlNs: 300_000_000_000,
-    });
+      value: "/ipfs/" + cid, validity, sequence, ttlNs: 300_000_000_000 });
     const envelope = ipnsRecordEnvelope(record);
-    const body = { name: key.ipnsName,
-      record: btoa(String.fromCharCode(...envelope)) };
-    siteRecord = await relay("/api/site-record",
-      { method: "POST", body: JSON.stringify(body) });
+    const recordB64 = btoa(String.fromCharCode(...envelope));
+    // Host push signed for crop.top (the host verifies against its
+    // own hostname; signing another domain is the old 403). Relayed
+    // through our Worker because crop.top sends no CORS headers.
+    let hostNote = "";
+    try {
+      const time = Math.floor(Date.now() / 1000);
+      const sig = new Uint8Array(await crypto.subtle.sign(
+        { name: "Ed25519" }, key.privateKey,
+        starter.hostPushMessage("crop.top", key.ipnsName, cid, sequence, time)));
+      const form = new FormData();
+      for (const [path, bytes] of rendered.files)
+        form.append("file:" + path, new Blob([bytes]), path.split("/").pop());
+      form.append("block:" + cid, new Blob([root.block]), cid);
+      await relay("/api/site-push", { method: "POST", body: form, headers: {
+        "X-Croptop-Ipns": key.ipnsName, "X-Croptop-Cid": cid,
+        "X-Croptop-Seq": String(sequence), "X-Croptop-Time": String(time),
+        "X-Croptop-Sig": btoa(String.fromCharCode(...sig)),
+        "X-Croptop-Record": recordB64 } });
+    } catch (e) {
+      hostNote = " Host storage refused (" + e.message + "); the link " +
+        "is published but may be slow until you adopt the site in Croptop.";
+    }
+    siteRecord = await relay("/api/site-record", { method: "POST",
+      body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
     renderSiteState();
+    if (hostNote) say(note.textContent + hostNote);
   } catch (e) {
-    note.textContent = "Publish failed: " + e.message;
-    $("settingsSiteNote").textContent = "Publish failed: " + e.message;
+    say("Publish failed: " + e.message);
   } finally { btn.disabled = false;
     $("settingsPublishSite").disabled = false; renderSettingsSite(); }
 }

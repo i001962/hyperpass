@@ -1,0 +1,41 @@
+{
+  "about": "Your site, your ID. Croptop is the CMS, Hypersnap is the state, Hyperpass is the login.",
+  "articles": [
+    {
+      "articleType": 0,
+      "attachments": [
+        "_cover.png"
+      ],
+      "cids": {
+        "_cover.png": "QmWjiMJLHdffLHEe7wt3teimXyeavUjjZnsCJNmTMbCzqc"
+      },
+      "content": "This is your site. Sign in with Hyperpass above, follow the author, leave a comment. It all runs on Hypersnap, no backend.\n\nMake it yours:\n\n1. [Download Croptop](https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/) and install it.\n2. In Hyperpass Settings, export your site key PEM.\n3. In Croptop, adopt this site with your k51 address and that key, then publish under the same address.\n4. Write a post, publish, share your link.\n\nOne recovery phrase restores your account and this site address.",
+      "contentRendered": "<p>This is your site. Sign in with Hyperpass above, follow the author, leave a comment. It all runs on Hypersnap, no backend.</p>\n<p>Make it yours:</p>\n<ol>\n<li><a href=\"https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/\">Download Croptop</a> and install it.</li>\n<li>In Hyperpass Settings, export your site key PEM.</li>\n<li>In Croptop, adopt this site with your k51 address and that key, then publish under the same address.</li>\n<li>Write a post, publish, share your link.</li>\n</ol>\n<p>One recovery phrase restores your account and this site address.</p>\n",
+      "created": 819494241.8698401,
+      "externalLink": "",
+      "hasAudio": false,
+      "hasVideo": false,
+      "heroImage": "https://__HP_IPNS__.crop.top/EC10A559-AADD-4B87-B210-442075713EB9/_cover.png",
+      "heroImageFilename": "_cover.png",
+      "heroImageHeight": 512,
+      "heroImageURL": "https://__HP_IPNS__.crop.top/EC10A559-AADD-4B87-B210-442075713EB9/_cover.png",
+      "heroImageWidth": 512,
+      "id": "EC10A559-AADD-4B87-B210-442075713EB9",
+      "link": "/EC10A559-AADD-4B87-B210-442075713EB9/",
+      "slug": "",
+      "tags": {},
+      "title": "Your site is live"
+    }
+  ],
+  "created": 819494107.6723142,
+  "croptopGateway": "crop.top",
+  "croptopMobile": {
+    "templateDigest": "a854abbe9493890ff21c9887802a8569b99cbc2df5103ff3ead5a0e30287c286",
+    "version": 1
+  },
+  "croptopStorage": "hosted",
+  "id": "__HP_SITE_ID__",
+  "name": "__HP_NAME__",
+  "tags": {},
+  "updated": 819494243.633259
+}

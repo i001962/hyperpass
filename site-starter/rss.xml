@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+    xmlns:content="http://purl.org/rss/1.0/modules/content/"
+    xmlns:wfw="http://wellformedweb.org/CommentAPI/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:atom="http://www.w3.org/2005/Atom"
+    xmlns:sy="http://purl.org/rss/1.0/modules/syndication/"
+    xmlns:slash="http://purl.org/rss/1.0/modules/slash/"
+    xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
+    >
+<channel>
+    <title>__HP_NAME__</title>
+    <atom:link href="https://__HP_IPNS__.crop.top/rss.xml" rel="self" type="application/rss+xml" />
+    <link>https://__HP_IPNS__.crop.top/</link>
+    <description><![CDATA[
+    <p>Your site, your ID. Croptop is the CMS, Hypersnap is the state, Hyperpass is the login.</p>
+
+    ]]></description>
+    
+    
+    <item>
+        <title>Your site is live</title>
+        <link>https://__HP_IPNS__.crop.top/EC10A559-AADD-4B87-B210-442075713EB9/</link>
+        <guid>https://__HP_IPNS__.crop.top/EC10A559-AADD-4B87-B210-442075713EB9/</guid>
+        <pubDate>Sun, 20 Dec 2026 21:17:21 +0000</pubDate>
+        
+        <itunes:image href="https://__HP_IPNS__.crop.top/EC10A559-AADD-4B87-B210-442075713EB9/_cover.png" />    
+        
+        
+        <description><![CDATA[
+            <p>This is your site. Sign in with Hyperpass above, follow the author, leave a comment. It all runs on Hypersnap, no backend.</p>
+<p>Make it yours:</p>
+<ol>
+<li><a href="https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/">Download Croptop</a> and install it.</li>
+<li>In Hyperpass Settings, export your site key PEM.</li>
+<li>In Croptop, adopt this site with your k51 address and that key, then publish under the same address.</li>
+<li>Write a post, publish, share your link.</li>
+</ol>
+<p>One recovery phrase restores your account and this site address.</p>
+
+        ]]></description>
+    </item>
+    
+</channel>
+</rss>
