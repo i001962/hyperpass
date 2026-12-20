@@ -200,7 +200,7 @@ no server record, anyone can re-check it.</p>
 <button id="recoveryCheck" class="secondary">Check recovery</button>
 <p id="recoveryCheckNote"></p></details>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
@@ -216,7 +216,7 @@ no server record, anyone can re-check it.</p>
 WebAuthn PRF extension, so the passkey alone will not unlock this
 account. Set a passphrase now, or rely on the recovery code below.
 The passphrase is never sent to the server.</p>
-<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 16+ characters" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
@@ -241,7 +241,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-0919";
+const APP_VERSION = "v2026.12.20-1007";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1844,17 +1844,31 @@ async function requireCustody() {
   return ok;
 }
 
+// Derive the passphrase key exactly as the stored header says.
+// Legacy bundles (no header, or v2) used the bundle salt with no
+// domain; v3 carries its own per-seal 128-bit salt + domain.
+async function passphraseKeyFor(rec, passphrase) {
+  const h = rec.passphraseKdf || {};
+  const salt = h.salt ? A.unb64(h.salt) : A.unb64(rec.salt);
+  const iters = h.iter || h.iterations || A.LEGACY_PASSPHRASE_ITERATIONS;
+  return { key: await A.aesKeyFromPassphrase(passphrase, salt, iters, h.domain || null),
+    current: h.v >= 3 && iters >= A.PASSPHRASE_ITERATIONS && !!h.domain };
+}
+async function sealPassphraseInto(rec, passphrase, plain) {
+  const salt = A.rand(16);
+  const key = await A.aesKeyFromPassphrase(passphrase, salt,
+    A.PASSPHRASE_ITERATIONS, A.PASSPHRASE_DOMAIN);
+  rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  rec.passphraseKdf = A.passphraseKdfHeader(salt);
+}
 async function sealWithPassphrase(passphrase) {
   if (!session || !session.custodyPriv) throw new Error("unlock first");
-  if (!passphrase || passphrase.length < 16)
-    throw new Error("passphrase needs 16+ characters");
+  const q = A.passphraseQuality(passphrase);
+  if (!q.ok) throw new Error(q.reason);
   const rec = load();
   const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
-  const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt),
-    A.PASSPHRASE_ITERATIONS);
-  rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  await sealPassphraseInto(rec, passphrase, plain);
   plain.fill(0);
-  rec.passphraseKdf = { v: 2, iterations: A.PASSPHRASE_ITERATIONS };
   save(rec);
   await uploadBundle(rec);
   log("bundle sealed with passphrase (passphrase itself never leaves this popup)");
@@ -1881,21 +1895,15 @@ $("passUnlock").onclick = async () => {
     if (!rec) return log("no bundle here yet.");
     if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
     const pass = $("passphrase").value;
-    // Versioned KDF params: bundles sealed before the floor raise
-    // carry no passphraseKdf and unlock at the old 210k iterations.
-    const iters = (rec.passphraseKdf && rec.passphraseKdf.iterations) ||
-      A.LEGACY_PASSPHRASE_ITERATIONS;
-    const key = await A.aesKeyFromPassphrase(pass, A.unb64(rec.salt), iters);
+    // Versioned KDF header: legacy bundles unlock at their stored
+    // params, then re-seal current (fresh salt, domain, 600k).
+    const { key, current } = await passphraseKeyFor(rec, pass);
     const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
     $("passphrase").value = "";
     const unlocked = await sessionFromBundle(plain.slice(), await resolveFid(rec));
-    if (iters < A.PASSPHRASE_ITERATIONS) {
-      // Re-seal at the new floor now that the passphrase is in hand.
+    if (!current) {
       try {
-        const k2 = await A.aesKeyFromPassphrase(pass, A.unb64(rec.salt),
-          A.PASSPHRASE_ITERATIONS);
-        rec.passphraseSealed = await A.seal(k2, plain, "custody:" + rec.custody);
-        rec.passphraseKdf = { v: 2, iterations: A.PASSPHRASE_ITERATIONS };
+        await sealPassphraseInto(rec, pass, plain);
         save(rec); await uploadBundle(rec);
         log("passphrase seal upgraded to current strength");
       } catch (e) {}
@@ -2555,10 +2563,8 @@ async function verifyRecovery(secret) {
     A.open(await A.aesKeyFromRecovery(secret.trim().toUpperCase(),
       A.unb64(rec.salt)), rec.recoverySealed, "custody:" + rec.custody));
   if (rec.passphraseSealed) tries.push(async () => {
-    const iters = (rec.passphraseKdf && rec.passphraseKdf.iterations) ||
-      A.LEGACY_PASSPHRASE_ITERATIONS;
-    return A.open(await A.aesKeyFromPassphrase(secret, A.unb64(rec.salt),
-      iters), rec.passphraseSealed, "custody:" + rec.custody);
+    const { key } = await passphraseKeyFor(rec, secret);
+    return A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
   });
   for (const t of tries) {
     let plain = null;

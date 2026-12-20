@@ -707,7 +707,42 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const authSrc = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
   check("passphrase KDF params versioned + re-seal on unlock",
     authSrc.includes("passphraseKdf") && authSrc.includes("passphrase seal upgraded"));
-  check("new passphrase minimum 16", authSrc.includes("passphrase needs 16+ characters"));
+  check("new passphrase minimum 16", authSrc.includes("16+ characters"));
+  // Zero-WASM covers: quality gate, domain separation, v3 header.
+  const qual = await pH.evaluate(async () => {
+    const salt = A.rand(16);
+    const header = A.passphraseKdfHeader(salt);
+    const plain = A.enc.encode("bundle-plain");
+    const domKey = await A.aesKeyFromPassphrase("lantern velvet harbor cactus",
+      salt, A.PASSPHRASE_ITERATIONS, A.PASSPHRASE_DOMAIN);
+    const sealed = await A.seal(domKey, plain, "custody:0xab");
+    const reopened = await A.open(await A.aesKeyFromPassphrase(
+      "lantern velvet harbor cactus", A.unb64(header.salt),
+      header.iter, header.domain), sealed, "custody:0xab");
+    let legacyOpensDomainSeal = true;
+    try { await A.open(await A.aesKeyFromPassphrase(
+      "lantern velvet harbor cactus", salt, A.PASSPHRASE_ITERATIONS),
+      sealed, "custody:0xab"); } catch (e) { legacyOpensDomainSeal = false; }
+    return { header, domain: A.PASSPHRASE_DOMAIN, saltLen: A.unb64(header.salt).length,
+      reopened: A.dec.decode(reopened) === "bundle-plain", legacyOpensDomainSeal,
+      common: A.passphraseQuality("passwordpassword"),
+      keyboard: A.passphraseQuality("qwerty1234567890"),
+      famous: A.passphraseQuality("correct horse battery staple"),
+      diceware: A.passphraseQuality("lantern velvet harbor cactus"),
+      strong: A.passphraseQuality("Tr7!mango-velvet-92") };
+  });
+  check("common passphrase rejected plain words", !qual.common.ok && /too common/.test(qual.common.reason));
+  check("keyboard passphrase rejected", !qual.keyboard.ok);
+  check("famous phrase rejected", !qual.famous.ok);
+  check("4-word diceware accepted as quality", qual.diceware.ok && qual.diceware.diceware);
+  check("strong passphrase accepted", qual.strong.ok);
+  check("v3 KDF header complete", qual.header.v === 3 &&
+    qual.header.kdf === "pbkdf2-sha256" && qual.header.iter === 600000 &&
+    qual.header.domain === qual.domain && qual.saltLen === 16);
+  check("domain-separated seal reopens via header", qual.reopened);
+  check("legacy derivation cannot open domain seal", !qual.legacyOpensDomainSeal);
+  check("legacy unlock + re-seal current wired",
+    authSrc.includes("passphraseKeyFor") && authSrc.includes("sealPassphraseInto"));
   const sdkSrc = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
   check("sdk sends origin-proof hello", sdkSrc.includes("hyperpass-vault-hello"));
   await ctxH.close();

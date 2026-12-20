@@ -168,14 +168,48 @@
   // codes are not dictionary-attackable at any iteration count.
   const PASSPHRASE_ITERATIONS = 600000;
   const LEGACY_PASSPHRASE_ITERATIONS = 210000;
-  async function aesKeyFromPassphrase(passphrase, salt, iterations) {
+  // Domain separation: origin + purpose + version bound into the
+  // KDF salt, so a passphrase seal can never be replayed as another
+  // product's or purpose's key even with the same passphrase+salt.
+  const PASSPHRASE_DOMAIN = "hyperpass.castrater.xyz/passphrase-seal/v2";
+  async function aesKeyFromPassphrase(passphrase, salt, iterations, domain) {
     // Domain-separated from recovery codes so the two seals never share a key.
     const base = await crypto.subtle.importKey("raw",
       enc.encode("hyperpass-passphrase-v1:" + passphrase), "PBKDF2", false, ["deriveKey"]);
+    const effSalt = domain ? concat(enc.encode(domain), new Uint8Array([0]), salt) : salt;
     return crypto.subtle.deriveKey(
-      { name: "PBKDF2", hash: "SHA-256", salt,
+      { name: "PBKDF2", hash: "SHA-256", salt: effSalt,
         iterations: iterations || PASSPHRASE_ITERATIONS },
       base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  // Versioned KDF header stored beside the seal: crypto-agility
+  // without a bundle format break. `iterations` kept alongside
+  // `iter` so older readers still parse the header.
+  function passphraseKdfHeader(salt) {
+    return { v: 3, kdf: "pbkdf2-sha256", hash: "SHA-256",
+      iter: PASSPHRASE_ITERATIONS, iterations: PASSPHRASE_ITERATIONS,
+      salt: b64(salt), domain: PASSPHRASE_DOMAIN };
+  }
+  // Lightweight quality gate at creation only (unlock never
+  // re-judges an existing passphrase). Small embedded denylist,
+  // no dependency. Four random words count as strong.
+  const COMMON_PASSPHRASES = ["password","passw0rd","123456","12345678","123456789","qwerty","letmein","welcome","admin","iloveyou","monkey","dragon","football","baseball","sunshine","princess","superman","trustno1","starwars","pokemon","batman","login","abc123","111111","123123","654321","charlie","aa123456","donald","freedom","whatever","shadow","master","killer","hunter","buster","soccer","hockey","george","computer","michelle","jessica","pepper","1111","zxcvbn","555555","11111111","131313","qwertyuiop","asdfghjkl","1q2w3e4r","correcthorsebatterystaple","hyperpass","farcaster","hypersnap","changeme","secret","default","guest","root","test1234","abcd1234","password123","p@ssw0rd","passphrase"];
+  function passphraseQuality(passphrase) {
+    const p = String(passphrase || "");
+    if (p.length < 16)
+      return { ok: false, reason: "passphrase needs 16+ characters, or 4 random words" };
+    const words = p.trim().toLowerCase().split(/[\s-]+/).filter(Boolean);
+    const diceware = words.length >= 4 && words.every(w => /^[a-z]{3,}$/.test(w)) &&
+      new Set(words).size === words.length;
+    const norm = p.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const common = COMMON_PASSPHRASES.some(c =>
+      norm === c || norm === c + c || norm.startsWith(c) && /^\d{0,4}$/.test(norm.slice(c.length)));
+    const repeated = /^(.)\1+$/.test(norm) ||
+      (words.length >= 2 && new Set(words).size === 1);
+    const sequence = /(012345|123456|234567|345678|456789|qwerty|asdfgh|zxcvbn)/.test(norm);
+    if (common || repeated || (sequence && !diceware))
+      return { ok: false, reason: "that passphrase is too common to guess-proof. Try 4 random words, like lantern velvet harbor cactus" };
+    return { ok: true, diceware };
   }
   async function seal(key, plaintext, aad) {
     const iv = rand(12);
@@ -197,5 +231,6 @@
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
            custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
            aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode,
-           PASSPHRASE_ITERATIONS, LEGACY_PASSPHRASE_ITERATIONS };
+           PASSPHRASE_ITERATIONS, LEGACY_PASSPHRASE_ITERATIONS, PASSPHRASE_DOMAIN,
+           passphraseKdfHeader, passphraseQuality };
 });

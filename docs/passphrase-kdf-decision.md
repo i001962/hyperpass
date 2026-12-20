@@ -1,10 +1,16 @@
 # Passphrase KDF decision: PBKDF2 stays, Argon2id deferred
 
-Dec 20, 2026. Decision: keep PBKDF2-HMAC-SHA256 at 600,000
-iterations with a 16-character minimum for new passphrases.
+Dec 20, 2026, 10:06 PT. Kevin decided: keep PBKDF2-HMAC-SHA256
+at 600,000 iterations, ship as-is, NO Argon2id WASM. Minimum
+16 characters for new passphrases.
 Revisit at the external security review, or sooner if a WASM
-module is vendored for another reason. This is Kevin's call to
-override; the numbers below are why it is not urgent.
+module is vendored for another reason. The numbers below are why it is not urgent. Zero-WASM covers
+shipped with the decision: common-passphrase denylist +
+4-random-words quality gate at creation, domain-separated KDF
+salt (origin/purpose/version + per-seal 128-bit salt), and a
+versioned v3 KDF header (kdf, iter, salt, domain) in the bundle
+record. Legacy bundles unlock at legacy derivation and re-seal
+current on unlock.
 
 ## What we have
 
