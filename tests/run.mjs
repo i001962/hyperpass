@@ -427,6 +427,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     sdk.includes("hyperpassLoading") &&
     sdk.includes('"hyperpass-ready"') && auth.includes("function sdkReady()") &&
     auth.includes('type: "hyperpass-ready"'));
+  check("create_account prompt never reuses existing passkey",
+    auth.includes('sdkReq.prompt === "create_account"') &&
+    auth.includes("wantsCreate() && !createdInFlow") &&
+    auth.includes('"Use existing ID instead"') &&
+    !auth.includes("Replace it? The old keys are gone"));
+  check("switcher offers Create a new ID beside existing accounts",
+    auth.includes('c.textContent = "Create a new ID"') &&
+    auth.includes("function startCreateNew()") &&
+    sdk.includes('connectPrompt("create_account")'));
   check("sdk request parsed before SDK_SILENT derived",
     auth.indexOf("\nreadSdkReq();") > -1 &&
     auth.indexOf("\nreadSdkReq();") < auth.indexOf("const SDK_SILENT"));

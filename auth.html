@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1525";
+const APP_VERSION = "v2026.12.19-1624";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -277,6 +277,17 @@ readPendingCast(); applyPendingCast(); });
 
 let sdkReq = null;
 let sdkStage = null; // consent | passkey | account-options
+// Create intent: prompt:"create_account" from the app, or the
+// switcher's Create a new ID. Never silently reuse an existing
+// passkey/FID for it; the user explicitly creates a separate ID
+// or chooses Use existing ID instead.
+let localCreateIntent = false;
+let createdInFlow = false;
+let switchChooser = false;
+let switchChooserDone = false;
+let createPriorCustody = undefined;
+const wantsCreate = () => localCreateIntent ||
+  (sdkReq && sdkReq.prompt === "create_account");
 let sdkHandling = false;
 // Provider-owned contrast: app theme colors are presentation hints,
 // never permission to render invisible consent UI. When the app omits
@@ -701,7 +712,7 @@ function askScopeConsent(app, scopes, labels) {
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
-    sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch account";
+    sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch or create a new ID";
     const sync = () => {
       const n = newChecks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length ? "Continue"
@@ -749,6 +760,21 @@ async function handleSdkReqInner() {
     return sdkReply(null, "bad target hash");
   if (sdkReq.targetFid && !/^\d+$/.test(String(sdkReq.targetFid)))
     return sdkReply(null, "bad target fid");
+  if (sdkReq.type === "identity.read" &&
+      sdkReq.prompt === "switch_account" && !switchChooserDone) {
+    if (SDK_SILENT) return sdkReply(null, "consent-required");
+    switchChooserDone = true;
+    switchAccount();
+    return;
+  }
+  if (sdkReq.type === "identity.read" && wantsCreate() && !createdInFlow) {
+    if (SDK_SILENT) return sdkReply(null, "consent-required");
+    if (createPriorCustody === undefined)
+      createPriorCustody = (session && session.custody) ||
+        (load() && load().custody) || null;
+    showPanel("stepStart"); showStep(); sdkReady();
+    return;
+  }
   if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
     else sdkReady();
@@ -972,6 +998,7 @@ function showStep() {
   const accountMode = location.hash.includes("account=1");
   const stage = currentPanel === "stepPairing" ? "stepPairing"
     : session && !session.fid ? "stepRegister"
+    : wantsCreate() && !createdInFlow ? "stepStart"
     : sdkStage === "consent" ? "none"
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
@@ -982,25 +1009,49 @@ function showStep() {
                     "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
+  const known = hasBundle || knownAccounts().length > 0;
+  const creating = wantsCreate() && !createdInFlow;
   $("unlock").style.display = "block";
-  // Known account here: creating another invites orphan FIDs.
-  $("create").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
-  $("create").className = hasBundle ? "secondary" : "";
-  if (hasBundle || knownAccounts().length) $("create").style.display = "none";
-  $("ftueNote").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
-  $("unlock").textContent = (hasBundle || knownAccounts().length)
-    ? "Continue with passkey" : "I already have a Hyperpass ID";
-  $("haveElsewhere").style.display = (hasBundle || knownAccounts().length) ? "none" : "";
-  $("otherWays").style.display = sdkReq && sdkStage !== "account-options" ? "none" : "";
-  $("startTitle").innerHTML = sdkReq && sdkStage === "passkey"
+  // Create is obvious when intent is create or the switcher is open.
+  // It used to hide whenever a bundle existed, trapping people who
+  // already had a passkey in existing-account land.
+  $("create").style.display = (creating || !known) ? "" : "none";
+  if (switchChooser) $("unlock").style.display = "none";
+  $("create").className = "";
+  $("create").textContent = known
+    ? "Create a new ID" : "Create my Hyperpass ID";
+  $("ftueNote").style.display = "";
+  $("ftueNote").textContent = creating
+    ? "A separate ID with its own passkey. Your existing ID stays as it is."
+    : known ? "Pick an account, or create a separate new ID."
+    : "One ID for every app, protected by your passkey.";
+  $("unlock").textContent = creating
+    ? "Use existing ID instead"
+    : known ? "Continue with passkey" : "I already have a Hyperpass ID";
+  $("haveElsewhere").style.display = (known || creating) ? "none" : "";
+  $("otherWays").style.display =
+    (sdkReq && sdkStage !== "account-options") || creating ? "none" : "";
+  $("startTitle").innerHTML = creating
+    ? "<b>Create a new ID</b>"
+    : switchChooser ? "<b>Choose an account</b>"
+    : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
-    : sdkReq && (hasBundle || knownAccounts().length)
+    : sdkReq && known
     ? "<b>Confirm it's you</b>" : "";
   $("startTitle").style.display = $("startTitle").innerHTML ? "" : "none";
   if (sdkReq) {
     const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
-    $("authHeadline").textContent = "Continue to " + appName;
-    $("authIntro").textContent = session && !session.fid
+    $("authHeadline").textContent = creating
+      ? "Create a new ID" : "Continue to " + appName;
+    $("authIntro").textContent = creating
+      ? (session && session.fid
+        ? "You're signed in as FID " + session.fid +
+          ". This creates a separate ID for " + appName + "."
+        : known
+        ? "You already have an ID on this device. This creates a separate ID for " +
+          appName + "."
+        : "Create your ID, then continue to " + appName + ".")
+      : session && !session.fid
       ? "Your passkey and keys are ready. Register to mint your FID, then continue."
       : sdkStage === "consent"
       ? "Choose what " + appName + " can do."
@@ -1138,10 +1189,18 @@ async function publishHelloSite() {
 function setSession(s, how) {
   session = s;
   try {
-    if (s) localStorage.setItem("hs-session", JSON.stringify({
-      signerSeed: A.hex(s.signerSeed),
-      custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
-      exp: Date.now() + 7 * 24 * 60 * 60 * 1000 }));
+    if (s) {
+      const rec = { signerSeed: A.hex(s.signerSeed),
+        custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+      localStorage.setItem("hs-session", JSON.stringify(rec));
+      // Per-account session cache so switching back does not strand
+      // the user in a passkey unlock for an account this device
+      // already holds a live device signer for.
+      const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
+      all[s.custody] = rec;
+      localStorage.setItem("hs-sessions", JSON.stringify(all));
+    }
     else localStorage.removeItem("hs-session");
   } catch (e) {}
   if (!s) profileDone = false;
@@ -1185,10 +1244,8 @@ async function prfOutput(credentialId) {
     challenge: A.rand(32), rpId: location.hostname,
     userVerification: "required", timeout: 120000,
     extensions: { prf: { eval: { first: PRF_SALT } } } } };
-  opts.publicKey.hints = ["hybrid", "client-device"];
   if (credentialId) opts.publicKey.allowCredentials =
-    [{ type: "public-key", id: A.unb64(credentialId),
-       transports: ["internal", "hybrid", "usb", "ble", "nfc"] }];
+    [{ type: "public-key", id: A.unb64(credentialId) }];
   const cred = await navigator.credentials.get(opts);
   const ext = cred.getClientExtensionResults();
   const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
@@ -1290,7 +1347,9 @@ async function sessionFromBundle(plain, meta) {
 $("create").onclick = async () => {
   if (!originGuard()) return;
   try {
-    if (load() && !(await askConfirm("A bundle already exists here. Replace it? The old keys are gone."))) return;
+    // A new ID sits beside existing ones: remember the old account
+    // in the registry, never replace its keys.
+    rememberAccount(load());
     log("creating passkey...");
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
@@ -1329,9 +1388,15 @@ $("create").onclick = async () => {
     save(rec);
     $("codeOut").textContent = code;
     $("recovery").style.display = "block";
+    createdInFlow = true; switchChooser = false;
     setSession({ custodyPriv, signerSeed, custody, signerPub, entropy }, "create");
     await uploadBundle(rec);
-  } catch (e) { log("create failed: " + e.message); }
+  } catch (e) {
+    log("create failed: " + e.message);
+    $("startHint").textContent =
+      "New passkey was not created. Try Create a new ID again, or use your existing ID.";
+    showStep();
+  }
 };
 
 async function resolveFid(rec) {
@@ -1349,7 +1414,14 @@ async function unlockWithPasskey(onlyCredentialId) {
     // No local bundle (incognito, new browser profile, cleared storage):
     // discoverable passkey assertion, then fetch the encrypted bundle the
     // relay stores under that credential ID. Ciphertext only, PRF decrypts.
-    const { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
+    let { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
+    if (!prf && onlyCredentialId) {
+      // Some authenticators return no PRF output for a named
+      // credential assertion. Retry discoverable: the picker
+      // chooses the account and PRF comes back with it.
+      log("no PRF for named credential, retrying with passkey picker");
+      ({ credentialId, prf } = await prfOutput());
+    }
     if (!prf) return log("no PRF output from this passkey provider.");
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
@@ -1394,7 +1466,15 @@ async function unlockWithPasskey(onlyCredentialId) {
     return false;
   }
 }
-$("unlock").onclick = () => unlockWithPasskey();
+$("unlock").onclick = () => {
+  if (wantsCreate() && !createdInFlow) {
+    localCreateIntent = false;
+    if (sdkReq) sdkReq.prompt = "select_account";
+    showStep();
+    if (session && session.fid) { handleSdkReq(); return; }
+  }
+  unlockWithPasskey();
+};
 $("haveElsewhere").onclick = () => {
   $("stranded").style.display = "block";
   $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1404,21 +1484,56 @@ function renderAccountSwitch() {
   const box = $("accountSwitch"); if (!box) return;
   rememberAccount(load());
   const current = load();
-  const others = knownAccounts().filter(a => !current || a.custody !== current.custody);
+  const others = switchChooser ? knownAccounts()
+    : knownAccounts().filter(a => !current || a.custody !== current.custody);
   box.innerHTML = "";
+  if (wantsCreate() && !createdInFlow) {
+    $("switchAccount").style.display = "none"; return;
+  }
+  if ((switchChooser || current || knownAccounts().length) &&
+      !(wantsCreate() && !createdInFlow)) {
+    const c = document.createElement("button");
+    c.textContent = "Create a new ID";
+    c.onclick = startCreateNew;
+    box.appendChild(c);
+  }
   for (const a of others) {
     const b = document.createElement("button");
     b.className = "secondary";
-    b.textContent = "Switch to FID " + (a.fid || a.custody.slice(0, 10) + "...");
+    b.textContent = (switchChooser ? "Continue as FID " : "Switch to FID ") +
+      (a.fid || a.custody.slice(0, 10) + "...");
     b.onclick = async () => {
+      log("switching account to FID " + (a.fid || "?"));
+      switchChooser = false;
+      if (session && session.custody === a.custody && session.fid) {
+        showStep(); if (sdkReq) handleSdkReq(); return;
+      }
+      // Restore this device's cached signer session for that
+      // account when present; passkey unlock is the fallback.
+      try {
+        const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
+        const cached = all[a.custody];
+        if (cached && cached.exp > Date.now()) {
+          if (!load() || load().custody !== a.custody) {
+            try { save(await relay("/api/bundle/" + a.credentialId)); }
+            catch (e) {}
+          }
+          setSession({ custodyPriv: null,
+            signerSeed: A.unhex(cached.signerSeed), custody: cached.custody,
+            signerPub: A.unhex(cached.signerPub), fid: cached.fid },
+            "account switch");
+          return;
+        }
+      } catch (e) {}
       session = null; setSession(null);
-      const ok = await unlockWithPasskey(a.credentialId);
-      if (!ok) renderAccountSwitch();
+      const ok = await unlockWithPasskey(a.credentialId)
+        .catch(e => { log("switch unlock failed: " + e.message); return false; });
+      if (!ok) { switchChooser = true; renderAccountSwitch(); }
     };
     box.appendChild(b);
   }
   $("switchAccount").style.display =
-    (others.length || (!current && !knownAccounts().length)) ? "none" : "";
+    (switchChooser || others.length || (!current && !knownAccounts().length)) ? "none" : "";
   if (!current && !knownAccounts().length) return;
   const bring = document.createElement("button");
   bring.className = "secondary";
@@ -1430,12 +1545,22 @@ function renderAccountSwitch() {
   };
   box.appendChild(bring);
 }
+function startCreateNew() {
+  localCreateIntent = true; createdInFlow = false; switchChooser = false;
+  createPriorCustody = (session && session.custody) ||
+    (load() && load().custody) || null;
+  showPanel("stepStart"); showStep(); renderAccountSwitch(); sdkReady();
+}
 function switchAccount() {
-  session = null; setSession(null);
-  try { localStorage.removeItem(STORE); } catch (e) {}
+  // Obvious chooser: existing accounts and Create a new ID at the
+  // same level. No silent jump into the existing passkey picker.
+  switchChooser = true; localCreateIntent = false; createdInFlow = false;
+  rememberAccount(load());
+  if (sdkReq) sdkStage = "account-options";
   showPanel("stepStart"); showStep(); renderAccountSwitch();
-  $("startHint").textContent = "Pick the passkey for the account you want. Each FID has its own passkey here, no code or phrase needed.";
-  unlockWithPasskey();
+  $("startHint").textContent =
+    "Pick an account, or create a new ID with its own passkey.";
+  sdkReady();
 }
 $("switchAccount").onclick = switchAccount;
 $("menuSwitch").onclick = switchAccount;
@@ -2496,7 +2621,7 @@ if (location.hash.startsWith("#pair-approve=")) {
     log("pairing failed: " + e.message)), 100);
 }
 showStep();
-if (sdkReq && sdkReq.type === "identity.read" && !session) {
+if (sdkReq && sdkReq.type === "identity.read" && !session && !wantsCreate()) {
   for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display="none"; }
   setTimeout(() => unlockWithPasskey().catch(() => {
     for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display=""; }

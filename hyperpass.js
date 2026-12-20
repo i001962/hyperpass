@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "674698af62be8f7b438574f1c9bb1ad922a0aefcb29eaacfe9482bfde4532d1e";
+  let authHash = "bcf69c7c7df023df92362590bafd44239ff2bcfd05742fba391208dc1c83e06c";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -458,7 +458,16 @@
           const head = document.createElement("div");
           head.style.cssText = "padding:10px 12px;opacity:.75;font-size:.9em";
           head.textContent = (sess.displayName || "Hypersnap account") + " \u00b7 FID " + sess.fid;
+          const connectPrompt = async prompt => {
+            try { const idn = await window.Hyperpass.connect({
+              app: opts.app, scopes: opts.scopes || [], prompt });
+              (opts.onConnect || ui.onConnect)?.(idn);
+            } catch (e) { (opts.onError || ui.onError)?.(e); }
+            render(window.Hyperpass.session());
+          };
           menu.append(head,
+            item("Switch account", () => connectPrompt("switch_account")),
+            item("Create a new ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.account({ sections: opts.sections || ui.sections })),
             item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
         };
@@ -567,6 +576,11 @@
       return w;
     },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
+    // opts.prompt: "select_account" existing sign-in,
+    // "switch_account" chooser (existing accounts + create
+    // affordance), "create_account" always creates a new
+    // FID/passkey even when this browser already has one, null
+    // reuses the current account when possible.
     async connect(opts) {
       // Vault keypair lives in the iframe partitioned jar. The popup
       // seals the app signer to it; the app stores ciphertext only.
