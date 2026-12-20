@@ -23,9 +23,20 @@ needs, in plain words, for a time you choose.</p>
 profile picture live on the Hypersnap network, where anyone can read them.
 Hyperpass does not make posts private.</p>
 <h2>Passkey and recovery</h2>
-<p>Your passkey unlocks your ID on this device. Your recovery code or
-passphrase is the other way in. Keep it somewhere safe: if you lose your
-passkey and your recovery code, nobody can reset your account for you.</p>
+<p>Your account is kept in an encrypted bundle. On this device, your
+passkey opens the encrypted bundle. A recovery code or a passphrase can
+each open a copy of the encrypted bundle, for example on a new device.
+You need only one of them, not both.</p>
+<p>Hyperpass holds a copy of your encrypted bundle for convenience, so
+you can sign in on another device. Hyperpass cannot open that copy.</p>
+<p>Your seed phrase and custody private key are different. Either one
+can recover custody of your account in other clients. Your site key PEM
+controls your site address only. It does not open your encrypted bundle
+or recover your account.</p>
+<p>Store your recovery code, passphrase, seed phrase, custody private
+key, and site key PEM in a place you trust. Treat each one like a key:
+anyone who has it can use it. If you lose them, Hyperpass cannot reset
+or recover your account or site for you.</p>
 <h2>Disconnect and revoke</h2>
 <p>Disconnecting in an app signs you out there. To stop an app acting for
 you, open Settings and revoke its permission under Permissions. Revoking

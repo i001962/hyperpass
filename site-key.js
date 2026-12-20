@@ -70,11 +70,11 @@ async function ed25519FromSeed(seed) {
 // entropy: Uint8Array root material. Returns the site signer for index.
 // The seed itself is not returned; callers get a signing key, a public
 // key, and the IPNS name. Wipe entropy in the caller when done.
-export async function deriveSiteKey(entropy, index = 0) {
+export async function deriveSiteKey(entropy, index = 0, opts = {}) {
   if (!Number.isSafeInteger(index) || index < 0) throw new Error('index must be a non-negative integer');
   const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
   const seed = new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(SITE_KEY_LABEL(index)) },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(opts.label || SITE_KEY_LABEL(index)) },
     base, 256));
   const { privateKey, publicKey } = await ed25519FromSeed(seed);
   seed.fill(0);
@@ -83,8 +83,8 @@ export async function deriveSiteKey(entropy, index = 0) {
 
 // Read-only display path: derive and return only the public name.
 // The signing key is dropped here, never handed to the caller.
-export async function deriveSiteName(entropy, index = 0) {
-  const { publicKey, ipnsName } = await deriveSiteKey(entropy, index);
+export async function deriveSiteName(entropy, index = 0, opts = {}) {
+  const { publicKey, ipnsName } = await deriveSiteKey(entropy, index, opts);
   return { publicKey, ipnsName, index };
 }
 
@@ -127,10 +127,10 @@ export async function verifyIpnsRecord(publicKey, record) {
 // PEM export for taking the site to another provider (e.g. Croptop
 // adopt --key site.pem). PKCS8 Ed25519 private key. This is full
 // control of the site title; the UI must warn before download.
-export async function exportSiteKeyPem(entropy, index = 0) {
+export async function exportSiteKeyPem(entropy, index = 0, opts = {}) {
   const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
   const seed = new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(SITE_KEY_LABEL(index)) },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(opts.label || SITE_KEY_LABEL(index)) },
     base, 256));
   const der = new Uint8Array([
     ...Uint8Array.from('302e020100300506032b657004220420'.match(/../g), h => parseInt(h, 16)),
@@ -140,4 +140,18 @@ export async function exportSiteKeyPem(entropy, index = 0) {
   return '-----BEGIN PRIVATE KEY-----\n' +
     b64.replace(/(.{64})/g, '$1\n').replace(/\n$/, '') +
     '\n-----END PRIVATE KEY-----\n';
+}
+
+// Parse + verify an exported site key PEM. Returns the IPNS name it
+// controls, so the UI can prove the file matches the displayed k51
+// before asking the user to save it. Throws on malformed PEM.
+export async function parseSiteKeyPem(pem) {
+  const m = String(pem).match(/-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----/);
+  if (!m) throw new Error('not a PRIVATE KEY PEM');
+  const der = Uint8Array.from(atob(m[1].replace(/\s/g, '')), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'Ed25519' }, true, ['sign']);
+  const jwk = await crypto.subtle.exportKey('jwk', key);
+  const publicKey = new Uint8Array([...atob(jwk.x.replace(/-/g, '+').replace(/_/g, '/'))]
+    .map(c => c.charCodeAt(0)));
+  return { publicKey, ipnsName: ipnsNameFromPublicKey(publicKey) };
 }

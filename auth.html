@@ -118,8 +118,8 @@ and unlock there, or use your recovery code below.</p>
 <button id="recover" class="secondary">Unlock with recovery code</button>
 <form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password"></form>
 <button id="passUnlock" class="secondary">Unlock with passphrase</button>
-<input id="importJson" placeholder="Paste existing bundle JSON to import">
-<button id="import" class="secondary">Import bundle</button>
+<input id="importJson" placeholder="Paste your encrypted bundle to import">
+<button id="import" class="secondary">Import encrypted bundle</button>
 </details>
 </div>
 <div id="stepRegister" style="display:none">
@@ -142,7 +142,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <div id="stepHome" style="display:none">
 <p><b>Your account</b></p>
 <div id="siteBox" style="display:none">
-<p><b>Your site</b><br><span id="siteNote">Derived from your recovery phrase. Not published yet.</span></p>
+<p><b>Your site</b><br><span id="siteNote">Derived from your seed phrase. Not published yet.</span></p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
@@ -150,12 +150,39 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <button id="openSite" class="secondary" style="display:none">Open your site</button>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key (PEM)</button>
 </div>
+<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
 <button id="returnIndex">Go to your Hyperpass ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
 <button id="menuLock" class="secondary">Lock</button>
+</div>
+<div id="stepBackup" style="display:none">
+<p><b>Back up this account</b></p>
+<p>One step at a time. Store each secret in a place you trust, not only on this device. Hyperpass holds an encrypted bundle copy for convenience and cannot open it. There is no reset if you lose these.</p>
+<div id="backupPass">
+<p><b>1. Set a passphrase</b><br>16+ characters or 4 random words. With your encrypted bundle, the passphrase opens this account without your passkey. It is never sent to Hyperpass.</p>
+<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase2" type="password" placeholder="Type the passphrase again" autocomplete="new-password"></form>
+<button id="backupPassSet">Set passphrase</button><p id="backupPassNote"></p></div>
+<div id="backupCode" style="display:none">
+<p><b>2. Save your recovery code</b><br>With your encrypted bundle, this code opens this account without your passkey or passphrase.</p>
+<b id="backupCodeOut"></b>
+<p>Type it back to prove you saved it right:</p>
+<form autocomplete="off" onsubmit="return false"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
+<div id="backupPem" style="display:none">
+<p><b>3. Save your site key (PEM)</b><br>This file controls your site address only, not your FID. Anyone with it can publish as your site. We verify it matches your site address before download.</p>
+<p id="backupPemAddr" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all"></p>
+<button id="backupPemDownload">Verify and download site.pem</button>
+<button id="backupPemCopy" class="secondary">Verify and copy site key PEM</button>
+<button id="backupPemSaved" class="secondary" disabled>I saved site.pem in a place I trust</button>
+<p id="backupPemNote"></p></div>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup verified.</b> Passphrase, recovery code and site key PEM are saved. This reminder will not show again.</p>
+<button id="backupFinish">Done</button></div>
+<button id="backupSkip" class="secondary">Skip for now</button>
+<p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
 <p><b>You're in.</b><br>One last step: create a passkey on this device so you can unlock here next time.</p>
@@ -202,7 +229,9 @@ no server record, anyone can re-check it.</p>
 <span class="acctAvatar" style="width:56px;height:56px;font-size:20px"><img id="settingsPfpPreview" alt="" style="display:none"><span id="settingsPfpInitials">?</span></span>
 <span class="avatarBadge" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>
 </button>
-<span id="settingsProfileWho" style="overflow-wrap:anywhere"></span>
+<span style="min-width:0"><span id="settingsProfileWho" style="display:block;font-weight:600;overflow-wrap:anywhere"></span>
+<span id="settingsSignedIn" role="status" aria-label="Signed in" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--hp-muted)"><span aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:var(--hp-ok);display:inline-block"></span>Signed in</span>
+<span id="settingsProfileFid" style="display:block;font-size:12px;color:var(--hp-muted)"></span></span>
 </div>
 <label for="settingsDisplayName">Display name</label>
 <input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
@@ -225,6 +254,15 @@ no server record, anyone can re-check it.</p>
 <button id="settingsSiteCopy" class="secondary" style="display:none">Copy site link</button>
 <p id="settingsSiteCopyNote" aria-live="polite"></p>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
+<button id="settingsSiteSetup" style="display:none">Set up your site key</button>
+<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
+</div>
+<div id="settingsBackupRow">
+<p><b>Backup</b></p>
+<button id="settingsExportPem" class="secondary">Export site key (PEM)</button>
+<button id="settingsBackupOpen" class="secondary">Back up this account</button>
+<button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
+<p id="settingsBackupNote" aria-live="polite"></p>
 </div>
 <p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="settingsSwitch" class="secondary">Switch account</button>
@@ -235,6 +273,7 @@ no server record, anyone can re-check it.</p>
 <div id="signerList">Loading signers…</div></details>
 <details><summary><b>Custody and recovery</b></summary>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
+<p id="backupStatus"></p><button id="backupOpen" class="secondary">Back up this account</button>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
 <details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
 <p>Type your recovery code or passphrase. This only checks it opens this account. Nothing is sent anywhere.</p>
@@ -243,12 +282,13 @@ no server record, anyone can re-check it.</p>
 <p id="recoveryCheckNote"></p></details>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
 <form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase2" type="password" placeholder="Type the passphrase again" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
 <button id="downloadBundle" class="secondary">Show encrypted bundle backup</button>
 <textarea id="bundleOut" rows="6" readonly style="display:none"></textarea>
-<button id="copyBundle" class="secondary" style="display:none">Copy bundle</button>
+<button id="copyBundle" class="secondary" style="display:none">Copy encrypted bundle</button>
 </details>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
@@ -261,8 +301,7 @@ The passphrase is never sent to the server.</p>
 <form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
-<div id="recovery"><p>Save this recovery code. It is the only other way
-into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
+<div id="recovery"><p>Save this recovery code in a place you trust. It opens your encrypted bundle without your passkey. Hyperpass holds an encrypted copy for convenience and cannot open it. Lose your passkey and this code, and nobody can reset it: the account is lost.</p><b id="codeOut"></b>
 <p>Type it back to check you saved it right:</p>
 <form autocomplete="off" onsubmit="return false"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="codeCheck" class="secondary">Check I saved it</button>
@@ -288,7 +327,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1102";
+const APP_VERSION = "v2026.12.20-1200";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -342,7 +381,8 @@ function knownAccounts() { try { return JSON.parse(localStorage.getItem("hp-acco
 function rememberAccount(r) {
   if (!r || !r.custody || !r.credentialId) return;
   const list = knownAccounts().filter(a => a.custody !== r.custody);
-  list.unshift({ fid: r.fid || null, custody: r.custody, credentialId: r.credentialId });
+  list.unshift({ fid: r.fid || null, custody: r.custody, credentialId: r.credentialId,
+    siteName: r.siteName || null, siteDerivation: r.siteDerivation || null });
   try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
 const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
@@ -395,6 +435,8 @@ let sdkStage = null; // consent | passkey | account-options
 // or chooses Use existing ID instead.
 let localCreateIntent = false;
 let createdInFlow = false;
+let backupSkippedThisFlow = false;
+let backupPemVerified = false;
 let switchChooser = false;
 let switchChooserDone = false;
 let selectChooser = false;
@@ -660,15 +702,28 @@ function sdkReady() {
     { type: "hyperpass-ready", id: sdkReq ? sdkReq.id : "account" }, "*"));
 }
 function sdkGrantKey(app, scope) {
-  let origin = "unknown";
-  try { origin = new URL(document.referrer).origin; } catch (e) {}
-  return origin + "|" + app + "|" + scope + "|" + (session ? session.custody : "none");
+  // Proven host origin (hello) first, referrer fallback: the same
+  // origin the signer cache and sealed leaf bind to. Grant keys used
+  // to read referrer only, so grants and signer cache could disagree
+  // about which site was asking.
+  return callerOrigin() + "|" + app + "|" + scope + "|" +
+    (session ? session.custody : "none");
 }
-function sdkGranted(app, scope) {
+function sdkGrantExpiry(app, scope) {
   try {
     const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-    return grants[sdkGrantKey(app, scope)] > Date.now();
-  } catch (e) { return false; }
+    let exp = grants[sdkGrantKey(app, scope)] || 0;
+    if (!exp) { // legacy referrer-keyed grant
+      let origin = "unknown";
+      try { origin = new URL(document.referrer).origin; } catch (e) {}
+      exp = grants[origin + "|" + app + "|" + scope + "|" +
+        (session ? session.custody : "none")] || 0;
+    }
+    return exp;
+  } catch (e) { return 0; }
+}
+function sdkGranted(app, scope) {
+  return sdkGrantExpiry(app, scope) > Date.now();
 }
 function callerOrigin() {
   if (provenOrigin) return provenOrigin;
@@ -859,12 +914,13 @@ async function sdkApprove(app, scope, message) {
 // Consent with per-scope checkboxes. Returns the chosen scope list,
 // or null if the user cancels. Identity (FID, name, verified handle)
 // is the sign-in itself, so it is stated, not a checkbox.
-function askScopeConsent(app, scopes, labels) {
+function askScopeConsent(app, scopes, labels, reason) {
   sdkStage = "consent"; document.body.classList.add("consent"); showStep();
   return new Promise(resolve => {
     const box = $("confirmScopes");
     box.innerHTML = "";
     $("confirmText").textContent =
+      (reason ? reason + "\n\n" : "") +
       (scopes.length
         ? "Continue to " + app + " as FID " + session.fid + ".\n\n" +
           app + " will see your name, profile picture, and FID. " +
@@ -922,15 +978,16 @@ function askScopeConsent(app, scopes, labels) {
       note.textContent = "After that, Hyperpass will ask again. " +
         (newChecks.length && newChecks.length < checks.length
           ? "Permissions already allowed keep their current expiry. " : "") +
-        "Your passkey confirms this next. Revoke anytime in Settings.";
+        (newChecks.length ? "Your passkey confirms this next. " : "") +
+        "Revoke anytime in Settings.";
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
     sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch or create a new ID";
     const sync = () => {
       const n = newChecks.filter(c => c.cb.checked).length;
-      yes.textContent = !scopes.length ? "Continue"
-        : n === 0 && newChecks.length ? "Continue without allowing new"
+      yes.textContent = !scopes.length || !newChecks.length ? "Continue"
+        : n === 0 ? "Continue without allowing new"
         : n === newChecks.length ? "Allow"
         : "Allow selected";
     };
@@ -1046,15 +1103,24 @@ async function handleSdkReqInner() {
       }
     } catch (e) {}
     let cachedLive = false;
+    let signerState = cachedSigner ? "expiring" : "none";
     if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
       try {
         const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
         cachedLive = live.some(x => x.key === cachedSigner.pub &&
           (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
-      } catch (e) {}
-      if (!cachedLive) {
-        try { localStorage.removeItem(cacheKey); } catch (e) {}
-        cachedSigner = null;
+        signerState = cachedLive ? "live" : "revoked";
+        if (!cachedLive) {
+          try { localStorage.removeItem(cacheKey); } catch (e) {}
+          cachedSigner = null;
+        }
+      } catch (e) {
+        // Relay unreachable proves nothing about the signer. Deleting
+        // the cache here turned a network hiccup into a fresh consent
+        // screen plus passkey plus KEY_ADD. Reuse the unexpired
+        // signer; the node is authoritative at submit time.
+        signerState = "unknown"; cachedLive = true;
+        log("signer liveness check failed, reusing cached signer");
       }
     }
     // Consent is owed when sign-in is new here, any requested scope is
@@ -1063,15 +1129,71 @@ async function handleSdkReqInner() {
     // cached grants on another device.
     let chosen = scopes;
     let chosenDays = 7;
-    const needsConsent = !sdkGranted(app, "identity.read") ||
-      scopes.some(scope => !sdkGranted(app, scope)) ||
-      (scopes.length > 0 && !cachedLive);
+    const nowMs = Date.now();
+    const scopeState = scopes.map(scope => {
+      const exp = sdkGrantExpiry(app, scope);
+      return { scope, exp, state: exp > nowMs ? "valid"
+        : exp > 0 ? "expired" : "new" };
+    });
+    const identityExp = sdkGrantExpiry(app, "identity.read");
+    const identityValid = identityExp > nowMs;
+    const pendingScopes = scopeState.filter(x => x.state !== "valid");
+    const signerRenewal = scopes.length > 0 && !cachedLive;
+    const needsConsent = !identityValid || pendingScopes.length > 0 ||
+      signerRenewal;
     if (needsConsent) {
-      if (SDK_SILENT) return sdkReply(null, "consent-required");
-      const consent = await askScopeConsent(app, scopes, LABEL);
-      if (consent === "switch") { switchAccount(); return; }
-      if (consent === null) return sdkReply(null, "user rejected");
-      chosen = consent.scopes; chosenDays = consent.days;
+      if (SDK_SILENT) return sdkReply(null, "consent-required:" +
+        (pendingScopes.length ? "new-permission"
+          : signerRenewal ? "signer-renewal" : "identity-confirm"));
+      if (!pendingScopes.length && identityValid && signerRenewal) {
+        // Permissions are still allowed; only signing on this
+        // device/browser needs renewal (cache miss, signer expired
+        // or turned off, site origin changed). Never re-ask the
+        // permissions as if they were new: say why, one Continue,
+        // passkey mints the replacement signer.
+        const until = new Date(Math.min(...scopeState.map(x => x.exp)))
+          .toLocaleDateString();
+        const why = signerState === "revoked"
+          ? "Signing for " + app + " was turned off or expired."
+          : signerState === "expiring"
+          ? "Signing for " + app + " on this device is about to expire."
+          : "This site or browser does not have signing set up for " +
+            app + " yet.";
+        const consent = await askScopeConsent(app, [], LABEL,
+          why + "\n\nYour permissions for " + app +
+          " are still allowed until " + until +
+          ". Your passkey confirms once to renew signing here. " +
+          "Nothing new is being allowed.");
+        if (consent === "switch") { switchAccount(); return; }
+        if (consent === null) return sdkReply(null, "user rejected");
+        chosenDays = Math.max(1, Math.ceil(
+          (Math.min(...scopeState.map(x => x.exp)) - nowMs) / 86400000));
+      } else if (!pendingScopes.length && !identityValid && !signerRenewal) {
+        const consent = await askScopeConsent(app, [], LABEL,
+          (identityExp > 0
+            ? "Your sign-in for " + app + " expired."
+            : "Confirm it is you to continue to " + app + ".") +
+          "\n\nYour permissions for " + app +
+          " are still allowed. Nothing new is being allowed.");
+        if (consent === "switch") { switchAccount(); return; }
+        if (consent === null) return sdkReply(null, "user rejected");
+        if (scopeState.length) chosenDays = Math.max(1, Math.ceil(
+          (Math.min(...scopeState.map(x => x.exp)) - nowMs) / 86400000));
+      } else {
+        const names = list => list.map(x => LABEL[x.scope] || x.scope)
+          .join("; ");
+        const expired = pendingScopes.filter(x => x.state === "expired");
+        const fresh = pendingScopes.filter(x => x.state === "new");
+        const reason = [
+          expired.length ? "Permission expired: " + names(expired) + "." : "",
+          fresh.length ? app + " is asking for a new permission: " +
+            names(fresh) + "." : "",
+        ].filter(Boolean).join("\n");
+        const consent = await askScopeConsent(app, scopes, LABEL, reason);
+        if (consent === "switch") { switchAccount(); return; }
+        if (consent === null) return sdkReply(null, "user rejected");
+        chosen = consent.scopes; chosenDays = consent.days;
+      }
     } else if (sdkReq.prompt === "select_account") {
       // Account chooser only. Permissions for this FID are already
       // granted and its app signer is live, so no scope checkboxes.
@@ -1253,10 +1375,12 @@ function showStep() {
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
     : !session ? "stepStart"
+    : currentPanel === "stepBackup" && session && session.fid ? "stepBackup"
+    : createdInFlow && session && session.fid && !sdkReq && profileDone && !backupComplete() && !backupSkippedThisFlow ? "stepBackup"
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepBackup"])
     $(id).style.display = id === stage ? "block" : "none";
   const hasBundle = !!load();
   const known = hasBundle || knownAccounts().length > 0;
@@ -1319,7 +1443,7 @@ function showStep() {
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "Account settings";
     $("authIntro").textContent = session && session.fid
-      ? "FID " + session.fid : "Unlock to manage your account.";
+      ? "Manage your profile, site and backup." : "Unlock to manage your account.";
   } else {
     $("authHeadline").textContent = choosingAny ? "Choose an account"
       : creating ? "Create a new ID"
@@ -1344,7 +1468,7 @@ function showStep() {
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
   $("statusLine").style.display =
-    (!session || choosingAny || creating) ? "none" : "";
+    (!session || choosingAny || creating || stage === "stepKeys") ? "none" : "";
   $("statusLine").textContent = !session ? ""
     : !session.fid ? "Keys ready. One step left: register."
     : "Signed in as " + accountName({ fid: session.fid }) +
@@ -1373,9 +1497,10 @@ function updateProfilePreview() {
   const name = $("settingsDisplayName").value.trim();
   const pfp = $("settingsPfpUrl").value.trim();
   $("settingsPfpInitials").textContent = profileInitials(name);
-  $("settingsProfileWho").textContent = name
-    ? name + (session && session.fid ? " · FID " + session.fid : "")
-    : (session && session.fid ? "FID " + session.fid : "");
+  $("settingsProfileWho").textContent = name || "Your profile";
+  $("settingsProfileFid").textContent =
+    session && session.fid ? "FID " + session.fid : "";
+  $("settingsSignedIn").style.display = session && session.fid ? "flex" : "none";
   const img = $("settingsPfpPreview");
   if (!pfp || validPfpUrl(pfp)) {
     img.removeAttribute("src"); img.style.display = "none";
@@ -1514,10 +1639,43 @@ async function refreshProfile() {
 const SITE_HELLO_CID = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
 let pairingReq = null;
 let siteNameFor = null, siteRecord = null, siteRecordError = false;
+const LEGACY_SITE_LABEL = "hyperpass/site/ipns/legacy-custody/v1/0";
+function cachedSiteName() {
+  if (!session) return null;
+  if (session.siteName) return session.siteName;
+  const rec = load();
+  if (rec && rec.custody === session.custody && rec.siteName) return rec.siteName;
+  const known = knownAccounts().find(a => a.custody === session.custody);
+  return known && known.siteName || null;
+}
+function siteDerivation() {
+  const rec = load();
+  return (session && session.siteDerivation) ||
+    (rec && session && rec.custody === session.custody && rec.siteDerivation) || null;
+}
+function siteMaterial() {
+  if (!session) return null;
+  if (session.entropy) return { material: session.entropy, label: null };
+  if (session.custodyPriv && siteDerivation() === "custody-legacy-v1")
+    return { material: session.custodyPriv, label: LEGACY_SITE_LABEL };
+  return null;
+}
+function cacheSiteName(name, derivation) {
+  if (!session || !name) return;
+  session.siteName = name;
+  if (derivation) session.siteDerivation = derivation;
+  const rec = load();
+  if (rec && rec.custody === session.custody &&
+      (rec.siteName !== name || (derivation && rec.siteDerivation !== derivation))) {
+    rec.siteName = name;
+    if (derivation) rec.siteDerivation = derivation;
+    save(rec); uploadBundle(rec);
+  }
+}
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
   if (!siteRecord) {
-    note.textContent = "Your permanent site address, derived from your recovery phrase. Publish the hello page to make your link live.";
+    note.textContent = "Your permanent site address, derived from your seed phrase. Publish the hello page to make your link live.";
     publish.style.display = ""; open.style.display = "none";
   } else if (siteRecord.value === "/ipfs/" + SITE_HELLO_CID) {
     note.textContent = "Live with the hello page. Copy your site link to share it. Apps can publish a real site here later.";
@@ -1546,13 +1704,20 @@ function renderSettingsSite() {
   link.style.display = "none"; plain.style.display = "none";
   copy.style.display = "none"; publish.style.display = "none";
   if (!session) { note.textContent = "Unlock your account to see your site."; return; }
-  if (!session.entropy) {
-    note.textContent = session.custodyWiped
-      ? "Unlock with your passkey to see your site address."
-      : "This account predates site derivation, so it has no site address yet.";
+  $("settingsSiteSetup").style.display = "none";
+  $("settingsSiteUnlock").style.display = "none";
+  if (!derived) {
+    if (session.entropyKnown && !session.entropy && !siteDerivation()) {
+      note.textContent = "This account was created before site keys. Set up your site key once; it is derived from your account key, so recovery restores the same address.";
+      $("settingsSiteSetup").style.display = "";
+    } else {
+      note.textContent = "Unlock with your passkey to see your site address.";
+      $("settingsSiteUnlock").style.display = "";
+    }
+    renderSettingsBackupRow();
     return;
   }
-  if (!derived) { note.textContent = "Checking your site…"; return; }
+  renderSettingsBackupRow();
   if (siteRecordError) {
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = "Could not check whether your site is published. Try again in a moment.";
@@ -1583,25 +1748,43 @@ async function renderSiteName() {
     return;
   }
   box.style.display = sdkReq ? "none" : "";
-  if (!session.entropy) {
+  const mat = siteMaterial();
+  if (!mat) {
+    const cached = cachedSiteName();
+    if (cached) {
+      // Public address is cached in the account record: a restored
+      // signer-only session shows it, published or not. Publishing
+      // and PEM export re-confirm with the passkey first.
+      if (siteNameFor !== cached) {
+        siteNameFor = cached; input.value = cached; copy.disabled = false;
+        try { siteRecord = await relay("/api/site-record/" + cached);
+          siteRecordError = false; }
+        catch (e) { siteRecord = null;
+          siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
+      }
+      $("exportSiteKey").style.display = "";
+      renderSiteState();
+      return;
+    }
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
     $("exportSiteKey").style.display = "none";
-    note.textContent = session.custodyWiped
-      ? "Unlock with your passkey to see your site address."
-      : "This account predates site derivation, so it has no site address yet.";
+    note.textContent = session.entropyKnown && !session.entropy
+      ? "This account was created before site keys. Set up your site key in Settings."
+      : "Unlock with your passkey to see your site address.";
     renderSettingsSite();
     return;
   }
-  const entropy = session.entropy;
+  const entropy = mat.material;
   if (siteNameFor === entropy && input.value) { renderSettingsSite(); return; }
   input.value = "Deriving…"; copy.disabled = true;
-  note.textContent = "Derived from your recovery phrase.";
+  note.textContent = "Derived from your seed phrase.";
   try {
     const { deriveSiteName } = await import("./site-key.js");
-    const { ipnsName } = await deriveSiteName(entropy, 0);
-    if (!session || session.entropy !== entropy) return;
+    const { ipnsName } = await deriveSiteName(entropy, 0, { label: mat.label });
+    if (!session || siteMaterial()?.material !== entropy) return;
+    cacheSiteName(ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
     $("exportSiteKey").style.display = "";
@@ -1610,10 +1793,10 @@ async function renderSiteName() {
     catch (e) { siteRecord = null;
       // 404 = honestly unpublished; anything else = unknown.
       siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
-    if (!session || session.entropy !== entropy) return;
+    if (!session || siteMaterial()?.material !== entropy) return;
     renderSiteState();
   } catch (e) {
-    if (!session || session.entropy !== entropy) return;
+    if (!session || siteMaterial()?.material !== entropy) return;
     input.value = "";
     note.textContent = "Could not derive your site address: " + e.message;
     renderSettingsSite();
@@ -1621,14 +1804,18 @@ async function renderSiteName() {
 }
 async function publishHelloSite() {
   const btn = $("publishSite"), note = $("siteNote");
-  if (!session || !session.entropy) return;
+  if (!session) return;
+  if (!siteMaterial() && !(await requireCustody())) return;
+  const mat = siteMaterial();
+  if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
   btn.disabled = true; $("settingsPublishSite").disabled = true;
   note.textContent = "Publishing…";
   $("settingsSiteNote").textContent = "Publishing…";
   try {
     const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
       await import("./site-key.js");
-    const key = await deriveSiteKey(session.entropy, 0);
+    const key = await deriveSiteKey(mat.material, 0, { label: mat.label });
+    cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
     const validity = new Date(Date.now() + 30 * 86400e3)
       .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
     const record = await signIpnsRecord(key, {
@@ -1672,7 +1859,7 @@ function setSession(s, how) {
   if (!s) profileDone = false;
   showStep();
   if (s && pairingReq) showPanel("stepPairing");
-  renderSiteName();
+  renderSiteName(); renderBackupReminder();
   applyPendingCast();
   if (s && s.fid) { refreshProfile(); handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
@@ -1812,7 +1999,8 @@ async function sessionFromBundle(plain, meta) {
            entropy: j.entropy ? A.unhex(j.entropy) : null,
            custody: meta.custody,
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
-           fid: meta.fid || null, legacyBundle: !!j.signerSeed };
+           fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
+           siteName: meta.siteName || null, siteDerivation: meta.siteDerivation || null };
   return ensureDeviceSigner(s);
 }
 
@@ -1865,7 +2053,7 @@ $("create").onclick = async () => {
     $("recovery").style.display = "block";
     createdInFlow = true; switchChooser = false;
     selectChooser = false; selectChooserDone = true;
-    setSession({ custodyPriv, signerSeed, custody, signerPub, entropy }, "create");
+    setSession({ custodyPriv, signerSeed, custody, signerPub, entropy, entropyKnown: true }, "create");
     await uploadBundle(rec);
   } catch (e) {
     log("create failed: " + e.message);
@@ -2149,9 +2337,12 @@ $("setPassphrase").onclick = async () => {
 };
 $("setPassphraseSettings").onclick = async () => {
   try {
+    if ($("settingsPassphrase").value !== $("settingsPassphrase2").value)
+      return $("keysNote").textContent = "Passphrases do not match. Type the same one twice.";
     if (!(await requireCustody())) return;
     await sealWithPassphrase($("settingsPassphrase").value);
-    $("settingsPassphrase").value = "";
+    $("settingsPassphrase").value = ""; $("settingsPassphrase2").value = "";
+    markBackup({ passphraseDoneAt: new Date().toISOString() });
     $("keysNote").textContent = "Passphrase set. It unlocks under Other ways in and is never sent to the server.";
     showPanel("stepKeys");
   } catch (e) { $("keysNote").textContent = e.message; }
@@ -2643,7 +2834,7 @@ function showPanel(id) {
       refreshProfile();
     }
   }
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepBackup"])
     $(p).style.display = p === id ? "block" : "none";
 }
 let pairingReturn = null;
@@ -2816,7 +3007,10 @@ $("publishSite").onclick = publishHelloSite;
 let exportArmed = false;
 $("exportSiteKey").onclick = async () => {
   const btn = $("exportSiteKey"), note = $("siteNote");
-  if (!session || !session.entropy) return;
+  if (!session) return;
+  if (!siteMaterial() && !(await requireCustody())) return;
+  const mat = siteMaterial();
+  if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
   if (!exportArmed) {
     exportArmed = true;
     btn.textContent = "Tap again to download site.pem";
@@ -2826,13 +3020,16 @@ $("exportSiteKey").onclick = async () => {
   }
   exportArmed = false; btn.textContent = "Export site key (PEM)";
   try {
-    const { exportSiteKeyPem } = await import("./site-key.js");
-    const pem = await exportSiteKeyPem(session.entropy, 0);
+    const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
+    const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
+    const parsed = await parseSiteKeyPem(pem);
+    const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
+    if (parsed.ipnsName !== ipnsName) throw new Error("site key PEM does not match your site address");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
     a.download = "site.pem"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    note.textContent = "site.pem downloaded. Import it into another provider to publish under the same address.";
+    note.textContent = "Verified against your site address and downloaded as site.pem. Store it in a place you trust. Import it into another provider to publish under the same address.";
   } catch (e) { note.textContent = "Export failed: " + e.message; }
 };
 
@@ -2880,6 +3077,8 @@ $("downloadBundle").onclick = () => {
     "with your recovery code, then create a passkey on that device.";
 };
 $("copyBundle").onclick = async () => {
+  setTimeout(() => { $("bundleOut").value = ""; $("bundleOut").style.display = "none";
+    $("copyBundle").style.display = "none"; }, 120000);
   $("bundleOut").select();
   try { await navigator.clipboard.writeText($("bundleOut").value);
     $("keysNote").textContent = "Bundle copied.";
@@ -2916,7 +3115,8 @@ async function verifyRecovery(secret) {
         rec.recoveryVerifiedGen = rec.recoveryGen || 1;
         save(rec);
         if (session && session.signerSeed) uploadBundle(rec);
-        renderRecoveryCheck();
+        
+renderRecoveryCheck();
         return true;
       }
     } catch (e) {} finally { if (plain) plain.fill(0); }
@@ -2941,6 +3141,153 @@ $("recoveryCheck").onclick = async () => {
   note.textContent = ok ? "That works. It opens this account."
     : "That did not open this account. Check for typos, or generate a new code below.";
 };
+// ---- Backup state: verified, not just shown. Completed steps
+// disappear; skipping leaves a gentle reminder until done. ----
+function renderSettingsBackupRow() {
+  const pem = $("settingsExportPem"), note = $("settingsBackupNote");
+  if (!pem) return;
+  const ready = !!(cachedSiteName() || siteMaterial());
+  pem.disabled = !ready;
+  note.textContent = ready ? ""
+    : session && session.entropyKnown && !session.entropy
+      ? "Set up your site key above to enable site key export. Account backup and recovery check still work."
+      : "Unlock to enable site key export. Account backup and recovery check still work.";
+}
+function backupState(rec) { return (rec && rec.backup) || {}; }
+function recoveryVerifiedNow(rec) {
+  return !!(rec && rec.recoveryVerifiedAt &&
+    (rec.recoveryVerifiedGen || 1) === (rec.recoveryGen || 1));
+}
+function backupComplete(rec) {
+  rec = rec || load(); if (!rec) return true;
+  const b = backupState(rec);
+  return !!(b.completedAt || (rec.passphraseSealed && recoveryVerifiedNow(rec) && b.pemDone));
+}
+function markBackup(patch) {
+  const rec = load(); if (!rec) return;
+  rec.backup = { ...backupState(rec), ...patch };
+  if (backupComplete(rec) && !rec.backup.completedAt)
+    rec.backup.completedAt = new Date().toISOString();
+  save(rec); if (session && session.signerSeed) uploadBundle(rec);
+  renderBackupReminder();
+}
+function renderBackupReminder() {
+  const rec = load(), done = backupComplete(rec);
+  const r = $("backupReminder"); if (r) r.style.display = done || !rec || !rec.fid ? "none" : "block";
+  const st = $("backupStatus");
+  if (st) st.textContent = done
+    ? "Backup verified" + (backupState(rec).completedAt ? " " + backupState(rec).completedAt.slice(0,10) : "") + ". Passphrase, recovery code and site key PEM saved."
+    : "Backup not finished. Verify your passphrase, recovery code and site key PEM before this device is your only copy.";
+  const btn = $("backupOpen"); if (btn) btn.style.display = done ? "none" : "";
+}
+function renderBackupStep() {
+  const rec = load(); if (!rec) return;
+  const b = backupState(rec);
+  const step = !rec.passphraseSealed ? "backupPass"
+    : !recoveryVerifiedNow(rec) ? "backupCode"
+    : siteMaterial() && !b.pemDone ? "backupPem" : "backupDone";
+  for (const id of ["backupPass","backupCode","backupPem","backupDone"])
+    $(id).style.display = id === step ? "block" : "none";
+  $("backupSkip").style.display = step === "backupDone" ? "none" : "";
+  if (step === "backupCode") $("backupCodeOut").textContent = $("codeOut").textContent || "";
+  if (step === "backupDone") markBackup({});
+  renderBackupReminder();
+}
+async function openBackup() {
+  if (!session || !session.fid) return log("unlock your account first");
+  if (!(await requireCustody())) return;
+  backupSkippedThisFlow = false;
+  $("noPrf").style.display = "none"; $("recovery").style.display = "none";
+  showPanel("stepBackup"); renderBackupStep();
+  $("stepBackup").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("backupOpen").onclick = openBackup;
+$("settingsBackupOpen").onclick = openBackup;
+$("settingsExportPem").onclick = () => $("exportSiteKey").click();
+$("settingsRecoveryCheckOpen").onclick = () => {
+  const box = $("recoveryCheckBox"); box.open = true;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+  $("recoveryCheckInput").focus();
+};
+$("settingsSiteUnlock").onclick = async () => {
+  if (await requireCustody()) renderSiteName();
+};
+$("settingsSiteSetup").onclick = async () => {
+  if (!session) return;
+  if (!session.custodyPriv && !(await requireCustody())) return;
+  if (session.entropy) { renderSiteName(); return; }
+  // Legacy bundle, proven no entropy after unlock: derive the site
+  // branch from the custody key with its own domain label. Same
+  // custody (seed phrase recovery included) -> same address, forever.
+  // Only runs when no entropy branch exists, so a published entropy
+  // site address can never be replaced by this path.
+  session.siteDerivation = "custody-legacy-v1";
+  siteNameFor = null;
+  await renderSiteName();
+  log("site key set up from account key (legacy derivation)");
+};
+$("backupOpenHome").onclick = openBackup;
+$("backupPassSet").onclick = async () => {
+  const a = $("backupPassphrase").value, b = $("backupPassphrase2").value;
+  if (a !== b) { $("backupPassNote").textContent = "Passphrases do not match. Type the same one twice."; return; }
+  try {
+    await sealWithPassphrase(a);
+    $("backupPassphrase").value = ""; $("backupPassphrase2").value = "";
+    markBackup({ passphraseDoneAt: new Date().toISOString() });
+    renderBackupStep();
+  } catch (e) { $("backupPassNote").textContent = e.message; }
+};
+$("backupCodeCheck").onclick = async () => {
+  const input = $("backupCodeInput"), note = $("backupCodeNote");
+  note.textContent = "Checking…";
+  const ok = await verifyRecovery(input.value).catch(() => false);
+  input.value = "";
+  if (ok) { $("codeOut").textContent = ""; $("backupCodeOut").textContent = "";
+    note.textContent = "Saved right. Recovery works for this account."; renderBackupStep(); }
+  else note.textContent = "That does not match. Save the code in a place you trust, then type it back exactly.";
+};
+async function verifiedSitePem() {
+  const mat = siteMaterial();
+  if (!mat) throw new Error("set up your site key in Settings first");
+  const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
+  const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
+  const parsed = await parseSiteKeyPem(pem);
+  const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
+  if (parsed.ipnsName !== ipnsName) throw new Error("site key PEM does not match your site address");
+  $("backupPemAddr").textContent = ipnsName;
+  backupPemVerified = true;
+  $("backupPemSaved").disabled = false;
+  return pem;
+}
+$("backupPemDownload").onclick = async () => {
+  try {
+    const pem = await verifiedSitePem();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
+    a.download = "site.pem"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $("backupPemNote").textContent = "Verified: this site key PEM matches your site address. Downloaded as site.pem. Confirm below once it is stored in a place you trust.";
+  } catch (e) { $("backupPemNote").textContent = "Export failed: " + e.message; }
+};
+$("backupPemCopy").onclick = async () => {
+  try {
+    const pem = await verifiedSitePem();
+    await navigator.clipboard.writeText(pem);
+    $("backupPemNote").textContent = "Verified and copied. Paste it into a place you trust, then confirm below. Clear your clipboard after.";
+  } catch (e) { $("backupPemNote").textContent = "Copy failed: " + e.message; }
+};
+$("backupPemSaved").onclick = () => {
+  if (!backupPemVerified) return;
+  markBackup({ pemDone: true, pemDoneAt: new Date().toISOString() });
+  renderBackupStep();
+};
+$("backupSkip").onclick = async () => {
+  if (!(await askConfirm("Skip backup for now?\n\nIf this device and its passkey are lost before backup is verified, your encrypted bundle cannot be opened and your account and site are lost. Hyperpass cannot reset them. A reminder stays in Settings until backup is done."))) return;
+  backupSkippedThisFlow = true;
+  markBackup({ skippedAt: new Date().toISOString() });
+  showPanel("stepHome"); showStep(); renderBackupReminder();
+};
+$("backupFinish").onclick = () => { showPanel("stepHome"); showStep(); renderBackupReminder(); };
 $("codeCheck").onclick = async () => {
   const input = $("codeCheckInput"), note = $("codeCheckNote");
   note.textContent = "Checking…";
@@ -2984,9 +3331,11 @@ $("exportKeys").onclick = async () => {
   if (!session) return;
   if (!(await requireCustody())) return;
   if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
-  const phrase = await mnemonicFromEntropy(session.entropy || session.custodyPriv);
+  const phrase = session.entropy
+    ? await mnemonicFromEntropy(session.entropy) : null;
   $("keysOut").value =
-    "Seed phrase (24 words):\n" + phrase + "\n\n" +
+    (phrase ? "Seed phrase (24 words):\n" + phrase + "\n\n"
+      : "No seed phrase for this legacy account: it predates seed-phrase derivation. Use the custody private key below for another client.\n\n") +
     "FID: " + (session.fid || "not registered") + "\n" +
     "Custody address: " + session.custody + "\n" +
     "Custody private key: 0x" + A.hex(session.custodyPriv) + "\n" +

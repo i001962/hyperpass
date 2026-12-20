@@ -184,6 +184,76 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     verified.note.includes("Saved right") && verified.codeCleared);
   check("recovery verified stamp persists in bundle record",
     verified.stamp && verified.status.includes("Recovery checked"));
+
+  // 3b2. FTUE backup: skip keeps reminder, passphrase confirm +
+  // quality gate, PEM verified parse/k51, completed clears reminder.
+  {
+    await page.evaluate(() => { showPanel("stepKeys"); });
+    await page.evaluate(() => document.getElementById("backupOpen").click());
+    await page.waitForFunction(() =>
+      document.getElementById("stepBackup").style.display !== "none" &&
+      document.getElementById("backupPass").style.display !== "none",
+      null, { timeout: 10000 }).catch(() => {});
+    check("backup opens at passphrase step", await page.evaluate(() =>
+      document.getElementById("backupPass").style.display !== "none"));
+    await page.screenshot({ path: process.env.HOME +
+      "/workspace/your_files/croptop-extensions/hyperpass-backup-ftue.png" });
+    await page.click("#backupSkip");
+    await page.waitForTimeout(300);
+    await page.evaluate(() => document.getElementById("confirmYes").click());
+    await page.waitForTimeout(300);
+    check("skip warning leaves persistent reminder", await page.evaluate(() =>
+      document.getElementById("backupReminder").style.display !== "none" &&
+      !!JSON.parse(localStorage.getItem("hs-auth-v1")).backup?.skippedAt));
+    await page.evaluate(() => document.getElementById("backupOpenHome").click());
+    await page.waitForTimeout(300);
+    await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
+    await page.fill("#backupPassphrase2", "lantern velvet harbor different");
+    await page.click("#backupPassSet");
+    check("passphrase mismatch fails", await page.evaluate(() =>
+      document.getElementById("backupPassNote").textContent.includes("do not match")));
+    await page.fill("#backupPassphrase", "short");
+    await page.fill("#backupPassphrase2", "short");
+    await page.click("#backupPassSet");
+    await page.waitForTimeout(300);
+    check("weak passphrase fails quality gate", await page.evaluate(() =>
+      /16\+|too common/.test(document.getElementById("backupPassNote").textContent)));
+    await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
+    await page.fill("#backupPassphrase2", "lantern velvet harbor cactus");
+    await page.click("#backupPassSet");
+    await page.waitForFunction(() =>
+      document.getElementById("backupPem").style.display !== "none",
+      null, { timeout: 15000 }).catch(() => {});
+    check("passphrase set advances to PEM (recovery already verified)",
+      await page.evaluate(() =>
+        document.getElementById("backupPem").style.display !== "none"));
+    const dlPromise = page.waitForEvent("download", { timeout: 10000 });
+    await page.click("#backupPemDownload");
+    const dl = await dlPromise;
+    const pemPath = "/tmp/hyperpass-harness-site.pem";
+    await dl.saveAs(pemPath);
+    const pem = fs.readFileSync(pemPath, "utf8");
+    const { parseSiteKeyPem } = await import("../site-key.js");
+    const parsed = await parseSiteKeyPem(pem);
+    const shown = await page.evaluate(() =>
+      document.getElementById("backupPemAddr").textContent.trim());
+    check("PEM parses and k51 matches displayed site address",
+      parsed.ipnsName === shown && /^k51/.test(shown), shown.slice(0, 16));
+    check("wrong PEM rejected", await parseSiteKeyPem(
+      "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n")
+      .then(() => false, () => true));
+    await page.screenshot({ path: process.env.HOME +
+      "/workspace/your_files/croptop-extensions/hyperpass-backup-pem.png" });
+    await page.click("#backupPemSaved");
+    await page.waitForTimeout(300);
+    check("backup completed clears reminder", await page.evaluate(() => {
+      const rec = JSON.parse(localStorage.getItem("hs-auth-v1"));
+      return !!rec.backup?.completedAt && !!rec.backup?.pemDone &&
+        document.getElementById("backupReminder").style.display === "none" &&
+        document.getElementById("backupDone").style.display !== "none";
+    }));
+    await page.click("#backupFinish");
+  }
   const life = await page.evaluate(() => {
     const dump = JSON.stringify({ ...localStorage }) +
       JSON.stringify({ ...sessionStorage });
@@ -543,6 +613,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("consent shows already-granted scopes locked",
     auth.includes('"Already allowed"') && auth.includes("cb.disabled = granted") &&
     auth.includes("cb.dataset.granted"));
+  check("all-granted signer renewal never re-asks permissions",
+    auth.includes("Nothing new is being allowed") &&
+    auth.includes("still allowed until") &&
+    auth.includes('askScopeConsent(app, [], LABEL,') &&
+    auth.includes('"consent-required:"'));
+  check("expired and new permissions named with reason",
+    auth.includes('"Permission expired: "') &&
+    auth.includes("is asking for a new permission: "));
+  check("relay liveness failure keeps cached signer",
+    auth.includes("signer liveness check failed, reusing cached signer") &&
+    auth.includes('signerState = "unknown"; cachedLive = true'));
+  check("grant key binds proven origin with legacy fallback",
+    auth.includes("return callerOrigin() + \"|\" + app") &&
+    auth.includes("legacy referrer-keyed grant"));
   check("consent duration does not extend existing grants",
     auth.includes("if (!sdkGranted(app, scope))") &&
     auth.includes("keep their current expiry"));
@@ -904,6 +988,72 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const copied = await pP.evaluate(() => navigator.clipboard.readText());
   check("settings site copy puts link on clipboard with status",
     copied === sitePub.href, copied);
+  // Profile card: name top, signed-in dot with text label, FID once.
+  const card = await pP.evaluate(() => {
+    renderProfileSettings({ display: "New Name", pfp: "" });
+    const keys = document.getElementById("stepKeys").textContent;
+    return { who: document.getElementById("settingsProfileWho").textContent,
+      status: document.getElementById("settingsSignedIn").textContent.trim(),
+      aria: document.getElementById("settingsSignedIn").getAttribute("aria-label"),
+      fid: document.getElementById("settingsProfileFid").textContent,
+      fidCount: (keys.match(/FID 4294967999/g) || []).length,
+      backupRow: ["settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
+        .every(id => document.getElementById(id).offsetParent !== null) };
+  });
+  check("profile card: name, signed-in label, FID once, backup row visible",
+    card.who === "New Name" && card.status === "Signed in" &&
+    card.aria === "Signed in" && card.fid === "FID 4294967999" &&
+    card.fidCount === 1 && card.backupRow, JSON.stringify(card));
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
+  // Restored signer-only session: cached public k51 shows unpublished,
+  // never the false "predates" label.
+  state.siteRecord = null;
+  const restored = await pP.evaluate(async () => {
+    const name = document.getElementById("siteName").value;
+    session = { fid: 4294967999, custody: session.custody,
+      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      custodyPriv: null, entropy: null, siteName: name };
+    siteNameFor = null;
+    await renderSiteName();
+    return { name, shown: document.getElementById("siteName").value,
+      addr: document.getElementById("settingsSiteAddrPlain").textContent,
+      note: document.getElementById("settingsSiteNote").textContent,
+      publish: document.getElementById("settingsPublishSite").style.display,
+      pemDisabled: document.getElementById("settingsExportPem").disabled };
+  });
+  check("restored session shows cached k51 unpublished, no predates label",
+    restored.shown === restored.name && restored.addr.startsWith("k51") &&
+    /Not published yet/.test(restored.note) && restored.publish !== "none" &&
+    !restored.pemDisabled, JSON.stringify(restored));
+  // True legacy bundle: proven no entropy after unlock -> setup derives
+  // deterministically from custody, binding cached, PEM enabled.
+  const legacy = await pP.evaluate(async () => {
+    localStorage.removeItem("hs-auth-v1");
+    session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000cd",
+      signerSeed: session.signerSeed, signerPub: session.signerPub,
+      custodyPriv: A.rand(32), entropy: null, entropyKnown: true };
+    siteNameFor = null;
+    document.getElementById("siteName").value = "";
+    await renderSiteName();
+    const setupShown = document.getElementById("settingsSiteSetup").style.display;
+    const pemBefore = document.getElementById("settingsExportPem").disabled;
+    await document.getElementById("settingsSiteSetup").onclick();
+    const name1 = document.getElementById("siteName").value;
+    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
+    siteNameFor = null; session.siteName = null;
+    await renderSiteName();
+    return { setupShown, pemBefore, name1,
+      name2: document.getElementById("siteName").value,
+      derivation: session.siteDerivation,
+      pemAfter: document.getElementById("settingsExportPem").disabled,
+      note: document.getElementById("settingsSiteNote").textContent };
+  });
+  check("legacy no-entropy: setup offered, PEM honest-disabled, deterministic k51",
+    legacy.setupShown !== "none" && legacy.pemBefore &&
+    /^k51[0-9a-z]{50,}$/.test(legacy.name1) && legacy.name1 === legacy.name2 &&
+    legacy.derivation === "custody-legacy-v1" && !legacy.pemAfter &&
+    /Not published yet/.test(legacy.note), JSON.stringify(legacy));
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-legacy-site.png") });
   const xss = await pP.evaluate(async () => {
     const payload = "<img src=x onerror=window.__xss=1>";
     renderProfileSettings({ display: payload, pfp: "javascript:alert(1)" });
@@ -1001,13 +1151,59 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     await pE.evaluate(() =>
       document.getElementById("confirmBox").style.display === "none"));
   for (const [pageName, needle] of [["help", "One ID, many apps"],
-      ["privacy", "sealed bundle ciphertext"], ["terms", "What you post is public"]]) {
+      ["privacy", "cannot open that copy"], ["terms", "What you post is public"]]) {
     const r = await fetch(base + "/" + pageName + ".html");
     const text = await r.text();
     check(pageName + " page 200 with plain statement",
       r.status === 200 && text.includes(needle) &&
       text.includes("close this tab to return"), String(r.status));
   }
+  // Signer-renewal screen: reason first, no checkboxes, no Allow.
+  const renewal = await pE.evaluate(async () => {
+    window.__renewal = askScopeConsent("test-app", [],
+      { "cast.publish": "Post casts for you" },
+      "Your permissions for test-app are still allowed until 1/1/2027. " +
+      "Nothing new is being allowed.");
+    await new Promise(r => setTimeout(r, 300));
+    const out = {
+      text: document.getElementById("confirmText").textContent,
+      checks: document.querySelectorAll("#confirmScopes input").length,
+      yes: document.getElementById("confirmYes").textContent };
+    document.getElementById("confirmYes").click();
+    out.result = await window.__renewal;
+    return out;
+  });
+  check("renewal screen: reason, no checkboxes, Continue not Allow",
+    renewal.text.includes("still allowed") &&
+    renewal.text.includes("Nothing new is being allowed") &&
+    renewal.checks === 0 && renewal.yes === "Continue" &&
+    renewal.result && renewal.result.scopes.length === 0,
+    JSON.stringify(renewal));
+  // One new scope beside granted: reason names it, granted locked.
+  const mixed = await pE.evaluate(async () => {
+    const grants = {};
+    grants["unknown|test-app|cast.publish|" + session.custody] =
+      Date.now() + 86400000;
+    localStorage.setItem("hp-grants", JSON.stringify(grants));
+    window.__mixed = askScopeConsent("test-app",
+      ["cast.publish", "link.follow"],
+      { "cast.publish": "Post casts for you",
+        "link.follow": "Follow accounts for you" },
+      "test-app is asking for a new permission: Follow accounts for you.");
+    await new Promise(r => setTimeout(r, 300));
+    const rows = [...document.querySelectorAll("#confirmScopes label")]
+      .map(r => r.textContent);
+    const out = { rows,
+      text: document.getElementById("confirmText").textContent,
+      yes: document.getElementById("confirmYes").textContent };
+    document.getElementById("confirmNo").click();
+    await window.__mixed;
+    return out;
+  });
+  check("new scope consent names reason, granted row Already allowed",
+    mixed.text.includes("new permission: Follow accounts") &&
+    mixed.rows.some(r => r.includes("Already allowed")) &&
+    mixed.yes === "Allow", JSON.stringify(mixed));
   await pE.goto(base + "/privacy.html");
   await pE.waitForTimeout(300);
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-privacy.png") });

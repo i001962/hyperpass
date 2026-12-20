@@ -17,12 +17,14 @@ footer{display:flex;gap:18px;justify-content:center;margin:36px 0 0;font-size:13
 <p>Plain version. Hyperpass is experimental software, not a finished
 consumer service.</p>
 <h2>What Hyperpass stores</h2>
-<p>Your account keys are sealed with your passkey in your browser. The
-Hyperpass server stores only the sealed bundle ciphertext, so you can
-recover on another device. It cannot open it. Your passkey, recovery
-code, and passphrase never leave your device.</p>
+<p>Your account is kept in an encrypted bundle in your browser.
+Hyperpass also holds a copy of your encrypted bundle for convenience, so
+you can sign in on another device. Hyperpass cannot open that copy.
+Your passkey opens the encrypted bundle on your device. Your recovery
+code or your passphrase can each open a copy of the encrypted bundle.</p>
 <h2>What apps get</h2>
-<p>Apps never see your keys. When you approve an app, it gets signatures
+<p>Apps never see your seed phrase, custody private key, or site key
+PEM. When you approve an app, it gets signatures
 for only the permissions you allowed, on that device and browser, until
 the time you chose ends or you revoke them in Settings.</p>
 <h2>What is public</h2>
@@ -34,8 +36,13 @@ network, including people who do not use Hyperpass.</p>
 sell your data. The server still sees ordinary connection details, such
 as your IP address, when your browser talks to it.</p>
 <h2>Recovery is your responsibility</h2>
-<p>There is no password reset. If you lose your passkey and your recovery
-code or passphrase, your account cannot be recovered.</p>
+<p>Hyperpass cannot reset your account for you. Store your recovery
+code, passphrase, seed phrase, custody private key, and site key PEM in
+a place you trust.
+If you lose your passkey and also lose both your recovery code and
+passphrase, Hyperpass cannot open your encrypted bundle or recover your
+account. Your seed phrase or custody private key can recover custody in
+other clients. Your site key PEM controls your site address only.</p>
 <p><a href="/auth.html">Back to Hyperpass</a>. If you came from an app,
 close this tab to return to it.</p>
 <footer><a href="/help.html">Help</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></footer>
