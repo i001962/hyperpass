@@ -204,6 +204,78 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     src.includes("navigator.storage.persist()"));
 }
 
+// 3c. Chooser redesign: sign-in intent leads with Continue as
+// <name>, Create is a quiet row, recover visible, one signed-in
+// statement. Create intent leads with Create. Signed-out leads
+// with Create and shows no chooser rows.
+{
+  await page.evaluate(() => {
+    const fid = session.fid;
+    const profiles = {}; profiles[fid] = { display: "PublicProof" };
+    profiles[4163] = { display: "Kevin" };
+    localStorage.setItem("hp-profiles", JSON.stringify(profiles));
+    const accts = JSON.parse(localStorage.getItem("hp-accounts") || "[]");
+    accts.push({ fid: 4163, custody: "0x" + "11".repeat(20),
+      credentialId: "AAAA" });
+    localStorage.setItem("hp-accounts", JSON.stringify(accts));
+    switchAccount();
+  });
+  await page.waitForTimeout(400);
+  const ch = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("#accountSwitch .acctRow")];
+    const vis = id => { const e = document.getElementById(id);
+      return e && e.offsetParent !== null; };
+    return { rows: rows.map(r => r.textContent.replace(/\s+/g, " ").trim()),
+      firstPrimary: rows[0] && !rows[0].classList.contains("secondary"),
+      createSecondary: document.getElementById("create").classList.contains("secondary"),
+      createVisible: vis("create"), unlockText: document.getElementById("unlock").textContent,
+      recoverVisible: vis("recoverRow"),
+      statusHidden: document.getElementById("statusLine").offsetParent === null,
+      headline: document.getElementById("authHeadline").textContent };
+  });
+  check("chooser Continue as name primary, FID small",
+    ch.firstPrimary && ch.rows[0].includes("Continue as PublicProof") &&
+    ch.rows[0].includes("FID"), JSON.stringify(ch.rows));
+  check("chooser other account selectable row with name",
+    ch.rows.some(r => r.includes("Kevin") && r.includes("FID 4163")));
+  check("chooser Create quiet secondary, never primary in sign-in",
+    ch.createVisible && ch.createSecondary);
+  check("chooser Pick existing passkey + Recover rows visible",
+    ch.unlockText === "Pick existing passkey" && ch.recoverVisible);
+  check("chooser one signed-in statement (status hidden)",
+    ch.statusHidden && ch.headline === "Choose an account");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/chooser-signin.png" });
+  await page.evaluate(() => startCreateNew());
+  await page.waitForTimeout(300);
+  const ci = await page.evaluate(() => ({
+    createPrimary: !document.getElementById("create").classList.contains("secondary"),
+    createText: document.getElementById("create").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    rows: document.querySelectorAll("#accountSwitch .acctRow").length,
+    statusHidden: document.getElementById("statusLine").offsetParent === null }));
+  check("create intent leads with Create primary",
+    ci.createPrimary && ci.createText === "Create a new ID" && ci.rows === 0);
+  check("create intent one existing-account line",
+    ci.intro.includes("signed in as PublicProof") && ci.statusHidden, ci.intro);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/chooser-create.png" });
+  const ctxS = await browser.newContext();
+  const pS = await ctxS.newPage();
+  pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pS.goto(base + "/auth");
+  await pS.waitForTimeout(600);
+  const so = await pS.evaluate(() => ({
+    createPrimary: !document.getElementById("create").classList.contains("secondary"),
+    recoverHidden: document.getElementById("recoverRow").offsetParent === null,
+    rows: document.querySelectorAll("#accountSwitch .acctRow").length }));
+  check("signed-out leads with Create, no chooser rows",
+    so.createPrimary && so.recoverHidden && so.rows === 0);
+  await ctxS.close();
+}
+
 // 4. Stored-XSS regression (2026-12-17): a malicious app name stored in
 // signer labels must render as text on the ID page, never execute.
 // Also covers the expires-soon attention strip.
@@ -486,7 +558,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     auth.includes('"Use existing ID instead"') &&
     !auth.includes("Replace it? The old keys are gone"));
   check("switcher offers Create a new ID beside existing accounts",
-    auth.includes('c.textContent = "Create a new ID"') &&
+    auth.includes('choosingAny ? "secondary" : ""') &&
     auth.includes("function startCreateNew()") &&
     sdk.includes('connectPrompt("create_account")'));
   check("sdk request parsed before SDK_SILENT derived",

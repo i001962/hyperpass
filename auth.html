@@ -56,6 +56,15 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
  border:1px solid var(--hp-border);border-radius:16px;padding:20px;margin:16px 0}
 #confirmText{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hp-fg);font-size:15px;margin-top:0}
 summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
+button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
+ border-radius:14px;padding:10px 14px}
+.acctAvatar{width:36px;height:36px;border-radius:50%;flex:none;
+ display:flex;align-items:center;justify-content:center;overflow:hidden;
+ background:var(--hp-surface2);color:var(--hp-fg);font-weight:600;font-size:14px}
+.acctAvatar img{width:100%;height:100%;object-fit:cover}
+.acctMeta{display:flex;flex-direction:column;min-width:0}
+.acctName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acctFid{font-size:12px;font-weight:400;opacity:.75}
 body.consent .brand{margin-bottom:16px}
 body.consent .appbrand{width:36px;height:36px;margin-bottom:10px}
 body.consent h1{font-size:22px;margin-bottom:14px}
@@ -72,10 +81,11 @@ details{margin:10px 0}
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hyperpass ID</b></p>
 <p id="ftueNote">One ID for every app, protected by your passkey.</p>
+<div id="accountSwitch"></div>
 <button id="create">Create my Hyperpass ID</button>
 <button id="unlock" class="secondary">I already have a Hyperpass ID</button>
+<button id="recoverRow" class="secondary" style="display:none">Recover account</button>
 <button id="haveElsewhere" class="secondary">My Hyperpass ID is on another device</button>
-<div id="accountSwitch"></div>
 <button id="switchAccount" class="secondary">Use a different account</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
@@ -231,7 +241,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-0914";
+const APP_VERSION = "v2026.12.20-0919";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1161,6 +1171,7 @@ function showStep() {
   const accountMode = location.hash.includes("account=1");
   const stage = currentPanel === "stepPairing" ? "stepPairing"
     : session && !session.fid ? "stepRegister"
+    : (switchChooser || (selectChooser && !selectChooserDone)) ? "stepStart"
     : wantsCreate() && !createdInFlow ? "stepStart"
     : sdkStage === "consent" ? "none"
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
@@ -1175,34 +1186,35 @@ function showStep() {
   const known = hasBundle || knownAccounts().length > 0;
   const creating = wantsCreate() && !createdInFlow;
   const choosing = selectChooser && !selectChooserDone;
+  const choosingAny = choosing || switchChooser;
   $("unlock").style.display = "block";
-  // Create is obvious when intent is create or the switcher is open.
-  // It used to hide whenever a bundle existed, trapping people who
-  // already had a passkey in existing-account land.
-  $("create").style.display = (creating || choosing || !known) ? "" : "none";
-  if (switchChooser) $("unlock").style.display = "none";
-  $("create").className = "";
+  // Intent decides hierarchy. Sign-in intent: account rows lead,
+  // Create is a quiet row, never primary. Create intent: Create
+  // leads. Signed-out first run: Create leads.
+  $("create").style.display = (creating || choosingAny || !known) ? "" : "none";
+  $("create").className = choosingAny ? "secondary" : "";
+  $("recoverRow").style.display = choosingAny ? "" : "none";
+  if (choosingAny) { $("recovery").style.display = "none";
+    $("noPrf").style.display = "none"; }
   $("create").textContent = known
     ? "Create a new ID" : "Create my Hyperpass ID";
-  $("ftueNote").style.display = "";
+  $("ftueNote").style.display = choosingAny ? "none" : "";
   $("ftueNote").textContent = creating
     ? "A separate ID with its own passkey. Your existing ID stays as it is."
-    : choosing ? "Pick existing passkey, recover account, or create a new ID."
     : known ? "Pick an account, or create a separate new ID."
     : "One ID for every app, protected by your passkey.";
   $("unlock").textContent = creating
     ? "Use existing ID instead"
-    : choosing ? "Pick existing passkey"
+    : choosingAny ? "Pick existing passkey"
     : known ? "Continue with passkey" : "I already have a Hyperpass ID";
-  $("unlock").className = choosing ? "secondary" : "";
+  $("unlock").className = (choosingAny || creating || !known) ? "secondary" : "";
   $("haveElsewhere").style.display = (known || creating) ? "none" : "";
   $("otherWays").style.display =
-    (sdkReq && sdkStage !== "account-options") || creating ? "none" : "";
+    (sdkReq && sdkStage !== "account-options") || creating || choosingAny
+    ? "none" : "";
   $("otherWays").querySelector("summary").textContent =
-    choosing ? "Recover account" : "Other ways in";
-  $("startTitle").innerHTML = creating
-    ? "<b>Create a new ID</b>"
-    : (switchChooser || choosing) ? "<b>Choose an account</b>"
+    choosingAny ? "Recover account" : "Other ways in";
+  $("startTitle").innerHTML = creating || choosingAny ? ""
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
     : sdkReq && known
@@ -1214,7 +1226,8 @@ function showStep() {
       ? "Create a new ID" : "Continue to " + appName;
     $("authIntro").textContent = creating
       ? (session && session.fid
-        ? "You're signed in as FID " + session.fid +
+        ? "You're signed in as " +
+          accountName({ fid: session.fid }) +
           ". This creates a separate ID for " + appName + "."
         : known
         ? "You already have an ID on this device. This creates a separate ID for " +
@@ -1226,31 +1239,42 @@ function showStep() {
       ? "Choose what " + appName + " can do."
       : sdkStage === "passkey"
       ? "Confirm with your passkey to allow " + appName + "."
-      : session && session.fid
-      ? "Signed in to Hyperpass as FID " + session.fid + "."
       : appName + " wants to use your Hyperpass account.";
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "Account settings";
     $("authIntro").textContent = session && session.fid
       ? "FID " + session.fid : "Unlock to manage your account.";
   } else {
-    $("authHeadline").textContent = hasBundle
-      ? "Welcome back" : "Create your Hyperpass ID";
-    $("authIntro").textContent = hasBundle
+    $("authHeadline").textContent = choosingAny ? "Choose an account"
+      : creating ? "Create a new ID"
+      : hasBundle ? "Welcome back" : "Create your Hyperpass ID";
+    $("authIntro").textContent = choosingAny
+      ? "Pick an account to continue."
+      : creating
+      ? (session && session.fid
+        ? "You're signed in as " + accountName({ fid: session.fid }) +
+          ". This creates a separate ID."
+        : "A separate ID with its own passkey.")
+      : hasBundle
       ? (session ? "Signed in." : "Unlock to continue.")
       : "One passkey gets you a Hypersnap account you own.";
   }
   $("startHint").textContent = "";
   renderAccountSwitch();
-  $("statusLine").style.display = !session ? "none" : "";
+  // One signed-in statement max: statusLine, and not in the
+  // chooser (account rows say it) or create intent (intro says it).
+  $("statusLine").style.display =
+    (!session || choosingAny || creating) ? "none" : "";
   $("statusLine").textContent = !session ? ""
     : !session.fid ? "Keys ready. One step left: register."
-    : "Signed in as FID " + session.fid;
+    : "Signed in as " + accountName({ fid: session.fid }) +
+      " · FID " + session.fid;
 }
 async function refreshProfile() {
   if (!session || !session.fid) return;
   try {
     const r = await nodeProfile(session.fid);
+    rememberProfile(session.fid, r.profile);
     profileDone = !!(r.profile && r.profile.display);
     const xs = $("xStatus");
     if (xs) xs.textContent = r.profile && r.profile.twitter
@@ -1673,28 +1697,77 @@ $("haveElsewhere").onclick = () => {
   $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
   $("bringAccount").click();
 };
+// Account labels: name + avatar from profile reads, cached so the
+// chooser renders instantly next time. Raw FID is never the label.
+const profileFetchTried = new Set();
+function cachedProfile(fid) {
+  try { return (JSON.parse(localStorage.getItem("hp-profiles") || "{}"))[fid] || null; }
+  catch (e) { return null; }
+}
+function rememberProfile(fid, profile) {
+  if (!fid || !profile) return;
+  try {
+    const all = JSON.parse(localStorage.getItem("hp-profiles") || "{}");
+    all[fid] = { display: profile.display || null, pfp: profile.pfp || null,
+      username: profile.username || null };
+    localStorage.setItem("hp-profiles", JSON.stringify(all));
+  } catch (e) {}
+}
+function accountName(a) {
+  const pr = a && a.fid ? cachedProfile(a.fid) : null;
+  return (pr && (pr.display || pr.username)) || "Hyperpass ID";
+}
+function fetchAccountProfiles(accounts) {
+  for (const a of accounts) {
+    if (!a.fid || cachedProfile(a.fid) || profileFetchTried.has(a.fid)) continue;
+    profileFetchTried.add(a.fid);
+    nodeProfile(a.fid).then(r => { rememberProfile(a.fid, r.profile);
+      if (selectChooser || switchChooser) renderAccountSwitch();
+    }).catch(() => {});
+  }
+}
 function renderAccountSwitch() {
   const box = $("accountSwitch"); if (!box) return;
   rememberAccount(load());
   const current = load();
-  const others = (switchChooser || selectChooser) ? knownAccounts()
-    : knownAccounts().filter(a => !current || a.custody !== current.custody);
+  const choosingAny = switchChooser || selectChooser;
   box.innerHTML = "";
-  if (wantsCreate() && !createdInFlow) {
-    $("switchAccount").style.display = "none"; return;
+  if (!choosingAny || (wantsCreate() && !createdInFlow)) {
+    const oldBring = $("bringRow"); if (oldBring) oldBring.remove();
+    const others = knownAccounts()
+      .filter(a => !current || a.custody !== current.custody);
+    $("switchAccount").style.display =
+      (wantsCreate() && !createdInFlow) ||
+      (!current && !knownAccounts().length) || !others.length ? "none" : "";
+    return;
   }
-  if ((switchChooser || current || knownAccounts().length) &&
-      !selectChooser && !(wantsCreate() && !createdInFlow)) {
-    const c = document.createElement("button");
-    c.textContent = "Create a new ID";
-    c.onclick = startCreateNew;
-    box.appendChild(c);
-  }
-  for (const a of others) {
+  $("switchAccount").style.display = "none";
+  // Signed-in account first and primary: Continue as <name>.
+  // Other known accounts are selectable rows. Create, passkey
+  // picker, and recovery are quiet rows below (in showStep).
+  const accounts = knownAccounts().slice().sort((x, y) =>
+    ((session && y.custody === session.custody) ? 1 : 0) -
+    ((session && x.custody === session.custody) ? 1 : 0));
+  fetchAccountProfiles(accounts);
+  accounts.forEach((a, i) => {
+    const name = accountName(a);
+    const pr = a.fid ? cachedProfile(a.fid) : null;
     const b = document.createElement("button");
-    b.className = "secondary";
-    b.textContent = ((switchChooser || selectChooser) ? "Continue as FID " : "Switch to FID ") +
-      (a.fid || a.custody.slice(0, 10) + "...");
+    b.className = "acctRow" + (i === 0 ? "" : " secondary");
+    const av = document.createElement("span"); av.className = "acctAvatar";
+    if (pr && pr.pfp) {
+      const img = document.createElement("img");
+      img.src = pr.pfp; img.alt = "";
+      img.onerror = () => { av.textContent = name.slice(0, 1).toUpperCase(); };
+      av.appendChild(img);
+    } else av.textContent = name.slice(0, 1).toUpperCase();
+    const meta = document.createElement("span"); meta.className = "acctMeta";
+    const nm = document.createElement("span"); nm.className = "acctName";
+    nm.textContent = (i === 0 ? "Continue as " : "") + name;
+    const fd = document.createElement("span"); fd.className = "acctFid";
+    fd.textContent = a.fid ? "FID " + a.fid : "Not registered yet";
+    meta.append(nm, fd);
+    b.append(av, meta);
     b.onclick = async () => {
       log("switching account to FID " + (a.fid || "?"));
       switchChooser = false;
@@ -1703,8 +1776,6 @@ function renderAccountSwitch() {
       if (session && session.custody === a.custody && session.fid) {
         showStep(); if (sdkReq) handleSdkReq(); return;
       }
-      // Restore this device's cached signer session for that
-      // account when present; passkey unlock is the fallback.
       try {
         const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
         const cached = all[a.custody];
@@ -1723,22 +1794,21 @@ function renderAccountSwitch() {
       session = null; setSession(null);
       const ok = await unlockWithPasskey(a.credentialId)
         .catch(e => { log("switch unlock failed: " + e.message); return false; });
-      if (!ok) { switchChooser = true; renderAccountSwitch(); }
+      if (!ok) { switchChooser = true; showStep(); }
     };
     box.appendChild(b);
-  }
-  $("switchAccount").style.display =
-    (switchChooser || others.length || (!current && !knownAccounts().length)) ? "none" : "";
-  if (!current && !knownAccounts().length) return;
+  });
+  const oldBring = $("bringRow"); if (oldBring) oldBring.remove();
   const bring = document.createElement("button");
+  bring.id = "bringRow";
   bring.className = "secondary";
-  bring.textContent = "Add an account to this device from another device";
+  bring.textContent = "Use an account from another device";
   bring.onclick = () => {
     $("stranded").style.display = "block";
     $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
     $("bringAccount").click();
   };
-  box.appendChild(bring);
+  $("recoverRow").insertAdjacentElement("afterend", bring);
 }
 function startCreateNew() {
   localCreateIntent = true; createdInFlow = false; switchChooser = false;
@@ -1754,10 +1824,14 @@ function switchAccount() {
   rememberAccount(load());
   if (sdkReq) sdkStage = "account-options";
   showPanel("stepStart"); showStep(); renderAccountSwitch();
-  $("startHint").textContent =
-    "Pick an account, or create a new ID with its own passkey.";
   sdkReady();
 }
+$("recoverRow").onclick = () => {
+  $("otherWays").style.display = "";
+  $("otherWays").open = true;
+  $("otherWays").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("code").focus();
+};
 $("switchAccount").onclick = switchAccount;
 $("menuSwitch").onclick = switchAccount;
 $("settingsSwitch").onclick = switchAccount;
