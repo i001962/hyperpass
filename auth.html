@@ -90,7 +90,7 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 #settingsSiteAddr{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
 #settingsSiteAddrPlain{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin:2px 0}
 </style></head><body>
-<div class="brand"><img class="mark-light" src="/logo-inverse.svg" alt=""><img class="mark-dark" src="/logo.svg" alt=""><span>Hyperpass</span></div>
+<div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
 <h1 id="authHeadline">Create your Hyperpass ID</h1>
 <p id="authIntro">One passkey gets you a Hypersnap account you own. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
@@ -181,11 +181,11 @@ Mines a small proof of work and mints your FID. About a minute.</p>
 <form autocomplete="off" onsubmit="return false"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
 <div id="backupPem" style="display:none">
-<p><b>3. Save your site key (PEM)</b><br>This file controls your site address only, not your FID. Anyone with it can publish as your site. We verify it matches your site address before download.</p>
+<p><b>3. Save your site key</b><br>This plain text controls your site address only, not your FID. Anyone with it can publish as your site. We verify it matches your site address before copy or download. Paste the whole text, first line to last line, into Croptop adopt, or save site-key.txt and open it in TextEdit. Keychain cannot import this raw Ed25519 key; a Keychain Secure Note is optional.</p>
 <p id="backupPemAddr" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all"></p>
-<button id="backupPemDownload">Verify and download site.pem</button>
-<button id="backupPemCopy" class="secondary">Verify and copy site key PEM</button>
-<button id="backupPemSaved" class="secondary" disabled>I saved site.pem in a place I trust</button>
+<button id="backupPemDownload">Verify and download site-key.txt</button>
+<button id="backupPemCopy" class="secondary">Verify and copy site key</button>
+<button id="backupPemSaved" class="secondary" disabled>I saved my site key in a place I trust</button>
 <p id="backupPemNote"></p></div>
 <div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup verified.</b> Passphrase, recovery code and site key PEM are saved. This reminder will not show again.</p>
 <button id="backupFinish">Done</button></div>
@@ -271,7 +271,10 @@ no server record, anyone can re-check it.</p>
 </div>
 <div id="settingsBackupRow">
 <p><b>Backup</b></p>
-<button id="settingsExportPem" class="secondary">Export site key (PEM)</button>
+<p>Your site key is plain text. Copy it and paste the whole text, first line to last line, into Croptop when it asks to adopt or import a site key. Or export site-key.txt and open it in TextEdit. Anyone with this text can publish as your site, so store it only somewhere you trust. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+<button id="settingsCopySiteKey" class="secondary">Copy site key</button>
+<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
+<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsBackupOpen" class="secondary">Back up this account</button>
 <button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
 <p id="settingsBackupNote" aria-live="polite"></p>
@@ -339,7 +342,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1344";
+const APP_VERSION = "v2026.12.20-1356";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3458,7 +3461,8 @@ function renderSettingsBackupRow() {
   const pem = $("settingsExportPem"), note = $("settingsBackupNote");
   if (!pem) return;
   const ready = !!(cachedSiteName() || siteMaterial());
-  pem.disabled = !ready;
+  for (const id of ["settingsCopySiteKey", "settingsExportTxt", "settingsExportPem"])
+    $(id).disabled = !ready;
   note.textContent = ready ? ""
     : session && session.entropyKnown && !session.entropy
       ? "Set up your site key above to enable site key export. Account backup and recovery check still work."
@@ -3514,7 +3518,55 @@ async function openBackup() {
 }
 $("backupOpen").onclick = openBackup;
 $("settingsBackupOpen").onclick = openBackup;
-$("settingsExportPem").onclick = () => $("exportSiteKey").click();
+// Settings site key: copy for Croptop adopt paste, site-key.txt for
+// TextEdit, site.pem for CLI. Verified parse + k51 match before any
+// copy or download. Two-tap arm so a stray tap never puts the key on
+// the clipboard. Clipboard is not auto-cleared: the user still has to
+// paste it, so the status says to clear it after.
+let settingsKeyArmed = null;
+async function settingsSiteKey(action) {
+  const note = $("settingsBackupNote");
+  const btns = { copy: $("settingsCopySiteKey"), txt: $("settingsExportTxt"),
+    pem: $("settingsExportPem") };
+  const labels = { copy: "Copy site key", txt: "Export site-key.txt",
+    pem: "Export site.pem (CLI)" };
+  const reset = () => { settingsKeyArmed = null;
+    for (const k in btns) btns[k].textContent = labels[k]; };
+  if (!session) return;
+  if (settingsKeyArmed !== action) {
+    reset(); settingsKeyArmed = action;
+    btns[action].textContent = "Tap again: " + labels[action].toLowerCase();
+    note.textContent = "This is full control of your site address. Anyone with it can publish as your site. Store it only somewhere you trust.";
+    setTimeout(() => { if (settingsKeyArmed === action) reset(); }, 10000);
+    return;
+  }
+  reset();
+  try {
+    if (!siteMaterial() && !(await requireCustody())) return;
+    const { pem, ipnsName } = await verifiedSiteKeyPem();
+    const short = ipnsName.slice(0, 12) + "…";
+    if (action === "copy") {
+      await navigator.clipboard.writeText(pem);
+      note.textContent = "Copied. Verified against your site address " + short +
+        " Paste the whole text into Croptop adopt, or into TextEdit and save as site-key.txt. Your clipboard is not auto-cleared, clear it after pasting. Store it only somewhere you trust.";
+    } else {
+      const name = action === "txt" ? "site-key.txt" : "site.pem";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([pem],
+        { type: action === "txt" ? "text/plain" : "application/x-pem-file" }));
+      a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      note.textContent = "Verified against your site address " + short +
+        " Downloaded as " + name + ". " + (action === "txt"
+          ? "Open it in TextEdit, or paste the whole text into Croptop adopt."
+          : "Use it with the Croptop CLI, or paste the whole text into Croptop adopt.") +
+        " Store it only somewhere you trust.";
+    }
+  } catch (e) { note.textContent = "Site key export failed: " + e.message; }
+}
+$("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
+$("settingsExportTxt").onclick = () => settingsSiteKey("txt");
+$("settingsExportPem").onclick = () => settingsSiteKey("pem");
 $("settingsRecoveryCheckOpen").onclick = () => {
   const box = $("recoveryCheckBox"); box.open = true;
   box.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -3557,14 +3609,18 @@ $("backupCodeCheck").onclick = async () => {
     note.textContent = "Saved right. Recovery works for this account."; renderBackupStep(); }
   else note.textContent = "That does not match. Save the code in a place you trust, then type it back exactly.";
 };
-async function verifiedSitePem() {
+async function verifiedSiteKeyPem() {
   const mat = siteMaterial();
   if (!mat) throw new Error("set up your site key in Settings first");
   const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
   const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
   const parsed = await parseSiteKeyPem(pem);
   const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
-  if (parsed.ipnsName !== ipnsName) throw new Error("site key PEM does not match your site address");
+  if (parsed.ipnsName !== ipnsName) throw new Error("site key does not match your site address");
+  return { pem, ipnsName };
+}
+async function verifiedSitePem() {
+  const { pem, ipnsName } = await verifiedSiteKeyPem();
   $("backupPemAddr").textContent = ipnsName;
   backupPemVerified = true;
   $("backupPemSaved").disabled = false;
@@ -3574,17 +3630,17 @@ $("backupPemDownload").onclick = async () => {
   try {
     const pem = await verifiedSitePem();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
-    a.download = "site.pem"; a.click();
+    a.href = URL.createObjectURL(new Blob([pem], { type: "text/plain" }));
+    a.download = "site-key.txt"; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    $("backupPemNote").textContent = "Verified: this site key PEM matches your site address. Downloaded as site.pem. Confirm below once it is stored in a place you trust.";
+    $("backupPemNote").textContent = "Verified: this site key matches your site address. Downloaded as site-key.txt. Open it in TextEdit, or paste the whole text into Croptop adopt. Confirm below once it is stored in a place you trust.";
   } catch (e) { $("backupPemNote").textContent = "Export failed: " + e.message; }
 };
 $("backupPemCopy").onclick = async () => {
   try {
     const pem = await verifiedSitePem();
     await navigator.clipboard.writeText(pem);
-    $("backupPemNote").textContent = "Verified and copied. Paste it into a place you trust, then confirm below. Clear your clipboard after.";
+    $("backupPemNote").textContent = "Verified and copied. Paste the whole text into Croptop adopt, or into TextEdit and save as site-key.txt, then confirm below. Your clipboard is not auto-cleared, clear it after pasting.";
   } catch (e) { $("backupPemNote").textContent = "Copy failed: " + e.message; }
 };
 $("backupPemSaved").onclick = () => {

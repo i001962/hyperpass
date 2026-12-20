@@ -292,6 +292,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const dlPromise = page.waitForEvent("download", { timeout: 10000 });
     await page.click("#backupPemDownload");
     const dl = await dlPromise;
+    check("backup download filename is site-key.txt",
+      dl.suggestedFilename() === "site-key.txt", dl.suggestedFilename());
     const pemPath = "/tmp/hyperpass-harness-site.pem";
     await dl.saveAs(pemPath);
     const pem = fs.readFileSync(pemPath, "utf8");
@@ -1097,6 +1099,43 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const copied = await pP.evaluate(() => navigator.clipboard.readText());
   check("settings site copy puts link on clipboard with status",
     copied === sitePub.href, copied);
+  // Settings site key: copy for Croptop adopt, site-key.txt for
+  // TextEdit, site.pem for CLI. Verified PEM, k51 matches site.
+  const keyHelp = await pP.evaluate(() =>
+    document.getElementById("settingsBackupRow").textContent);
+  check("settings site key instructions plain: Croptop adopt, TextEdit, Keychain limit",
+    /paste the whole text/.test(keyHelp) && /Croptop/.test(keyHelp) &&
+    /TextEdit/.test(keyHelp) && /Keychain cannot import/.test(keyHelp) &&
+    /Secure Note is optional/.test(keyHelp));
+  await pP.click("#settingsCopySiteKey");
+  await pP.waitForFunction(() =>
+    /full control of your site/.test(
+      document.getElementById("settingsBackupNote").textContent));
+  await pP.click("#settingsCopySiteKey");
+  await pP.waitForFunction(() =>
+    /^Copied\. Verified/.test(
+      document.getElementById("settingsBackupNote").textContent),
+    null, { timeout: 10000 });
+  const keyCopied = await pP.evaluate(() => navigator.clipboard.readText());
+  const { parseSiteKeyPem: parseKey2 } = await import("../site-key.js");
+  const keyParsed = await parseKey2(keyCopied);
+  const siteK51 = (sitePub.href.match(/k51[a-z0-9]+/) || [])[0];
+  check("settings copy site key: clipboard PEM parses, k51 matches site, status warns clipboard",
+    keyParsed.ipnsName === siteK51 &&
+    /not auto-cleared/.test(await pP.evaluate(() =>
+      document.getElementById("settingsBackupNote").textContent)));
+  for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
+      ["#settingsExportPem", "site.pem"]]) {
+    const dlP = pP.waitForEvent("download", { timeout: 10000 });
+    await pP.click(btn); await pP.click(btn);
+    const d = await dlP;
+    const fp = "/tmp/hyperpass-harness-" + fname;
+    await d.saveAs(fp);
+    const body = fs.readFileSync(fp, "utf8");
+    check("settings export " + fname + " filename and verified content",
+      d.suggestedFilename() === fname && body === keyCopied &&
+      (await parseKey2(body)).ipnsName === siteK51, d.suggestedFilename());
+  }
   // Profile card: name top, signed-in dot with text label, FID once.
   const card = await pP.evaluate(() => {
     renderProfileSettings({ display: "New Name", pfp: "" });
@@ -1106,7 +1145,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       aria: document.getElementById("settingsSignedIn").getAttribute("aria-label"),
       fid: document.getElementById("settingsProfileFid").textContent,
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
-      backupRow: ["settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
+      backupRow: ["settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
         .every(id => document.getElementById(id).offsetParent !== null) };
   });
   check("profile card: name, signed-in label, FID once, backup row visible",

@@ -11,7 +11,7 @@ const assets = [
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
   "site-key.js", "site-mldsa.js", "site-starter.js",
   "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
-  "favicon.svg", "favicon.png", "apple-touch-icon.png",
+  "favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png",
   "icon-192.png", "icon-512.png", "avatar.png",
 ];
 
@@ -20,6 +20,8 @@ await mkdir(publicDir, { recursive: true });
 for (const asset of assets) {
   await copyFile(path.join(root, asset), path.join(publicDir, asset));
 }
+await cp(path.join(root, "brand"), path.join(publicDir, "brand"),
+  { recursive: true });
 await cp(path.join(root, "site-starter"), path.join(publicDir, "site-starter"),
   { recursive: true }).catch(() => {}); // binary assets may be absent in git; auth falls back to gateway source
 await mkdir(path.join(publicDir, ".well-known"), { recursive: true });
