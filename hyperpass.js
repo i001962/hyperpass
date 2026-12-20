@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "4f60900c1a98500931ebebf22eb0ada7968dd540ab27fe89dcc4351d758a575e";
+  let authHash = "ec3674a4c6eb62f32a45a5feb65f776e25d727aaec946099bd5edf09e15e4686";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -210,7 +210,7 @@
   // One stable dialog shell: loading state at final size, provider
   // frame hidden until auth signals its first complete UI is ready
   // (hyperpass-ready). No blank frame, no intermediate stage flash.
-  function modalShell(placement, title) {
+  function modalShell(placement, title, onClose) {
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const overlay = document.createElement("div");
     overlay.dataset.hyperpassOverlay = "1";
@@ -252,6 +252,17 @@
     frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;" +
       "border:0;background:transparent;opacity:0;transition:opacity .12s ease";
     shell.append(loading, frame);
+    // Host chrome close: chooser/consent/create states have no
+    // in-frame cancel, so the shell x and Escape are their close.
+    const x = document.createElement("button");
+    x.type = "button"; x.textContent = "\u00d7";
+    x.setAttribute("aria-label", "Close");
+    x.style.cssText = "position:absolute;top:14px;right:14px;z-index:2;width:36px;height:36px;" +
+      "border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer";
+    const onKey = e => { if (e.key === "Escape" && onClose) onClose(); };
+    x.onclick = () => { if (onClose) onClose(); };
+    document.addEventListener("keydown", onKey);
+    shell.appendChild(x);
     overlay.appendChild(shell);
     let revealed = false;
     const reveal = () => {
@@ -262,7 +273,9 @@
     // Fallback: never strand the user on the loading shell if an
     // older signer page does not send hyperpass-ready.
     frame.addEventListener("load", () => setTimeout(reveal, 2500));
-    return { overlay, frame, reveal };
+    const teardown = () => { document.removeEventListener("keydown", onKey);
+      overlay.remove(); };
+    return { overlay, frame, reveal, teardown };
   }
   async function popupRequest(req) {
     await verifySignerPage();
@@ -270,12 +283,17 @@
     if (placement === "modal" || placement === "drawer") {
       return new Promise((resolve, reject) => {
         const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
-        const { overlay, frame, reveal } = modalShell(placement, "Hyperpass");
-        const cleanup = () => overlay.remove();
+        let shellRef = null;
+        const cancel = () => { if (!pending.has(id)) return;
+          pending.delete(id); if (shellRef) shellRef.teardown();
+          reject(new Error("cancelled")); };
+        const { overlay, frame, reveal, teardown } =
+          modalShell(placement, "Hyperpass", cancel);
+        shellRef = { teardown };
+        const cleanup = teardown;
         pending.set(id, { resolve: v => { cleanup(); resolve(v); },
           reject: e => { cleanup(); reject(e); }, reveal });
-        overlay.onclick = e => { if (e.target === overlay) {
-          pending.delete(id); cleanup(); reject(new Error("cancelled")); } };
+        overlay.onclick = e => { if (e.target === overlay) cancel(); };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         document.body.appendChild(overlay);
         frame.addEventListener("load", () =>
@@ -521,6 +539,9 @@
         document.addEventListener("click", e => {
           if (!wrap.contains(e.target)) menu.style.display = "none";
         });
+        document.addEventListener("keydown", e => {
+          if (e.key === "Escape") menu.style.display = "none";
+        });
         render(window.Hyperpass.session());
         window.Hyperpass.onChange(render);
         wrap.append(b, menu);
@@ -580,22 +601,24 @@
       if (placement === "modal" || placement === "drawer") {
         // Integrated account/settings: provider page in a centered
         // in-page overlay, same shell as modal connect. No popup.
-        const { overlay, frame, reveal } = modalShell(placement, "Hyperpass account");
-        window.__hpAccountReveal = reveal;
-        frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
-        const close = document.createElement("button");
-        close.type = "button"; close.textContent = "\u00d7";
-        close.setAttribute("aria-label", "Close");
-        close.style.cssText = "position:absolute;top:14px;right:14px;width:36px;height:36px;" +
-          "border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer";
-        const dismiss = () => { overlay.remove();
-          document.removeEventListener("keydown", onKey); };
-        const onKey = e => { if (e.key === "Escape") dismiss(); };
-        close.onclick = dismiss;
-        overlay.onclick = e => { if (e.target === overlay) dismiss(); };
-        document.addEventListener("keydown", onKey);
-        overlay.appendChild(close); document.body.appendChild(overlay);
-        return overlay;
+        let shellRef = null;
+        const dismiss = () => { window.removeEventListener("message", onMsg);
+          if (shellRef) shellRef.teardown(); };
+        // In-frame Close (Settings) posts hyperpass-close; the shell
+        // x, Escape, and backdrop all land in the same dismiss.
+        const onMsg = e => {
+          if (e.origin !== origin || !shellRef) return;
+          if (e.source !== shellRef.frame.contentWindow) return;
+          if (e.data && e.data.type === "hyperpass-close") dismiss();
+        };
+        const shell = modalShell(placement, "Hyperpass account", dismiss);
+        shellRef = shell;
+        window.__hpAccountReveal = shell.reveal;
+        shell.frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
+        shell.overlay.onclick = e => { if (e.target === shell.overlay) dismiss(); };
+        window.addEventListener("message", onMsg);
+        document.body.appendChild(shell.overlay);
+        return shell.overlay;
       }
       let features = `width=${ui.size.width},height=${ui.size.height}`;
       if (placement === "popup-centered") {

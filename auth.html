@@ -261,7 +261,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1013";
+const APP_VERSION = "v2026.12.20-1046";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -593,6 +593,33 @@ function sdkReply(result, error) {
     provenOrigin || "*");
   sdkReq = null;
   if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
+}
+
+// One working close for every embedded/popup state. window.close()
+// alone is a no-op inside a modal iframe, which stranded Settings.
+// Contract: SDK request -> cancelled result (host tears down modal,
+// promise rejects); bridge -> denied result + hyperpass-close;
+// account/settings iframe -> hyperpass-close to parent (SDK account
+// modal listens, generic hosts may too); popup -> message + close;
+// direct top-level page -> go home, visibly.
+function closePanel() {
+  if (sdkReq) { sdkReply(null, "cancelled"); return; }
+  const msg = { type: "hyperpass-close" };
+  if (bridgeCtx) {
+    bridgeResult(false, null);
+    try { window.parent.postMessage(msg, bridgeCtx.origin); } catch (e) {}
+    return;
+  }
+  if (window.parent !== window) {
+    try { window.parent.postMessage(msg, "*"); } catch (e) {}
+    return;
+  }
+  if (window.opener) {
+    try { window.opener.postMessage(msg, "*"); } catch (e) {}
+    window.close();
+    return;
+  }
+  goHome();
 }
 
 // Signal the host modal shell that the first complete interactive
@@ -2382,7 +2409,7 @@ function goHome() {
   showStep();
 }
 document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
-  if (location.hash.includes("account=1")) window.close(); else goHome();
+  if (location.hash.includes("account=1")) closePanel(); else goHome();
 });
 if (location.hash.includes("account=1"))
   document.querySelectorAll(".backHome").forEach(b => b.style.display = "none");
@@ -2459,7 +2486,12 @@ if (location.hash.includes("profile=1")) {
   const save = $("profile"); if (save) save.disabled = false;
 }
 const closeBtn = $("closeSettings");
-if (closeBtn) closeBtn.onclick = () => window.close();
+if (closeBtn) {
+  closeBtn.onclick = closePanel;
+  // Direct top-level page: Back is the one affordance, no dead Close.
+  if (window.parent === window && !window.opener)
+    closeBtn.style.display = "none";
+}
 for (const id of ["settingsDisplayName", "settingsPfpUrl"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });

@@ -571,6 +571,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 {
   const ctxM = await browser.newContext();
   const pM = await ctxM.newPage();
+  pM.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pM.goto(base + "/sdk-demo");
   await pM.evaluate(() => {
     Hyperpass.configure({ origin: location.origin, authHash: null,
@@ -591,6 +592,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     frameText.slice(0, 160).replace(/\s+/g, " "));
   check("modal connect does not reject consent-required",
     await pM.evaluate(() => window.__modalResult) === "pending",
+    await pM.evaluate(() => window.__modalResult));
+  // Chooser close: shell x dismisses overlay, promise rejects cancelled.
+  await pM.click('[data-hyperpass-overlay] button[aria-label="Close"]');
+  await pM.waitForTimeout(600);
+  check("chooser shell x closes modal, promise settles cancelled",
+    await pM.evaluate(() => window.__modalResult) === "error:cancelled" &&
+    await pM.evaluate(() =>
+      !document.querySelector("[data-hyperpass-overlay]")),
     await pM.evaluate(() => window.__modalResult));
   // Account/settings modal: centered overlay, no popup window.
   const pagesBefore = ctxM.pages().length;
@@ -835,6 +844,28 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("sdk settings() opens profile view in modal, no popup",
     Boolean(sFrame) && ctxP.pages().length === pagesBefore,
     pS.frames().map(f => f.url()).join(" | "));
+  // Settings in-frame Close: hyperpass-close to host, overlay gone.
+  const overlayGone = () => pS.evaluate(() =>
+    !document.querySelector("[data-hyperpass-overlay]"));
+  if (sFrame) { await sFrame.evaluate(() => showPanel("stepKeys"));
+    await sFrame.click("#closeSettings"); }
+  await pS.waitForTimeout(600);
+  check("settings in-frame Close dismisses modal", await overlayGone());
+  // Shell x and Escape land in the same dismiss.
+  await pS.evaluate(() =>
+    Hyperpass.settings({ app: "settings-test", placement: "modal" }));
+  await pS.waitForTimeout(1500);
+  await pS.click('[data-hyperpass-overlay] button[aria-label="Close"]');
+  await pS.waitForTimeout(400);
+  check("settings shell x dismisses modal", await overlayGone());
+  await pS.evaluate(() =>
+    Hyperpass.settings({ app: "settings-test", placement: "modal" }));
+  await pS.waitForTimeout(1500);
+  await pS.keyboard.press("Escape");
+  await pS.waitForTimeout(400);
+  check("settings Escape dismisses modal", await overlayGone());
+  check("settings close opens no popup window",
+    ctxP.pages().length === pagesBefore, ctxP.pages().length + " pages");
   await ctxP.close();
 }
 
@@ -874,8 +905,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const consentEdu = await edu();
   check("education line on consent", consentEdu.visible);
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-consent-edu.png") });
-  await pE.evaluate(() => document.getElementById("confirmNo").click());
+  await pE.evaluate(() => { window.__consentResult = "pending";
+    window.__consent.then(v => window.__consentResult = v);
+    document.getElementById("confirmNo").click(); });
   await pE.waitForTimeout(300);
+  check("consent Cancel resolves null, box hidden",
+    await pE.evaluate(() => window.__consentResult) === null &&
+    await pE.evaluate(() =>
+      document.getElementById("confirmBox").style.display === "none"));
   for (const [pageName, needle] of [["help", "One ID, many apps"],
       ["privacy", "sealed bundle ciphertext"], ["terms", "What you post is public"]]) {
     const r = await fetch(base + "/" + pageName + ".html");
