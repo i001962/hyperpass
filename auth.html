@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1745";
+const APP_VERSION = "v2026.12.20-0747";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -285,6 +285,8 @@ let localCreateIntent = false;
 let createdInFlow = false;
 let switchChooser = false;
 let switchChooserDone = false;
+let selectChooser = false;
+let selectChooserDone = false;
 let createPriorCustody = undefined;
 const wantsCreate = () => localCreateIntent ||
   (sdkReq && sdkReq.prompt === "create_account");
@@ -767,6 +769,17 @@ async function handleSdkReqInner() {
     switchAccount();
     return;
   }
+  if (sdkReq.type === "identity.read" &&
+      sdkReq.prompt === "select_account" && !selectChooserDone) {
+    if (SDK_SILENT) return sdkReply(null, "consent-required");
+    // I have an ID: obvious chooser first. Pick an existing
+    // passkey, recover, or create. Never jump straight into the
+    // passkey picker with no other way in visible.
+    selectChooser = true;
+    sdkStage = "account-options";
+    showPanel("stepStart"); showStep(); sdkReady();
+    return;
+  }
   if (sdkReq.type === "identity.read" && wantsCreate() && !createdInFlow) {
     if (SDK_SILENT) return sdkReply(null, "consent-required");
     if (createPriorCustody === undefined)
@@ -1026,11 +1039,12 @@ function showStep() {
   const hasBundle = !!load();
   const known = hasBundle || knownAccounts().length > 0;
   const creating = wantsCreate() && !createdInFlow;
+  const choosing = selectChooser && !selectChooserDone;
   $("unlock").style.display = "block";
   // Create is obvious when intent is create or the switcher is open.
   // It used to hide whenever a bundle existed, trapping people who
   // already had a passkey in existing-account land.
-  $("create").style.display = (creating || !known) ? "" : "none";
+  $("create").style.display = (creating || choosing || !known) ? "" : "none";
   if (switchChooser) $("unlock").style.display = "none";
   $("create").className = "";
   $("create").textContent = known
@@ -1038,17 +1052,22 @@ function showStep() {
   $("ftueNote").style.display = "";
   $("ftueNote").textContent = creating
     ? "A separate ID with its own passkey. Your existing ID stays as it is."
+    : choosing ? "Pick existing passkey, recover account, or create a new ID."
     : known ? "Pick an account, or create a separate new ID."
     : "One ID for every app, protected by your passkey.";
   $("unlock").textContent = creating
     ? "Use existing ID instead"
+    : choosing ? "Pick existing passkey"
     : known ? "Continue with passkey" : "I already have a Hyperpass ID";
+  $("unlock").className = choosing ? "secondary" : "";
   $("haveElsewhere").style.display = (known || creating) ? "none" : "";
   $("otherWays").style.display =
     (sdkReq && sdkStage !== "account-options") || creating ? "none" : "";
+  $("otherWays").querySelector("summary").textContent =
+    choosing ? "Recover account" : "Other ways in";
   $("startTitle").innerHTML = creating
     ? "<b>Create a new ID</b>"
-    : switchChooser ? "<b>Choose an account</b>"
+    : (switchChooser || choosing) ? "<b>Choose an account</b>"
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
     : sdkReq && known
@@ -1404,6 +1423,7 @@ $("create").onclick = async () => {
     $("codeOut").textContent = code;
     $("recovery").style.display = "block";
     createdInFlow = true; switchChooser = false;
+    selectChooser = false; selectChooserDone = true;
     setSession({ custodyPriv, signerSeed, custody, signerPub, entropy }, "create");
     await uploadBundle(rec);
   } catch (e) {
@@ -1482,6 +1502,12 @@ async function unlockWithPasskey(onlyCredentialId) {
   }
 }
 $("unlock").onclick = () => {
+  if (selectChooser && !selectChooserDone) {
+    selectChooserDone = true; selectChooser = false;
+    if (sdkReq) sdkStage = null;
+    showStep();
+    if (session && session.fid) { handleSdkReq(); return; }
+  }
   if (wantsCreate() && !createdInFlow) {
     localCreateIntent = false;
     if (sdkReq) sdkReq.prompt = "select_account";
@@ -1499,14 +1525,14 @@ function renderAccountSwitch() {
   const box = $("accountSwitch"); if (!box) return;
   rememberAccount(load());
   const current = load();
-  const others = switchChooser ? knownAccounts()
+  const others = (switchChooser || selectChooser) ? knownAccounts()
     : knownAccounts().filter(a => !current || a.custody !== current.custody);
   box.innerHTML = "";
   if (wantsCreate() && !createdInFlow) {
     $("switchAccount").style.display = "none"; return;
   }
   if ((switchChooser || current || knownAccounts().length) &&
-      !(wantsCreate() && !createdInFlow)) {
+      !selectChooser && !(wantsCreate() && !createdInFlow)) {
     const c = document.createElement("button");
     c.textContent = "Create a new ID";
     c.onclick = startCreateNew;
@@ -1515,11 +1541,13 @@ function renderAccountSwitch() {
   for (const a of others) {
     const b = document.createElement("button");
     b.className = "secondary";
-    b.textContent = (switchChooser ? "Continue as FID " : "Switch to FID ") +
+    b.textContent = ((switchChooser || selectChooser) ? "Continue as FID " : "Switch to FID ") +
       (a.fid || a.custody.slice(0, 10) + "...");
     b.onclick = async () => {
       log("switching account to FID " + (a.fid || "?"));
       switchChooser = false;
+      if (selectChooser) { selectChooserDone = true; selectChooser = false;
+        if (sdkReq) sdkStage = null; }
       if (session && session.custody === a.custody && session.fid) {
         showStep(); if (sdkReq) handleSdkReq(); return;
       }
@@ -1562,6 +1590,7 @@ function renderAccountSwitch() {
 }
 function startCreateNew() {
   localCreateIntent = true; createdInFlow = false; switchChooser = false;
+  selectChooser = false; selectChooserDone = true;
   createPriorCustody = (session && session.custody) ||
     (load() && load().custody) || null;
   showPanel("stepStart"); showStep(); renderAccountSwitch(); sdkReady();
