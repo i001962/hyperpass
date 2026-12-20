@@ -1149,10 +1149,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.click("#settingsAdoptOpen");
   const keyHelp = await pP.evaluate(() =>
     document.getElementById("settingsAdoptHelp").innerText);
-  check("adopt instructions disclosure: paste whole text, TextEdit, Keychain detail",
-    /paste the whole text/.test(keyHelp) && /Croptop/.test(keyHelp) &&
-    /TextEdit/.test(keyHelp) && /Keychain cannot import/.test(keyHelp) &&
-    /Secure Note is optional/.test(keyHelp));
+  check("adopt instructions disclosure: all three lines, BEGIN/END, kubo error, CLI file",
+    /all three lines/.test(keyHelp) && /BEGIN and END/.test(keyHelp) &&
+    /not an ed25519 kubo key file/.test(keyHelp) &&
+    /--key ~\/Downloads\/site\.pem/.test(keyHelp) &&
+    /Keychain cannot import/.test(keyHelp));
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
     /Anyone with this key can publish as your site\. Tap again/.test(

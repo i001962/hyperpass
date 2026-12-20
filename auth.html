@@ -282,7 +282,7 @@ no server record, anyone can re-check it.</p>
 </div>
 <button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
 <div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop, choose adopt or import a site key, then paste the whole text, first line to last line. Or open site-key.txt in TextEdit and copy from there.</p>
+<p>In Croptop console adopt, use Copy site key above and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
 <p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
 </div>
 <details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
@@ -355,7 +355,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1500";
+const APP_VERSION = "v2026.12.20-1545";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3765,7 +3765,10 @@ async function settingsSiteKey(action) {
       a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       note.textContent = "Downloaded " + name + ", verified against your site address " +
-        short + ". Store it somewhere you trust.";
+        short + ". " + (action === "pem"
+          ? "Pass the file itself to the CLI: croptop adopt " + ipnsName +
+            " --key ~/Downloads/site.pem. Do not open it and copy the middle line; for console paste use Copy site key, all three lines."
+          : "Store it somewhere you trust.");
     }
     saveSiteState(ipnsName, { siteKeySavedAt: Date.now() });
     renderSettingsSite();
