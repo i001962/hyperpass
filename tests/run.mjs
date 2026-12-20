@@ -1099,21 +1099,64 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const copied = await pP.evaluate(() => navigator.clipboard.readText());
   check("settings site copy puts link on clipboard with status",
     copied === sitePub.href, copied);
-  // Settings site key: copy for Croptop adopt, site-key.txt for
-  // TextEdit, site.pem for CLI. Verified PEM, k51 matches site.
+  // Settings backup subtraction: idle shows one primary Save site
+  // key, quiet adopt instructions, rest behind More backup options.
+  // Copy/txt choice lives inside the primary flow.
+  const backupIdle = await pP.evaluate(() => {
+    document.getElementById("settingsBackupRow")
+      .scrollIntoView({ block: "center" });
+    const vis = id => document.getElementById(id).checkVisibility();
+    const row = document.getElementById("settingsBackupRow");
+    return { primary: vis("settingsSaveSiteKey"),
+      primaryClass: document.getElementById("settingsSaveSiteKey").className,
+      primaryText: document.getElementById("settingsSaveSiteKey").textContent,
+      adopt: vis("settingsAdoptOpen"),
+      adoptClass: document.getElementById("settingsAdoptOpen").className,
+      moreSummary: document.querySelector("#settingsMoreBackup summary")
+        .textContent.trim(),
+      moreOpen: document.getElementById("settingsMoreBackup").open,
+      choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
+      hidden: ["settingsCopySiteKey","settingsExportTxt","settingsExportPem",
+        "settingsBackupOpen","settingsRecoveryCheckOpen","settingsSwitch",
+        "showQr"].filter(id => !vis(id)),
+      upfront: row.querySelector("p").nextElementSibling.textContent,
+      rowText: row.innerText };
+  });
+  check("settings backup idle: one primary, adopt secondary, rest disclosed",
+    backupIdle.primary && backupIdle.primaryClass === "" &&
+    backupIdle.primaryText === "Save site key" && backupIdle.adopt &&
+    backupIdle.adoptClass === "secondary" &&
+    backupIdle.moreSummary === "More backup options" && !backupIdle.moreOpen &&
+    backupIdle.choice === "none" && backupIdle.hidden.length === 7 &&
+    /Anyone with it can publish as your site/.test(backupIdle.upfront) &&
+    !/Ed25519|Keychain/.test(backupIdle.rowText),
+    JSON.stringify(backupIdle));
+  await pP.screenshot({ path: path.join(shotDirP,
+    "hyperpass-settings-backup-one-primary.png") });
+  await pP.click("#settingsSaveSiteKey");
+  const saveChoice = await pP.evaluate(() => ({
+    choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
+    expanded: document.getElementById("settingsSaveSiteKey")
+      .getAttribute("aria-expanded"),
+    copy: document.getElementById("settingsCopySiteKey").offsetParent !== null,
+    txt: document.getElementById("settingsExportTxt").offsetParent !== null }));
+  check("save site key opens copy/txt choice inside one flow",
+    saveChoice.choice !== "none" && saveChoice.expanded === "true" &&
+    saveChoice.copy && saveChoice.txt, JSON.stringify(saveChoice));
+  await pP.click("#settingsAdoptOpen");
   const keyHelp = await pP.evaluate(() =>
-    document.getElementById("settingsBackupRow").textContent);
-  check("settings site key instructions plain: Croptop adopt, TextEdit, Keychain limit",
+    document.getElementById("settingsAdoptHelp").innerText);
+  check("adopt instructions disclosure: paste whole text, TextEdit, Keychain detail",
     /paste the whole text/.test(keyHelp) && /Croptop/.test(keyHelp) &&
     /TextEdit/.test(keyHelp) && /Keychain cannot import/.test(keyHelp) &&
     /Secure Note is optional/.test(keyHelp));
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
-    /full control of your site/.test(
+    /Anyone with this key can publish as your site\. Tap again/.test(
       document.getElementById("settingsBackupNote").textContent));
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
-    /^Copied\. Verified/.test(
+    /^Copied and verified/.test(
       document.getElementById("settingsBackupNote").textContent),
     null, { timeout: 10000 });
   const keyCopied = await pP.evaluate(() => navigator.clipboard.readText());
@@ -1122,8 +1165,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const siteK51 = (sitePub.href.match(/k51[a-z0-9]+/) || [])[0];
   check("settings copy site key: clipboard PEM parses, k51 matches site, status warns clipboard",
     keyParsed.ipnsName === siteK51 &&
-    /not auto-cleared/.test(await pP.evaluate(() =>
+    /Clear your clipboard after pasting/.test(await pP.evaluate(() =>
       document.getElementById("settingsBackupNote").textContent)));
+  // Disclosure reveals backup/check/switch/send + CLI export.
+  await pP.click("#settingsMoreBackup summary");
+  const moreOpen = await pP.evaluate(() =>
+    ["settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen",
+     "settingsSwitch","showQr"]
+      .every(id => document.getElementById(id).checkVisibility()));
+  check("more backup options reveals backup/check/switch/send", moreOpen);
   for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
       ["#settingsExportPem", "site.pem"]]) {
     const dlP = pP.waitForEvent("download", { timeout: 10000 });
@@ -1145,8 +1195,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       aria: document.getElementById("settingsSignedIn").getAttribute("aria-label"),
       fid: document.getElementById("settingsProfileFid").textContent,
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
-      backupRow: ["settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
-        .every(id => document.getElementById(id).offsetParent !== null) };
+      backupRow: ["settingsSaveSiteKey","settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
+        .every(id => document.getElementById(id).checkVisibility()) };
   });
   check("profile card: name, signed-in label, FID once, backup row visible",
     card.who === "New Name" && card.status === "Signed in" &&

@@ -271,18 +271,29 @@ no server record, anyone can re-check it.</p>
 </div>
 <div id="settingsBackupRow">
 <p><b>Backup</b></p>
-<p>Your site key is plain text. Copy it and paste the whole text, first line to last line, into Croptop when it asks to adopt or import a site key. Or export site-key.txt and open it in TextEdit. Anyone with this text can publish as your site, so store it only somewhere you trust. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+<p>Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
+<button id="settingsSaveSiteKey" aria-expanded="false">Save site key</button>
+<div id="settingsSaveSiteKeyChoice" style="display:none">
+<p>Copy it, or save it as a file.</p>
 <button id="settingsCopySiteKey" class="secondary">Copy site key</button>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
+</div>
+<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
+<div id="settingsAdoptHelp" style="display:none">
+<p>In Croptop, choose adopt or import a site key, then paste the whole text, first line to last line. Or open site-key.txt in TextEdit and copy from there.</p>
+<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+</div>
+<details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsBackupOpen" class="secondary">Back up this account</button>
 <button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
-<p id="settingsBackupNote" aria-live="polite"></p>
-</div>
-<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="settingsSwitch" class="secondary">Switch account</button>
 <button id="showQr" class="secondary">Send this account to another device</button>
 <div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
+</details>
+<p id="settingsBackupNote" aria-live="polite"></p>
+</div>
+<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div></details>
@@ -342,7 +353,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1356";
+const APP_VERSION = "v2026.12.20-1405";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3461,12 +3472,15 @@ function renderSettingsBackupRow() {
   const pem = $("settingsExportPem"), note = $("settingsBackupNote");
   if (!pem) return;
   const ready = !!(cachedSiteName() || siteMaterial());
-  for (const id of ["settingsCopySiteKey", "settingsExportTxt", "settingsExportPem"])
+  for (const id of ["settingsSaveSiteKey", "settingsCopySiteKey",
+      "settingsExportTxt", "settingsExportPem"])
     $(id).disabled = !ready;
-  note.textContent = ready ? ""
-    : session && session.entropyKnown && !session.entropy
-      ? "Set up your site key above to enable site key export. Account backup and recovery check still work."
-      : "Unlock to enable site key export. Account backup and recovery check still work.";
+  if (!ready) note.textContent =
+    session && session.entropyKnown && !session.entropy
+      ? "Set up your site key above first."
+      : "Unlock to save your site key.";
+  else if (/Set up your site key|Unlock to save/.test(note.textContent))
+    note.textContent = "";
 }
 function backupState(rec) { return (rec && rec.backup) || {}; }
 function recoveryVerifiedNow(rec) {
@@ -3536,7 +3550,7 @@ async function settingsSiteKey(action) {
   if (settingsKeyArmed !== action) {
     reset(); settingsKeyArmed = action;
     btns[action].textContent = "Tap again: " + labels[action].toLowerCase();
-    note.textContent = "This is full control of your site address. Anyone with it can publish as your site. Store it only somewhere you trust.";
+    note.textContent = "Anyone with this key can publish as your site. Tap again to continue.";
     setTimeout(() => { if (settingsKeyArmed === action) reset(); }, 10000);
     return;
   }
@@ -3547,8 +3561,8 @@ async function settingsSiteKey(action) {
     const short = ipnsName.slice(0, 12) + "…";
     if (action === "copy") {
       await navigator.clipboard.writeText(pem);
-      note.textContent = "Copied. Verified against your site address " + short +
-        " Paste the whole text into Croptop adopt, or into TextEdit and save as site-key.txt. Your clipboard is not auto-cleared, clear it after pasting. Store it only somewhere you trust.";
+      note.textContent = "Copied and verified against your site address " + short +
+        ". Paste the whole text where you save it. Clear your clipboard after pasting.";
     } else {
       const name = action === "txt" ? "site-key.txt" : "site.pem";
       const a = document.createElement("a");
@@ -3556,19 +3570,30 @@ async function settingsSiteKey(action) {
         { type: action === "txt" ? "text/plain" : "application/x-pem-file" }));
       a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      note.textContent = "Verified against your site address " + short +
-        " Downloaded as " + name + ". " + (action === "txt"
-          ? "Open it in TextEdit, or paste the whole text into Croptop adopt."
-          : "Use it with the Croptop CLI, or paste the whole text into Croptop adopt.") +
-        " Store it only somewhere you trust.";
+      note.textContent = "Downloaded " + name + ", verified against your site address " +
+        short + ". Store it somewhere you trust.";
     }
   } catch (e) { note.textContent = "Site key export failed: " + e.message; }
 }
+$("settingsSaveSiteKey").onclick = () => {
+  const choice = $("settingsSaveSiteKeyChoice");
+  const open = choice.style.display === "none";
+  choice.style.display = open ? "" : "none";
+  $("settingsSaveSiteKey").setAttribute("aria-expanded", String(open));
+};
+$("settingsAdoptOpen").onclick = () => {
+  const help = $("settingsAdoptHelp");
+  const open = help.style.display === "none";
+  help.style.display = open ? "" : "none";
+  $("settingsAdoptOpen").setAttribute("aria-expanded", String(open));
+};
 $("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
 $("settingsExportTxt").onclick = () => settingsSiteKey("txt");
 $("settingsExportPem").onclick = () => settingsSiteKey("pem");
 $("settingsRecoveryCheckOpen").onclick = () => {
   const box = $("recoveryCheckBox"); box.open = true;
+  const parent = box.parentElement.closest("details");
+  if (parent) parent.open = true;
   box.scrollIntoView({ behavior: "smooth", block: "center" });
   $("recoveryCheckInput").focus();
 };
