@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.19-1624";
+const APP_VERSION = "v2026.12.19-1745";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -883,16 +883,31 @@ async function handleSdkReqInner() {
       const { pub } = await A.signerKeys(seed);
       const nonce = Math.floor(Date.now() / 1000);
       log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
-      try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
-        signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
-        scopes: chosenTypes, ttl: chosenDays * 86400, nonce })).message); }
-      catch (e) {
-        if (String(e.message).includes("rate_limit")) {
-          $("statusLine").textContent = "Too many new app permissions in a minute. Wait 60 seconds and connect again.";
-          return sdkReply(null, "rate limited, retry in 60 seconds");
+      // KEY_ADD is rate-limited 1/min/FID. A fresh register used to
+      // spend that quota on the device signer, then app signer hit
+      // the limit seconds later. Register now defers device signer
+      // in SDK flow; this retry is backstop when earlier attempts
+      // consumed quota. Resume in place, no re-passkey/re-register.
+      for (let attempt = 0; ; attempt++) {
+        try { await submit((await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+          signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
+          scopes: chosenTypes, ttl: chosenDays * 86400,
+          nonce: Math.floor(Date.now() / 1000) })).message); break; }
+        catch (e) {
+          if (!/rate_limit|rate limited|429/.test(String(e.message)) || attempt >= 18)
+            throw e;
+          document.body.classList.remove("consent");
+          for (let wait = 5; wait > 0; wait--) {
+            $("statusLine").style.display = "";
+            $("statusLine").textContent =
+              "Creating your ID. Waiting for the network limit, retrying in " +
+              wait + "s. Keep this open.";
+            sdkReady();
+            await sleep(1000);
+          }
         }
-        throw e;
       }
+      $("statusLine").textContent = "";
       appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
         exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
@@ -1719,18 +1734,29 @@ $("register").onclick = async () => {
     log("*** FID " + fid + " ***");
     session.fid = fid;
     const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
-    log("adding signer via gasless KEY_ADD...");
-    const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
-      signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
-      scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
-    await submit(ka.message);
-    let active = false;
-    for (let i = 0; i < 90 && !active; i++) {
-      await sleep(1000);
-      const r = await relay("/api/signers?fid=" + fid).catch(() => ({ signers: [] }));
-      active = r.signers.some(x => x.key === A.hex(session.signerPub));
+    // In an SDK connect flow the app signer KEY_ADD comes next and
+    // KEY_ADD is 1/min/FID: minting the device signer here would
+    // guarantee the app signer hits the limit. Defer device signer
+    // to a later unlock (ensureDeviceSigner); app signer is the one
+    // KEY_ADD in the first minute.
+    const deferDevice = sdkReq && sdkReq.type === "identity.read" &&
+      Array.isArray(sdkReq.scopes) && sdkReq.scopes.length > 0;
+    if (deferDevice) {
+      log("device signer deferred; app signer gets the first KEY_ADD slot");
+    } else {
+      log("adding signer via gasless KEY_ADD...");
+      const ka = await H.buildKeyAdd({ custodyPriv: session.custodyPriv,
+        signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
+        scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
+      await submit(ka.message);
+      let active = false;
+      for (let i = 0; i < 90 && !active; i++) {
+        await sleep(1000);
+        const r = await relay("/api/signers?fid=" + fid).catch(() => ({ signers: [] }));
+        active = r.signers.some(x => x.key === A.hex(session.signerPub));
+      }
+      log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
     }
-    log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
     setSession(session, "registration");
     // Never compete with a pending SDK consent for the shared confirm
     // box: registering inside a connect flow must hand straight to
