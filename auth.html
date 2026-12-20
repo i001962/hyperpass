@@ -184,7 +184,7 @@ no server record, anyone can re-check it.</p>
 <details><summary><b>Custody and recovery</b></summary>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
@@ -200,7 +200,7 @@ no server record, anyone can re-check it.</p>
 WebAuthn PRF extension, so the passkey alone will not unlock this
 account. Set a passphrase now, or rely on the recovery code below.
 The passphrase is never sent to the server.</p>
-<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 12+ characters" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 16+ characters" autocomplete="new-password"></form>
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
@@ -221,7 +221,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-0747";
+const APP_VERSION = "v2026.12.20-0905";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -276,6 +276,22 @@ window.addEventListener("hashchange", () => { if (location.hash.startsWith("#pai
 readPendingCast(); applyPendingCast(); });
 
 let sdkReq = null;
+// Origin proof: the host SDK postMessages a hello from its own
+// origin; event.origin cannot be forged by page script, unlike the
+// referrer (suppressible) or any field inside the request payload.
+// Sealed signer leaves bind to this origin. Sandboxed frames report
+// origin "null" and fall back to the referrer rules.
+let provenOrigin = null;
+let helloResolve = null;
+window.addEventListener("message", e => {
+  const d = e.data || {};
+  if (d.type !== "hyperpass-vault-hello") return;
+  if (!sdkReq || d.id !== sdkReq.id) return;
+  if (!/^https?:\/\//.test(e.origin)) return;
+  provenOrigin = e.origin;
+  if (helloResolve) { helloResolve(); helloResolve = null; }
+  try { e.source.postMessage({ type: "hyperpass-vault-hello-ack", id: d.id }, e.origin); } catch (err) {}
+});
 let sdkStage = null; // consent | passkey | account-options
 // Create intent: prompt:"create_account" from the app, or the
 // switcher's Create a new ID. Never silently reuse an existing
@@ -502,7 +518,8 @@ async function nodeCast(fid, hash) {
 function sdkReply(result, error) {
   const target = SDK_IFRAME ? window.parent : window.opener;
   if (target) target.postMessage(
-    { type: "hyperpass-result", id: sdkReq.id, result, error }, "*");
+    { type: "hyperpass-result", id: sdkReq.id, result, error },
+    provenOrigin || "*");
   sdkReq = null;
   if (!SDK_IFRAME) setTimeout(() => window.close(), 300);
 }
@@ -529,6 +546,7 @@ function sdkGranted(app, scope) {
   } catch (e) { return false; }
 }
 function callerOrigin() {
+  if (provenOrigin) return provenOrigin;
   try { return new URL(document.referrer).origin; } catch (e) { return "unknown"; }
 }
 function appSignerMeta(signer) {
@@ -573,19 +591,77 @@ async function vaultSigner(app, scope) {
   } catch (e) { return null; }
   return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
 }
+// Vault keypair: non-extractable CryptoKey in IndexedDB. The private
+// key can derive shared secrets in this origin but exportKey rejects,
+// so stolen storage (localStorage + IndexedDB dump) cannot decrypt a
+// sealed signer leaf offline. Migration: a legacy extractable JWK in
+// localStorage is re-imported non-extractable (same keypair, existing
+// sealed leaves keep opening), stored in IndexedDB, and the JWK is
+// deleted. If IndexedDB is unavailable the keypair is memory-only for
+// this load; silent signing then fails closed to a consent connect,
+// which re-seals. Never back to extractable storage.
+function vaultDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("hyperpass-vault", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("keys");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function vaultDbGet(key) {
+  const db = await vaultDb();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction("keys").objectStore("keys").get(key);
+    r.onsuccess = () => resolve(r.result || null);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function vaultDbPut(key, value) {
+  const db = await vaultDb();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction("keys", "readwrite").objectStore("keys").put(value, key);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+  });
+}
+let vaultKpCache = null;
 async function vaultKeyPair() {
+  if (vaultKpCache) return vaultKpCache;
   try {
-    const saved = JSON.parse(localStorage.getItem("hp-vault-key") || "null");
-    if (saved) return {
-      privateKey: await crypto.subtle.importKey("jwk", saved.priv,
-        { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]),
-      publicKey: await crypto.subtle.importKey("jwk", saved.pub,
-        { name: "ECDH", namedCurve: "P-256" }, true, []) };
+    const saved = await vaultDbGet("vault-key-v2");
+    if (saved && saved.privateKey && saved.publicKey) {
+      vaultKpCache = saved;
+      return saved;
+    }
   } catch (e) {}
-  const kp = await ecdhKeyPair();
-  try { localStorage.setItem("hp-vault-key", JSON.stringify({
-    priv: await crypto.subtle.exportKey("jwk", kp.privateKey),
-    pub: await crypto.subtle.exportKey("jwk", kp.publicKey) })); } catch (e) {}
+  let kp = null;
+  try {
+    const legacy = JSON.parse(localStorage.getItem("hp-vault-key") || "null");
+    if (legacy && legacy.priv && legacy.pub) {
+      kp = {
+        privateKey: await crypto.subtle.importKey("jwk", legacy.priv,
+          { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]),
+        publicKey: await crypto.subtle.importKey("jwk", legacy.pub,
+          { name: "ECDH", namedCurve: "P-256" }, true, []) };
+    }
+  } catch (e) { kp = null; }
+  if (!kp) {
+    // generateKey(extractable=false) would also lock the public key,
+    // whose raw form the SDK needs. Generate, then re-import the
+    // private half non-extractable; private material exists only in
+    // memory during this call and is never written to storage.
+    const gen = await ecdhKeyPair();
+    kp = {
+      privateKey: await crypto.subtle.importKey("jwk",
+        await crypto.subtle.exportKey("jwk", gen.privateKey),
+        { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]),
+      publicKey: gen.publicKey };
+  }
+  try {
+    await vaultDbPut("vault-key-v2", kp);
+    localStorage.removeItem("hp-vault-key");
+  } catch (e) {}
+  vaultKpCache = kp;
   return kp;
 }
 async function sealAppSigner(signer, app, vaultPubB64) {
@@ -594,10 +670,11 @@ async function sealAppSigner(signer, app, vaultPubB64) {
     const kp = await ecdhKeyPair();
     const shared = await ecdhShared(kp.privateKey, vaultPubB64);
     const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
-    const plain = A.enc.encode(JSON.stringify({ seed: signer.seed, pub: signer.pub,
+    const origin = callerOrigin();
+    const plain = A.enc.encode(JSON.stringify({ v: 2, seed: signer.seed, pub: signer.pub,
       scopes: signer.scopes, exp: signer.exp, app, custody: session.custody,
-      fid: session.fid, origin: callerOrigin() }));
-    return { sealed: await A.seal(key, plain, "vault:" + app),
+      fid: session.fid, origin }));
+    return { sealed: await A.seal(key, plain, "vault:v2:" + app + "|" + origin),
       pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
   } catch (e) { return null; }
 }
@@ -609,17 +686,27 @@ async function openSealedAppSigner(app, scope) {
     const kp = await vaultKeyPair();
     const shared = await ecdhShared(kp.privateKey, sealed.pub);
     const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
-    const data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed, "vault:" + app)));
-    // Referrer is often suppressed in framed/theme contexts, giving
-    // origin "unknown". Sealed envelope possession plus app, scope,
-    // expiry, live-signer checks still bind this signer; reject only
-    // on a known mismatched origin, not on missing referrer.
+    let data = null;
+    try {
+      data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed,
+        "vault:v2:" + app + "|" + callerOrigin())));
+    } catch (e) {
+      // Legacy leaf (pre-origin-binding AAD). Still opened so existing
+      // users are not stranded, but the origin check below is strict:
+      // a legacy leaf sealed for another origin, or for "unknown",
+      // no longer replays silently; it falls to one consent connect
+      // which re-seals as v2.
+      data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed, "vault:" + app)));
+    }
+    // Origin binding: the leaf must name the origin proven by the
+    // host hello (or, for sandboxed frames, the referrer). Unknown
+    // on either side rejects: suppressing the referrer used to let a
+    // leaf sealed for app A replay from app B.
     // No session-custody check: the iframe jar may hold a session for
     // a different account than the sealed signer (account switch).
-    // Sealed possession + app/scope/expiry/live-signer checks bind it;
     // vaultSigner adopts the sealed fid/custody as the session.
     if (data.app !== app ||
-        (callerOrigin() !== "unknown" && data.origin !== callerOrigin()) ||
+        callerOrigin() === "unknown" || data.origin !== callerOrigin() ||
         data.exp < Date.now() ||
         !(data.scopes || []).includes(scope)) {
       vaultReason = "sealed-rejected app=" + data.app + "/" + app + " origin=" + data.origin + "/" + callerOrigin() + " scopes=" + data.scopes;
@@ -738,9 +825,18 @@ function askScopeConsent(app, scopes, labels) {
     sw.onclick = () => done("switch");
   });
 }
+let helloWaited = false;
 async function handleSdkReq() {
   if (sdkHandling) return;
   sdkHandling = true;
+  // Silent vault frame: give the host hello a brief window to land
+  // so origin binding uses the proven origin, not the referrer.
+  if (SDK_SILENT && sdkReq && !provenOrigin && !helloWaited) {
+    helloWaited = true;
+    await Promise.race([
+      new Promise(r => { helloResolve = r; }),
+      new Promise(r => setTimeout(r, 800))]);
+  }
   try { return await handleSdkReqInner(); }
   catch (e) {
     // Never leave the SDK promise hanging on an internal failure
@@ -1620,12 +1716,14 @@ async function requireCustody() {
 
 async function sealWithPassphrase(passphrase) {
   if (!session || !session.custodyPriv) throw new Error("unlock first");
-  if (!passphrase || passphrase.length < 12)
-    throw new Error("passphrase needs 12+ characters");
+  if (!passphrase || passphrase.length < 16)
+    throw new Error("passphrase needs 16+ characters");
   const rec = load();
   const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
-  const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt));
+  const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt),
+    A.PASSPHRASE_ITERATIONS);
   rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  rec.passphraseKdf = { v: 2, iterations: A.PASSPHRASE_ITERATIONS };
   save(rec);
   await uploadBundle(rec);
   log("bundle sealed with passphrase (passphrase itself never leaves this popup)");
@@ -1651,10 +1749,26 @@ $("passUnlock").onclick = async () => {
     const rec = load();
     if (!rec) return log("no bundle here yet.");
     if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
-    const key = await A.aesKeyFromPassphrase($("passphrase").value, A.unb64(rec.salt));
+    const pass = $("passphrase").value;
+    // Versioned KDF params: bundles sealed before the floor raise
+    // carry no passphraseKdf and unlock at the old 210k iterations.
+    const iters = (rec.passphraseKdf && rec.passphraseKdf.iterations) ||
+      A.LEGACY_PASSPHRASE_ITERATIONS;
+    const key = await A.aesKeyFromPassphrase(pass, A.unb64(rec.salt), iters);
     const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
     $("passphrase").value = "";
     setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passphrase");
+    if (iters < A.PASSPHRASE_ITERATIONS) {
+      // Re-seal at the new floor now that the passphrase is in hand.
+      try {
+        const k2 = await A.aesKeyFromPassphrase(pass, A.unb64(rec.salt),
+          A.PASSPHRASE_ITERATIONS);
+        rec.passphraseSealed = await A.seal(k2, plain, "custody:" + rec.custody);
+        rec.passphraseKdf = { v: 2, iterations: A.PASSPHRASE_ITERATIONS };
+        save(rec); await uploadBundle(rec);
+        log("passphrase seal upgraded to current strength");
+      } catch (e) {}
+    }
   } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
 };
 

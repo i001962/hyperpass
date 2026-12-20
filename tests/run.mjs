@@ -74,7 +74,7 @@ console.log("serving", base);
 const browser = await chromium.launch();
 const ctx = await browser.newContext();
 const page = await ctx.newPage();
-page.on("pageerror", e => console.log("PAGEERROR", e.message));
+page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
 // Virtual passkey authenticator with PRF.
 const cdp = await ctx.newCDPSession(page);
 await cdp.send("WebAuthn.enable");
@@ -478,6 +478,114 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("account modal opens no popup window", ctxM.pages().length === pagesBefore,
     ctxM.pages().length + " pages");
   await ctxM.close();
+}
+
+// Hardening: non-extractable vault key, origin-bound sealed leaf,
+// passphrase KDF floor. Real auth page, lexical-scope access.
+{
+  const ctxH = await browser.newContext();
+  const pH = await ctxH.newPage();
+  pH.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pH.goto(base + "/auth");
+  await pH.waitForTimeout(600);
+  // Seed a legacy extractable JWK vault key, reload, migrate.
+  const legacyPub = await pH.evaluate(async () => {
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    localStorage.setItem("hp-vault-key", JSON.stringify({
+      priv: await crypto.subtle.exportKey("jwk", kp.privateKey),
+      pub: await crypto.subtle.exportKey("jwk", kp.publicKey) }));
+    return A.b64(new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey)));
+  });
+  await pH.reload(); await pH.waitForTimeout(600);
+  const vault = await pH.evaluate(async () => {
+    const kp = await vaultKeyPair();
+    let exportRejected = false;
+    try { await crypto.subtle.exportKey("jwk", kp.privateKey); }
+    catch (e) { exportRejected = true; }
+    const idb = await vaultDbGet("vault-key-v2");
+    return { extractable: kp.privateKey.extractable, exportRejected,
+      pub: A.b64(new Uint8Array(
+        await crypto.subtle.exportKey("raw", kp.publicKey))),
+      jwkGone: localStorage.getItem("hp-vault-key") === null,
+      idbKey: !!(idb && idb.privateKey && !idb.privateKey.extractable) };
+  });
+  check("vault key non-extractable after migration", vault.extractable === false);
+  check("vault private exportKey rejects", vault.exportRejected);
+  check("vault migration keeps same keypair", vault.pub === legacyPub);
+  check("legacy JWK deleted, IDB CryptoKey stored", vault.jwkGone && vault.idbKey);
+
+  // Seal a leaf for app-a at this origin; open same-origin, replay
+  // from another origin/app/unknown must reject.
+  const leaf = await pH.evaluate(async (origin) => {
+    session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000ab" };
+    provenOrigin = origin;
+    const kp = await vaultKeyPair();
+    const vaultPub = A.b64(new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey)));
+    const seed = A.rand(32);
+    const { pub } = await A.signerKeys(seed);
+    const signer = { seed: A.hex(seed), pub: A.hex(pub),
+      scopes: ["cast.publish"], exp: Date.now() + 86400000 };
+    const sealed = await sealAppSigner(signer, "app-a", vaultPub);
+    return { sealed, pub: signer.pub };
+  }, base);
+  state.signers = [{ key: leaf.pub, expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const replay = await pH.evaluate(async ({ sealed, origin }) => {
+    sdkReq = { sealedAppSigner: sealed };
+    provenOrigin = origin;
+    const sameOrigin = await openSealedAppSigner("app-a", "cast.publish");
+    provenOrigin = "https://evil.example";
+    const otherOrigin = await openSealedAppSigner("app-a", "cast.publish");
+    provenOrigin = origin;
+    const otherApp = await openSealedAppSigner("app-b", "cast.publish");
+    provenOrigin = null;
+    const unknownOrigin = await openSealedAppSigner("app-a", "cast.publish");
+    return { same: !!sameOrigin, otherOrigin: !!otherOrigin,
+      otherApp: !!otherApp, unknown: !!unknownOrigin };
+  }, { sealed: leaf.sealed, origin: base });
+  check("sealed leaf opens for its app+origin", replay.same);
+  check("sealed leaf replay from other origin rejects", !replay.otherOrigin);
+  check("sealed leaf replay under other app rejects", !replay.otherApp);
+  check("sealed leaf with unknown origin rejects", !replay.unknown);
+  // Stolen-storage simulation: everything in localStorage plus the
+  // sealed blob, no live CryptoKey, cannot decrypt the leaf.
+  const stolen = await pH.evaluate(async (sealed) => {
+    const dump = JSON.stringify({ ...localStorage });
+    return { hasPrivateJwk: dump.includes('"kty":"EC"') && dump.includes('"d":'),
+      sealedBytes: sealed.sealed.ct.length };
+  }, leaf.sealed);
+  check("stolen localStorage holds no vault private key", !stolen.hasPrivateJwk);
+
+  // Passphrase floor: legacy 210k seal still opens with legacy
+  // params; new floor is 600k and derives a different key.
+  const pass = await pH.evaluate(async () => {
+    const salt = A.rand(16);
+    const plain = A.enc.encode("bundle-plain");
+    const legacyKey = await A.aesKeyFromPassphrase("correct horse battery", salt, 210000);
+    const sealed = await A.seal(legacyKey, plain, "custody:0xab");
+    const reopened = await A.open(
+      await A.aesKeyFromPassphrase("correct horse battery", salt,
+        A.LEGACY_PASSPHRASE_ITERATIONS), sealed, "custody:0xab");
+    let newFloorOpensLegacy = true;
+    try {
+      await A.open(await A.aesKeyFromPassphrase("correct horse battery", salt,
+        A.PASSPHRASE_ITERATIONS), sealed, "custody:0xab");
+    } catch (e) { newFloorOpensLegacy = false; }
+    return { floor: A.PASSPHRASE_ITERATIONS, legacy: A.LEGACY_PASSPHRASE_ITERATIONS,
+      reopened: A.dec.decode(reopened) === "bundle-plain", newFloorOpensLegacy };
+  });
+  check("passphrase floor raised to 600k", pass.floor === 600000 && pass.legacy === 210000);
+  check("legacy passphrase seal unlocks at legacy params", pass.reopened);
+  check("new-floor key does not open legacy seal (params matter)", !pass.newFloorOpensLegacy);
+  const authSrc = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  check("passphrase KDF params versioned + re-seal on unlock",
+    authSrc.includes("passphraseKdf") && authSrc.includes("passphrase seal upgraded"));
+  check("new passphrase minimum 16", authSrc.includes("passphrase needs 16+ characters"));
+  const sdkSrc = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  check("sdk sends origin-proof hello", sdkSrc.includes("hyperpass-vault-hello"));
+  await ctxH.close();
 }
 
 await browser.close();

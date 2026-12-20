@@ -161,9 +161,21 @@
       { name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 },
       base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
-  async function aesKeyFromPassphrase(passphrase, salt) {
+  // Passphrase KDF floor: PBKDF2-HMAC-SHA256 at OWASP's 600k for
+  // SHA-256. Bundles sealed before the raise unlock at the legacy
+  // 210k (params versioned in the bundle record) and re-seal at the
+  // new floor on unlock. Recovery codes keep 210k: 128-bit random
+  // codes are not dictionary-attackable at any iteration count.
+  const PASSPHRASE_ITERATIONS = 600000;
+  const LEGACY_PASSPHRASE_ITERATIONS = 210000;
+  async function aesKeyFromPassphrase(passphrase, salt, iterations) {
     // Domain-separated from recovery codes so the two seals never share a key.
-    return aesKeyFromRecovery("hyperpass-passphrase-v1:" + passphrase, salt);
+    const base = await crypto.subtle.importKey("raw",
+      enc.encode("hyperpass-passphrase-v1:" + passphrase), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt,
+        iterations: iterations || PASSPHRASE_ITERATIONS },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
   async function seal(key, plaintext, aad) {
     const iv = rand(12);
@@ -184,5 +196,6 @@
 
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
            custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
-           aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode };
+           aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode,
+           PASSPHRASE_ITERATIONS, LEGACY_PASSPHRASE_ITERATIONS };
 });

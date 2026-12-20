@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "1ade2ce333b29d8a9717e61a1b7e5a22b336568709b9354051547cf0a8d01406";
+  let authHash = "b9c9e938ff659b897595fdb13601a09375d84c921096d250a32481c20eeb1bf5";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -74,6 +74,19 @@
     pending.delete(d.id);
     if (d.error) reject(new Error(d.error)); else resolve(d.result);
   });
+  // Origin proof hello: postMessage from this origin so the signer
+  // page can bind sealed signer leaves to event.origin, which page
+  // script cannot forge. Retried until the frame answers or the
+  // request settles; the signer page ignores repeats.
+  function sendHello(target, id, isDone) {
+    let tries = 0;
+    const tick = () => {
+      if (isDone() || tries++ > 60) return;
+      try { target.postMessage({ type: "hyperpass-vault-hello", id }, origin); } catch (e) {}
+      setTimeout(tick, 150);
+    };
+    tick();
+  }
   // Client styling/behavior config. App devs control presentation;
   // provider keeps consent copy, trust checks, passkey flow.
   let ui = { theme: {}, placement: "popup", size: { width: 480, height: 760 },
@@ -265,6 +278,8 @@
           pending.delete(id); cleanup(); reject(new Error("cancelled")); } };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         document.body.appendChild(overlay);
+        frame.addEventListener("load", () =>
+          sendHello(frame.contentWindow, id, () => !pending.has(id)));
       });
     }
     return new Promise((resolve, reject) => {
@@ -281,6 +296,7 @@
       const popup = window.open(origin + "/auth.html#sdk=" + payloadFor(req, id),
         "hyperpass", features);
       if (!popup) { pending.delete(id); reject(new Error("popup blocked")); return; }
+      sendHello(popup, id, () => !pending.has(id));
       const watch = setInterval(() => {
         if (popup.closed && pending.has(id)) {
           clearInterval(watch); pending.delete(id);
@@ -306,6 +322,8 @@
       });
       frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
       document.body.appendChild(frame);
+      frame.addEventListener("load", () =>
+        sendHello(frame.contentWindow, id, () => !pending.has(id)));
     });
   }
   async function request(req) {

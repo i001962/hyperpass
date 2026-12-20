@@ -10,7 +10,7 @@ DONE v1100 Dec 17: 4. SRI hashes for the SDK script tag, published per release, 
 DONE v1100 Dec 17: 5. Bundle generation stamp on export; recovery rotation forces fresh export. (v1/v2 mismatch lesson, Dec 16.)
 
 ## Next
-6. Non-extractable WebCrypto keys for signers where browser support allows; key signs but cannot be exported even by signer-origin code.
+DONE v2026.12.20-0905: 6. Non-extractable WebCrypto vault key: ECDH private key is a non-extractable CryptoKey in IndexedDB (exportKey rejects); legacy extractable JWK in localStorage re-imports non-extractable on first use (same keypair, sealed leaves keep opening) and the JWK is deleted. No IndexedDB = memory-only key, silent signing fails closed to consent. Same release: sealed signer leaves bind app+origin in AES-GCM AAD (vault:v2), origin proven by host SDK postMessage hello (event.origin), unknown origin rejects instead of bypassing; legacy leaves open only for their named origin and re-seal v2 on next connect. Passphrase floor raised: PBKDF2-HMAC-SHA256 210k -> 600k, minimum 12 -> 16 chars for new passphrases; KDF params versioned in bundle (passphraseKdf), legacy bundles unlock at 210k and re-seal at 600k on unlock.
 DONE Dec 18: 7. SDK verifies signer page SHA-256 against hash pinned in SDK release before opening popup/iframe/account. SRI pins SDK, SDK pins signer page. Self-hosters set configure({authHash}). Signed manifest/transparency log remains item 11.
 DONE v1100 Dec 17: 8. Rate and anomaly limits in the signer vault; cut off signature spam from a hijacked page.
 DONE v1400 Dec 17: 9. Least-privilege device signer scopes; today device signers are broad.
