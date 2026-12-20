@@ -263,15 +263,17 @@ no server record, anyone can re-check it.</p>
 <a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span id="settingsSiteTitle">Your site</span><span id="settingsSiteAddr"></span></a>
 <span id="settingsSiteAddrPlain" style="display:none"></span>
 <p id="settingsSiteNote">Checking your site…</p>
+<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
 <button id="settingsSiteCopy" class="secondary" style="display:none">Copy site link</button>
 <p id="settingsSiteCopyNote" aria-live="polite"></p>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
+<button id="settingsMarkAdopted" class="secondary" style="display:none">I adopted it in Croptop</button>
 </div>
 <div id="settingsBackupRow">
 <p><b>Backup</b></p>
-<p>Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
+<p id="settingsBackupIntro">Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
 <button id="settingsSaveSiteKey" aria-expanded="false">Save site key</button>
 <div id="settingsSaveSiteKeyChoice" style="display:none">
 <p>Copy it, or save it as a file.</p>
@@ -353,7 +355,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1405";
+const APP_VERSION = "v2026.12.20-1500";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1270,9 +1272,45 @@ async function handleSdkReqInner() {
     const identityExp = sdkGrantExpiry(app, "identity.read");
     const identityValid = identityExp > nowMs;
     const pendingScopes = scopeState.filter(x => x.state !== "valid");
-    const signerRenewal = scopes.length > 0 && !cachedLive;
-    const needsConsent = !identityValid || pendingScopes.length > 0 ||
-      signerRenewal;
+    // Consent intent persisted before KEY_ADD: grants are already
+    // valid and a pending signer seed is waiting on the network
+    // limit (or the modal closed mid-wait). That consent was given;
+    // never ask it again. Resume the same signer instead of falling
+    // into the signer-renewal consent, which is what double-asked
+    // when a parallel connect landed during the rate-limit wait.
+    let pendingResume = null;
+    if (scopes.length && !pendingScopes.length && !cachedLive) {
+      try {
+        const prefix = "hp-app-signer:" + session.custody + ":" +
+          callerOrigin() + ":" + app + ":";
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || !k.startsWith(prefix) || !k.endsWith(":pending")) continue;
+          const v = JSON.parse(localStorage.getItem(k) || "null");
+          if (!v || !v.seed || !v.pub) continue;
+          // Legacy pending records carry no scope list; the key
+          // suffix holds the KEY_ADD types. Types covering the
+          // request are enough to resume under the valid grants.
+          const keyTypes = k.slice(prefix.length, -":pending".length)
+            .split(",").map(Number).filter(Boolean);
+          const pendScopes = Array.isArray(v.scopes) && v.scopes.length
+            ? v.scopes.filter(x => TYPE[x])
+            : (typeScopes.every(t => keyTypes.includes(t)) ? scopes : []);
+          if (!scopes.every(x => pendScopes.includes(x))) continue;
+          pendingResume = { ...v, key: k, scopes: pendScopes };
+          break;
+        }
+      } catch (e) {}
+    }
+    if (pendingResume) {
+      chosen = pendingResume.scopes;
+      chosenDays = pendingResume.days || Math.max(1, Math.ceil(
+        (Math.min(...scopeState.map(x => x.exp)) - nowMs) / 86400000));
+      log("resuming pending signer for " + app + ", consent already given");
+    }
+    const signerRenewal = scopes.length > 0 && !cachedLive && !pendingResume;
+    const needsConsent = (!identityValid && !pendingResume) ||
+      pendingScopes.length > 0 || signerRenewal;
     if (needsConsent) {
       if (SDK_SILENT) return sdkReply(null, "consent-required:" +
         (pendingScopes.length ? "new-permission"
@@ -1326,7 +1364,11 @@ async function handleSdkReqInner() {
         if (consent === null) return sdkReply(null, "user rejected");
         chosen = consent.scopes; chosenDays = consent.days;
       }
-    } else if (sdkReq.prompt === "select_account") {
+    } else if (pendingResume && SDK_SILENT) {
+      // Silent frame cannot run the countdown or passkey. Escalate
+      // to the interactive frame, which resumes without consent.
+      return sdkReply(null, "consent-required:signer-pending");
+    } else if (sdkReq.prompt === "select_account" && !pendingResume) {
       // Account chooser only. Permissions for this FID are already
       // granted and its app signer is live, so no scope checkboxes.
       if (SDK_SILENT) return sdkReply(null, "consent-required");
@@ -1334,18 +1376,53 @@ async function handleSdkReqInner() {
       if (consent === "switch") { switchAccount(); return; }
       if (consent === null) return sdkReply(null, "user rejected");
     }
+    // Prepare the pending signer before writing grants, so consent
+    // intent (scopes, days, grantedAt, seed/pub) lands in the same
+    // synchronous storage write as the grants, before KEY_ADD. A
+    // parallel connect or a reopened modal then sees valid grants
+    // plus this record and resumes instead of re-asking consent.
+    let pendingSigner = null, pendingKey = null;
+    if (chosen.length &&
+        !(cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x)))) {
+      const chosenTypes0 = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
+      pendingKey = (pendingResume && pendingResume.key) ||
+        "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" +
+        app + ":" + chosenTypes0.join(",") + ":pending";
+      let existing = pendingResume;
+      if (!existing) {
+        try { existing = JSON.parse(localStorage.getItem(pendingKey) || "null"); }
+        catch (e) { existing = null; }
+        if (existing && (!existing.seed || !existing.pub)) existing = null;
+      }
+      const seedHex = (existing && existing.seed) || A.hex(A.rand(32));
+      const pubHex = (existing && existing.pub) ||
+        A.hex((await A.signerKeys(A.unhex(seedHex))).pub);
+      pendingSigner = { seed: seedHex, pub: pubHex, scopes: chosen,
+        days: chosenDays,
+        grantedAt: (existing && existing.grantedAt) || Date.now(),
+        app, origin: callerOrigin(), custody: session.custody,
+        fid: session.fid,
+        lastAttemptAt: (existing && existing.lastAttemptAt) || null,
+        retryAt: (existing && existing.retryAt) || null,
+        retryAfterMs: (existing && existing.retryAfterMs) || null };
+    }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
       // Duration applies to new grants. Already-allowed permissions
       // keep their current expiry; this consent must not silently
-      // extend (or, by unchecking, revoke) an existing grant.
+      // extend (or, by unchecking, revoke) an existing grant. A
+      // resumed intent restores the identity grant only up to the
+      // scope grants it was consented with, never beyond.
       if (!sdkGranted(app, "identity.read"))
-        grants[sdkGrantKey(app, "identity.read")] =
-          Date.now() + chosenDays * 24 * 3600 * 1000;
+        grants[sdkGrantKey(app, "identity.read")] = pendingResume
+          ? Math.min(...scopeState.map(x => x.exp))
+          : Date.now() + chosenDays * 24 * 3600 * 1000;
       for (const scope of chosen)
         if (!sdkGranted(app, scope))
           grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
       localStorage.setItem("hp-grants", JSON.stringify(grants));
+      if (pendingSigner)
+        localStorage.setItem(pendingKey, JSON.stringify(pendingSigner));
     } catch (e) {}
     let profile = {};
     try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
@@ -1407,68 +1484,100 @@ async function handleSdkReqInner() {
           pendingResult: await runPending(cachedSigner),
           sealedAppSigner: await sealAppSigner(cachedSigner, app, sdkReq.vaultPub) });
       }
-      if (!(await requireCustody())) {
-        log("choose an account above to continue connecting " + app);
-        window.__sdkRetry = () => handleSdkReq();
-        return;
-      }
-      // Resume a pending signer from an earlier rate-limited attempt
-      // (same seed, no new KEY_ADD identity), else mint fresh. Persist
-      // before submit so closing the modal does not strand the grant.
-      let seed = null;
-      try {
-        const pend = JSON.parse(localStorage.getItem(chosenKey + ":pending") || "null");
-        if (pend && pend.seed) seed = A.unhex(pend.seed);
-      } catch (e) {}
-      if (!seed) seed = A.rand(32);
-      const { pub } = await A.signerKeys(seed);
-      try { localStorage.setItem(chosenKey + ":pending",
-        JSON.stringify({ seed: A.hex(seed), pub: A.hex(pub) })); } catch (e) {}
-      log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
-      // KEY_ADD is 1/min/FID. Retrying every few seconds can keep a
-      // sliding window full forever (the stuck 5s countdown), so wait
-      // out the full window once, check whether the signer already
-      // landed, retry once, then stop with a plain resumable error.
+      // Pending signer was prepared and persisted with the grants
+      // above, before KEY_ADD. Same seed/pub across every attempt
+      // and reopen; consent is never re-asked for it.
+      const seed = A.unhex(pendingSigner.seed);
+      const pub = A.unhex(pendingSigner.pub);
+      const persistPending = patch => {
+        Object.assign(pendingSigner, patch);
+        try { localStorage.setItem(pendingKey, JSON.stringify(pendingSigner)); }
+        catch (e) {}
+      };
       const signerLive = async () => {
         try { const live = (await readSigners(session.fid)).signers || [];
-          return live.some(x => String(x.key).replace(/^0x/, "") === A.hex(pub)); }
+          return live.some(x => String(x.key).replace(/^0x/, "") === pendingSigner.pub); }
         catch (e) { return false; }
       };
+      // Countdown derives from the persisted attempt timestamp /
+      // retryAt, never a fresh window on reopen.
+      const waitUntil = async deadline => {
+        document.body.classList.remove("consent");
+        while (Date.now() < deadline) {
+          const remain = Math.ceil((deadline - Date.now()) / 1000);
+          $("statusLine").style.display = "";
+          $("statusLine").textContent =
+            "Connecting to " + app + ". Network limit, retrying in " +
+            remain + "s. Keep this open.";
+          sdkReady();
+          await sleep(Math.min(500, Math.max(50, deadline - Date.now())));
+        }
+      };
+      log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
       let landed = await signerLive();
-      for (let attempt = 0; !landed; attempt++) {
-        try { await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
-          signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
-          scopes: chosenTypes, ttl: chosenDays * 86400,
-          nonce: Math.floor(Date.now() / 1000) })).message); landed = true; }
-        catch (e) {
-          if (!/rate_limit|rate limited|429/.test(String(e.message)))
-            throw e;
-          if (await signerLive()) { landed = true; break; }
-          if (attempt >= 1)
-            throw new Error("Network limit still busy. Your ID is created; " +
-              "wait a minute and tap Sign in again to finish connecting " + app + ".");
-          const waitMs = e.retryAfterMs || window.__hpRateWaitMs || 65000;
-          const deadline = Date.now() + waitMs;
-          document.body.classList.remove("consent");
-          while (Date.now() < deadline) {
-            const remain = Math.ceil((deadline - Date.now()) / 1000);
-            $("statusLine").style.display = "";
-            $("statusLine").textContent =
-              "Creating your ID. Network limit, retrying in " + remain +
-              "s. Keep this open.";
-            sdkReady();
-            await sleep(Math.min(500, Math.max(50, deadline - Date.now())));
-          }
-          if (await signerLive()) landed = true;
+      if (!landed) {
+        // Resumed after modal close/reopen during the wait: count
+        // down only what is left of the original window. Custody
+        // (passkey) is asked after the wait, only if the signer
+        // still has not landed and KEY_ADD must actually retry.
+        const retryDeadline = pendingSigner.retryAt ||
+          (pendingSigner.lastAttemptAt
+            ? pendingSigner.lastAttemptAt +
+              (pendingSigner.retryAfterMs || window.__hpRateWaitMs || 65000)
+            : 0);
+        if (retryDeadline > Date.now()) {
+          await waitUntil(retryDeadline);
+          landed = await signerLive();
         }
       }
-      try { localStorage.removeItem(chosenKey + ":pending"); } catch (e) {}
+      if (!landed) {
+        if (!(await requireCustody())) {
+          log("choose an account above to continue connecting " + app);
+          window.__sdkRetry = () => handleSdkReq();
+          return;
+        }
+        // KEY_ADD is 1/min/FID. Retrying every few seconds can keep
+        // a sliding window full forever (the stuck 5s countdown),
+        // so wait out the full window once, check whether the
+        // signer already landed, retry once, then stop with a plain
+        // resumable error. The pending record stays, so the next
+        // connect resumes here with no consent screen.
+        for (let attempt = 0; !landed; attempt++) {
+          const grantExp = Math.min(...chosen.map(x =>
+            sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
+          const ttl = Math.max(60, Math.floor((grantExp - Date.now()) / 1000));
+          persistPending({ lastAttemptAt: Date.now(), retryAt: null });
+          try { await submit((await H.buildKeyAdd({ network: NETWORK,
+            custodyPriv: session.custodyPriv,
+            signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
+            scopes: chosenTypes, ttl,
+            nonce: Math.floor(Date.now() / 1000) })).message); landed = true; }
+          catch (e) {
+            if (!/rate_limit|rate limited|429/.test(String(e.message)))
+              throw e;
+            if (await signerLive()) { landed = true; break; }
+            const waitMs = e.retryAfterMs || window.__hpRateWaitMs || 65000;
+            const deadline = pendingSigner.lastAttemptAt + waitMs;
+            persistPending({ retryAfterMs: waitMs, retryAt: deadline });
+            if (attempt >= 1)
+              throw new Error("Network limit still busy. Wait a minute " +
+                "and tap Sign in again to finish connecting " + app +
+                ". Your permission is already saved; you will not be " +
+                "asked again.");
+            await waitUntil(deadline);
+            if (await signerLive()) landed = true;
+          }
+        }
+      }
+      try { localStorage.removeItem(pendingKey); } catch (e) {}
       $("statusLine").textContent = "";
-      appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
-        exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
+      const signerExp = Math.min(...chosen.map(x =>
+        sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
+      appSigner = { seed: pendingSigner.seed, pub: pendingSigner.pub,
+        scopes: chosen, exp: signerExp };
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
         const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
-        labels[appSigner.pub] = app + " app signer · " + new Date().toLocaleDateString();
+        labels[appSigner.pub] = app + " app signer \u00b7 " + new Date().toLocaleDateString();
         localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
       } catch (e) {}
     }
@@ -1909,6 +2018,48 @@ function siteLinkUrl(name) { return "https://" + name + ".crop.top/"; }
 function truncSiteName(name) {
   return name.length > 18 ? name.slice(0, 10) + "…" + name.slice(-6) : name;
 }
+// Adopted state, honestly: we cannot know definitively whether
+// Croptop adoption finished. Signals only: the user confirms it,
+// or the site record sequence/CID moved beyond the starter we
+// published. Labels say exactly that, never "Adopted" as proven
+// fact from sequence/CID alone. Persisted per FID + site address.
+function siteStateKey(name) {
+  return (session && session.fid || "") + "|" + name;
+}
+function loadSiteState(name) {
+  try { return (JSON.parse(localStorage.getItem("hp-site-state") || "{}"))
+    [siteStateKey(name)] || {}; } catch (e) { return {}; }
+}
+function saveSiteState(name, patch) {
+  const all = (() => { try {
+    return JSON.parse(localStorage.getItem("hp-site-state") || "{}");
+  } catch (e) { return {}; } })();
+  const next = { ...(all[siteStateKey(name)] || {}), ...patch };
+  all[siteStateKey(name)] = next;
+  try { localStorage.setItem("hp-site-state", JSON.stringify(all)); }
+  catch (e) {}
+  return next;
+}
+function siteRecordCid() {
+  return siteRecord && siteRecord.value
+    ? String(siteRecord.value).replace(/^\/ipfs\//, "") : null;
+}
+function siteSignals(name) {
+  let st = loadSiteState(name);
+  if (siteRecord && isHelloRecord() && !st.starterCid)
+    st = saveSiteState(name, { starterSequence: siteRecord.sequence || 0,
+      starterCid: siteRecordCid() });
+  const cid = siteRecordCid();
+  const updated = !!(siteRecord && st.starterCid &&
+    ((siteRecord.sequence || 0) > (st.starterSequence || 0) ||
+     (cid && cid !== st.starterCid)));
+  const rec = load();
+  const backupDone = !!(st.siteKeySavedAt ||
+    (rec && (backupComplete(rec) || backupState(rec).pemDone)));
+  const marked = !!st.markedAdoptedAt;
+  return { marked, updated, backupDone,
+    hidePrimary: marked || updated || backupDone };
+}
 function renderSettingsSite() {
   const link = $("settingsSiteLink"), plain = $("settingsSiteAddrPlain"),
     note = $("settingsSiteNote"), copy = $("settingsSiteCopy"),
@@ -1918,6 +2069,8 @@ function renderSettingsSite() {
   const derived = name && name.startsWith("k51");
   link.style.display = "none"; plain.style.display = "none";
   copy.style.display = "none"; publish.style.display = "none";
+  $("settingsSiteState").style.display = "none";
+  $("settingsMarkAdopted").style.display = "none";
   if (!session) { note.textContent = "Unlock your account to see your site."; return; }
   $("settingsSiteSetup").style.display = "none";
   $("settingsSiteUnlock").style.display = "none";
@@ -1949,14 +2102,29 @@ function renderSettingsSite() {
   $("settingsSiteTitle").textContent = display || "Your site";
   $("settingsSiteAddr").textContent = truncSiteName(name);
   link.href = siteLinkUrl(name); link.style.display = "block";
-  note.textContent = isHelloRecord()
+  const sig = siteSignals(name);
+  const stateEl = $("settingsSiteState");
+  stateEl.textContent = sig.marked ? "You marked adopted"
+    : sig.updated ? "Site updated since starter" : "";
+  stateEl.style.display = stateEl.textContent ? "" : "none";
+  $("settingsMarkAdopted").style.display = sig.marked ? "none" : "";
+  note.textContent = sig.marked
+    ? "Your site is live."
+    : sig.updated
+    ? "Your site is live. It has changed since the starter page; " +
+      "we cannot tell from here whether Croptop adoption finished."
+    : isHelloRecord()
     ? "Your site is live. This starter page holds your address until you publish your own site."
     : "Your site is live.";
-  if (isHelloRecord()) {
+  if (isHelloRecord() && !sig.updated && !sig.marked) {
     publish.textContent = "Update starter page";
     publish.style.display = "";
   }
+  // After backup done or an adopted signal, the site itself is
+  // primary: title/URL open + copy. Export moves behind More.
+  copy.className = sig.hidePrimary ? "" : "secondary";
   copy.style.display = "";
+  renderSettingsBackupRow();
 }
 async function renderSiteName() {
   const box = $("siteBox"), input = $("siteName"),
@@ -2089,6 +2257,9 @@ async function publishHelloSite() {
     }
     siteRecord = await relay("/api/site-record", { method: "POST",
       body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
+    saveSiteState(key.ipnsName, {
+      starterSequence: siteRecord.sequence || sequence,
+      starterCid: siteRecordCid() || cid });
     renderSiteState();
     if (hostNote) say(note.textContent + hostNote);
   } catch (e) {
@@ -3472,6 +3643,29 @@ function renderSettingsBackupRow() {
   const pem = $("settingsExportPem"), note = $("settingsBackupNote");
   if (!pem) return;
   const ready = !!(cachedSiteName() || siteMaterial());
+  const name = $("siteName").value;
+  const sig = name && name.startsWith("k51")
+    ? siteSignals(name) : { hidePrimary: false };
+  const row = $("settingsBackupRow"), more = $("settingsMoreBackup"),
+    choice = $("settingsSaveSiteKeyChoice"),
+    adoptOpen = $("settingsAdoptOpen"), adoptHelp = $("settingsAdoptHelp");
+  $("settingsSaveSiteKey").style.display = sig.hidePrimary ? "none" : "";
+  $("settingsBackupIntro").textContent = sig.hidePrimary
+    ? "Your site key export is in More backup options if you need it again. Anyone with it can publish as your site."
+    : "Save your site key somewhere you trust. Anyone with it can publish as your site.";
+  if (sig.hidePrimary) {
+    if (choice.parentElement !== more) more.appendChild(choice);
+    choice.style.display = "";
+    if (adoptOpen.parentElement !== more) more.appendChild(adoptOpen);
+    if (adoptHelp.parentElement !== more) more.appendChild(adoptHelp);
+  } else {
+    if (adoptOpen.parentElement !== row)
+      row.insertBefore(adoptOpen, more);
+    if (adoptHelp.parentElement !== row)
+      row.insertBefore(adoptHelp, more);
+    if (choice.parentElement !== row) {
+      row.insertBefore(choice, adoptOpen); choice.style.display = "none"; }
+  }
   for (const id of ["settingsSaveSiteKey", "settingsCopySiteKey",
       "settingsExportTxt", "settingsExportPem"])
     $(id).disabled = !ready;
@@ -3498,7 +3692,7 @@ function markBackup(patch) {
   if (backupComplete(rec) && !rec.backup.completedAt)
     rec.backup.completedAt = new Date().toISOString();
   save(rec); if (session && session.signerSeed) uploadBundle(rec);
-  renderBackupReminder();
+  renderBackupReminder(); renderSettingsBackupRow();
 }
 function renderBackupReminder() {
   const rec = load(), done = backupComplete(rec);
@@ -3573,6 +3767,8 @@ async function settingsSiteKey(action) {
       note.textContent = "Downloaded " + name + ", verified against your site address " +
         short + ". Store it somewhere you trust.";
     }
+    saveSiteState(ipnsName, { siteKeySavedAt: Date.now() });
+    renderSettingsSite();
   } catch (e) { note.textContent = "Site key export failed: " + e.message; }
 }
 $("settingsSaveSiteKey").onclick = () => {
@@ -3586,6 +3782,12 @@ $("settingsAdoptOpen").onclick = () => {
   const open = help.style.display === "none";
   help.style.display = open ? "" : "none";
   $("settingsAdoptOpen").setAttribute("aria-expanded", String(open));
+};
+$("settingsMarkAdopted").onclick = () => {
+  const name = $("siteName").value;
+  if (!name || !name.startsWith("k51")) return;
+  saveSiteState(name, { markedAdoptedAt: Date.now() });
+  renderSettingsSite();
 };
 $("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
 $("settingsExportTxt").onclick = () => settingsSiteKey("txt");

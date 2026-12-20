@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "c1f57eb634fcc9aba056095d9df196e22a05b57f446072586882a96365fe0a53";
+  let authHash = "8d60d2d6159293eee2fa1b80c0b6aeb236f2b860b4a3d34d3814be339a83d87f";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -393,6 +393,9 @@
     }
   }
   const SESSION_KEY = "hyperpass-session";
+  let connectInflight = null;
+  const requestInflight = new Map();
+  let requestChain = Promise.resolve();
   // Profile saved in Settings (modal iframe or popup): refresh the
   // cached identity so chips show the new name/picture immediately.
   window.addEventListener("message", e => {
@@ -702,6 +705,46 @@
     // FID/passkey even when this browser already has one, null
     // reuses the current account when possible.
     async connect(opts) {
+      opts = opts || {};
+      const app = opts.app || location.hostname;
+      const scopes = opts.scopes || [];
+      const prompt = opts.prompt || null;
+      // Single-flight connect. A parallel ensureScopes/comment
+      // retry during the KEY_ADD rate-limit wait used to open a
+      // second modal and re-ask consent the user had just given.
+      // Same app with covered scopes joins the in-flight promise;
+      // a different pending action queues behind it and then runs
+      // silently with the sealed signer. Anything else (different
+      // app, wider scopes, switch/create prompt) runs after, never
+      // in parallel, so two consent modals can never stack.
+      if (connectInflight) {
+        const cur = connectInflight;
+        const covered = cur.app === app &&
+          (prompt === null || prompt === cur.prompt) &&
+          scopes.every(x => cur.scopes.includes(x));
+        if (covered) {
+          if (!opts.pendingAction ||
+              JSON.stringify(opts.pendingAction) ===
+                JSON.stringify(cur.pendingAction))
+            return cur.promise;
+          return cur.promise.then(async identity => {
+            const result = await window.Hyperpass.request(
+              { ...opts.pendingAction, app, scopes });
+            return { ...identity, pendingResult: result };
+          });
+        }
+        return cur.promise.catch(() => {}).then(() =>
+          window.Hyperpass.connect(opts));
+      }
+      const entry = { app, scopes, prompt,
+        pendingAction: opts.pendingAction || null, promise: null };
+      entry.promise = window.Hyperpass.__connectOnce(opts)
+        .finally(() => { if (connectInflight === entry)
+          connectInflight = null; });
+      connectInflight = entry;
+      return entry.promise;
+    },
+    async __connectOnce(opts) {
       // Vault keypair lives in the iframe partitioned jar. The popup
       // seals the app signer to it; the app stores ciphertext only.
       let vaultPub = null, vaultPersistent = true;
@@ -739,14 +782,26 @@
       // Signer vault: the scoped app signer seed lives on the
       // Hyperpass origin. Silent requests sign in a hidden iframe
       // there; the app page only ever receives results.
-      // Dedupe identical in-flight writes. A host page with a double-
-      // bound submit handler must not cast twice while the vault
-      // round trip is slower than local signing was.
+      // Dedupe identical in-flight writes for the whole flight,
+      // not a fixed window: a consent + KEY_ADD rate-limit wait
+      // runs past 15s, and a retry inside it must join the first
+      // post, not start a second flow. Different writes serialize
+      // behind the in-flight one and behind any in-flight connect,
+      // then sign silently with the sealed leaf. Two request flows
+      // racing to the consent modal was the double-consent bug.
       const dedupeKey = JSON.stringify(req);
-      if (window.__hpInflight && window.__hpInflight.key === dedupeKey &&
-          Date.now() - window.__hpInflight.at < 15000)
-        return window.__hpInflight.promise;
-      const promise = window.Hyperpass.__requestOnce(req);
+      if (requestInflight.has(dedupeKey))
+        return requestInflight.get(dedupeKey);
+      const run = async () => {
+        if (connectInflight)
+          await connectInflight.promise.catch(() => {});
+        return window.Hyperpass.__requestOnce(req);
+      };
+      const promise = requestChain.then(run, run)
+        .finally(() => { if (requestInflight.get(dedupeKey) === promise)
+          requestInflight.delete(dedupeKey); });
+      requestInflight.set(dedupeKey, promise);
+      requestChain = promise.catch(() => {});
       window.__hpInflight = { key: dedupeKey, at: Date.now(), promise };
       return promise;
     },

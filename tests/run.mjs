@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml",
   ".jpg": "image/jpeg", ".png": "image/png", ".css": "text/css" };
-const state = { submits: [], directSubmits: [], bundles: {}, signers: [], fid: 4294967999, submitMode: "ok" };
+const state = { submits: [], directSubmits: [], bundles: {}, signers: [], fid: 4294967999, submitMode: "ok", submitPlan: [], retryAfterSec: 1 };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -87,14 +87,17 @@ const server = http.createServer((req, res) => {
         return json({ valid: true });
       state.directSubmits.push(body.toString("hex"));
       state.submits.push(JSON.stringify({ message: body.toString("hex") }));
-      if (state.submitMode === "rate") { res.writeHead(429,
+      const mode = state.submitPlan.length ? state.submitPlan.shift()
+        : state.submitMode;
+      if (mode === "rate") { res.writeHead(429,
         { "content-type": "text/plain", "access-control-allow-origin": "*",
-          "retry-after": "1", "access-control-expose-headers": "retry-after" });
+          "retry-after": String(state.retryAfterSec),
+          "access-control-expose-headers": "retry-after" });
         return res.end("rate limit exceeded"); }
-      if (state.submitMode === "bad400") { res.writeHead(400,
+      if (mode === "bad400") { res.writeHead(400,
         { "content-type": "text/plain", "access-control-allow-origin": "*" });
         return res.end("invalid message"); }
-      if (state.submitMode === "dup") { res.writeHead(400,
+      if (mode === "dup") { res.writeHead(400,
         { "content-type": "text/plain", "access-control-allow-origin": "*" });
         return res.end("duplicate message"); }
       json({ submitted: true });
@@ -1195,14 +1198,87 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       aria: document.getElementById("settingsSignedIn").getAttribute("aria-label"),
       fid: document.getElementById("settingsProfileFid").textContent,
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
-      backupRow: ["settingsSaveSiteKey","settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
+      savePrimaryHidden: !document.getElementById("settingsSaveSiteKey")
+        .checkVisibility(),
+      exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
+        .parentElement.id === "settingsMoreBackup",
+      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
         .every(id => document.getElementById(id).checkVisibility()) };
   });
-  check("profile card: name, signed-in label, FID once, backup row visible",
+  check("profile card: name, signed-in label, FID once, export in More after save",
     card.who === "New Name" && card.status === "Signed in" &&
     card.aria === "Signed in" && card.fid === "FID 4294967999" &&
-    card.fidCount === 1 && card.backupRow, JSON.stringify(card));
+    card.fidCount === 1 && card.backupRow && card.savePrimaryHidden &&
+    card.exportInMore, JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
+  // Adopted state, honest labels: starter+no backup keeps Save
+  // primary; backup done / sequence advanced / user marked hide
+  // export primary behind More, site title/URL + copy primary.
+  {
+    const HELLO = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
+    const probeState = () => pP.evaluate(() => ({
+      save: document.getElementById("settingsSaveSiteKey").checkVisibility(),
+      saveClass: document.getElementById("settingsSaveSiteKey").className,
+      label: document.getElementById("settingsSiteState").textContent,
+      labelVis: document.getElementById("settingsSiteState").checkVisibility(),
+      markVis: document.getElementById("settingsMarkAdopted").checkVisibility(),
+      linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
+      copyClass: document.getElementById("settingsSiteCopy").className,
+      exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
+        .parentElement.id === "settingsMoreBackup",
+      note: document.getElementById("settingsSiteNote").textContent }));
+    const setRecord = (seq, cid) => pP.evaluate(({ seq, cid }) => {
+      siteRecord = { sequence: seq, value: "/ipfs/" + cid };
+      renderSettingsSite();
+    }, { seq, cid });
+    await pP.evaluate(() => {
+      localStorage.removeItem("hp-site-state");
+      localStorage.removeItem("hs-auth-v1");
+    });
+    await setRecord(1, HELLO);
+    const starter = await probeState();
+    check("adopted state starter+no backup: Save site key primary",
+      starter.save && starter.saveClass === "" && !starter.labelVis &&
+      starter.markVis && starter.linkVis && !starter.exportInMore,
+      JSON.stringify(starter));
+    await pP.evaluate(() => {
+      localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999,
+        custody: session.custody,
+        backup: { completedAt: new Date().toISOString(), pemDone: true } }));
+      renderSettingsSite();
+    });
+    const backedUp = await probeState();
+    check("adopted state backup done: site primary, export in More, no adopted claim",
+      !backedUp.save && backedUp.linkVis && backedUp.copyClass === "" &&
+      backedUp.exportInMore && !backedUp.labelVis,
+      JSON.stringify(backedUp));
+    await pP.evaluate(() => {
+      localStorage.removeItem("hs-auth-v1");
+      localStorage.removeItem("hp-site-state");
+    });
+    await setRecord(1, HELLO);
+    await setRecord(2, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi");
+    const advanced = await probeState();
+    check("adopted state sequence advanced: Site updated since starter, never Adopted",
+      advanced.label === "Site updated since starter" && advanced.labelVis &&
+      !advanced.save && advanced.exportInMore &&
+      /cannot tell/.test(advanced.note), JSON.stringify(advanced));
+    await pP.click("#settingsMarkAdopted");
+    const marked = await probeState();
+    const persisted = await pP.evaluate(() =>
+      JSON.parse(localStorage.getItem("hp-site-state") || "{}"));
+    check("adopted state user marked: You marked adopted, persisted per site/FID",
+      marked.label === "You marked adopted" && !marked.markVis &&
+      !marked.save && Object.keys(persisted).some(k =>
+        k.startsWith("4294967999|k51") && persisted[k].markedAdoptedAt &&
+        persisted[k].starterCid),
+      JSON.stringify({ marked, keys: Object.keys(persisted) }));
+    await pP.evaluate(() => {
+      localStorage.removeItem("hp-site-state");
+      localStorage.removeItem("hs-auth-v1");
+    });
+    await setRecord(1, HELLO);
+  }
   // Settings subtraction: profile card first, no heading block,
   // no Settings label, no in-frame Close (shell x is the one close).
   const subtracted = await pP.evaluate(() => {
@@ -1605,6 +1681,255 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     srcAuth.includes("hyperpass-vault-request") && srcAuth.includes("vaultQueue") &&
     srcAuth.includes("sessionOnly") && srcSdk.includes("sessionOnly"));
   await ctxV.close();
+}
+
+// Double-consent regression (2026-12-20): consent -> KEY_ADD rate
+// limit wait -> parallel connect/request during the wait must join
+// or queue, never re-ask consent. Pending post lands in the same
+// flow; second post signs silently. Then modal close during the
+// wait + reopen resumes the pending signer with the remaining
+// countdown, no consent screen.
+{
+  const pDC = await ctx.newPage();
+  pDC.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pDC.goto(base + "/sdk-demo.html");
+  await pDC.waitForTimeout(500);
+  await pDC.evaluate(() => {
+    // Registration assigned the FID in memory on the auth page;
+    // the restored session record predates it. Stamp it so the
+    // modal frames restore a signed-in session, as a returning
+    // user's browser would.
+    const sess = JSON.parse(localStorage.getItem("hs-session") || "null");
+    if (sess && !sess.fid) { sess.fid = 4294967999;
+      localStorage.setItem("hs-session", JSON.stringify(sess)); }
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    window.__dc = { withTimeout: (p, ms) => Promise.race([p,
+      new Promise(r => setTimeout(() => r("err:timeout"), ms))]) };
+  });
+  // Consent-screen appearance counter across auth frames.
+  let consentSeen = 0, consentWasVisible = false, maxOverlays = 0;
+  let stopSampler = false;
+  const evalTimeout = (promise, ms) => Promise.race([promise,
+    new Promise(r => setTimeout(() => r(null), ms))]);
+  const samplerLoop = (async () => {
+    while (!stopSampler) {
+      try {
+        const overlays = await evalTimeout(pDC.evaluate(() =>
+          document.querySelectorAll("[data-hyperpass-overlay]").length), 1000);
+        if (overlays !== null) maxOverlays = Math.max(maxOverlays, overlays);
+        let visible = false;
+        for (const f of pDC.frames()) {
+          if (!f.url().includes("/auth")) continue;
+          const v = await evalTimeout(f.evaluate(() => {
+            const b = document.getElementById("confirmBox");
+            return b && b.style.display !== "none" &&
+              /Allow|Continue to/.test(
+                document.getElementById("confirmText").textContent);
+          }).catch(() => false), 1000);
+          if (v) visible = true;
+        }
+        if (visible && !consentWasVisible) consentSeen++;
+        consentWasVisible = visible;
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 250));
+    }
+  })();
+  const authFrame = async () => {
+    // The interactive modal frame is the one in the overlay.
+    for (const fr of pDC.frames().filter(fr => fr.url().includes("/auth"))) {
+      const inOverlay = await fr.evaluate(() =>
+        window.frameElement && window.frameElement.closest(
+          "[data-hyperpass-overlay]") !== null).catch(() => false);
+      if (inOverlay) return fr;
+    }
+    return null;
+  };
+  const waitConsent = async () => {
+    for (let i = 0; i < 150; i++) {
+      const f = await authFrame();
+      if (f) {
+        const vis = await f.evaluate(() =>
+          document.getElementById("confirmBox").style.display !== "none")
+          .catch(() => false);
+        if (vis) { if (!consentWasVisible) consentSeen++;
+          consentWasVisible = true; return f; }
+      }
+      await pDC.waitForTimeout(200);
+    }
+    return null;
+  };
+  const waitCountdown = async () => {
+    for (let i = 0; i < 150; i++) {
+      const f = await authFrame();
+      if (f) {
+        await armCustody(f);
+        const t = await f.evaluate(() =>
+          document.getElementById("statusLine").textContent).catch(() => "");
+        if (/Network limit, retrying in \d+s/.test(t)) return { f, t };
+      }
+      await pDC.waitForTimeout(200);
+    }
+    return null;
+  };
+  const armCustody = async f => { if (f) await f.evaluate(() => {
+    if (session && !session.custodyPriv) session.custodyPriv = A.rand(32);
+  }).catch(() => {}); };
+  const readPending = async f => f.evaluate(() => {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.endsWith(":pending") && k.includes("double-consent"))
+        return { key: k, ...JSON.parse(localStorage.getItem(k)) };
+    }
+    return null;
+  });
+
+  // Phase A: parallel connect + request during the wait.
+  state.signers = [];
+  state.submitPlan = ["rate"];
+  state.retryAfterSec = 5;
+  const submitsA = state.directSubmits.length;
+  await pDC.evaluate(() => {
+    window.__dc.first = Hyperpass.request({ type: "cast.publish",
+      app: "double-consent-test", text: "first post",
+      scopes: ["cast.publish"] })
+      .then(r => "ok:" + (r.hash || ""), e => "err:" + e.message);
+  });
+  const consentFrameA = await waitConsent();
+  if (!consentFrameA) {
+    for (const fr of pDC.frames())
+      console.log("DC-DIAG", fr.url(),
+        await fr.evaluate(() => document.body
+          ? document.body.textContent.replace(/\s+/g, " ").slice(0, 240)
+          : "").catch(e => "ERR " + e.message));
+    console.log("DC-DIAG result", await pDC.evaluate(() =>
+      Promise.race([window.__dc.first,
+        new Promise(r => setTimeout(() => r("still pending"), 500))])));
+  }
+  check("double-consent: consent screen appears", Boolean(consentFrameA));
+  if (consentFrameA) {
+    await armCustody(consentFrameA);
+    await consentFrameA.evaluate(() =>
+      document.getElementById("confirmYes").click());
+  }
+  const cdA = await waitCountdown();
+  if (!cdA) for (const fr of pDC.frames())
+    console.log("DC-DIAG-CD", fr.url(), await fr.evaluate(() =>
+      document.body ? document.body.textContent.replace(/\s+/g, " ")
+        .slice(0, 400) : "").catch(e => "ERR " + e.message));
+  check("double-consent: rate-limit countdown shown", Boolean(cdA),
+    cdA && cdA.t);
+  const pendA = cdA && await readPending(cdA.f);
+  check("double-consent: consent intent persisted before KEY_ADD retry",
+    Boolean(pendA && pendA.seed && pendA.pub && pendA.grantedAt &&
+      pendA.scopes.includes("cast.publish") && pendA.days &&
+      pendA.lastAttemptAt && pendA.retryAt &&
+      Math.abs((pendA.retryAt - pendA.lastAttemptAt) - 5000) < 1500),
+    pendA && JSON.stringify({ scopes: pendA.scopes, days: pendA.days,
+      wait: pendA.retryAt - pendA.lastAttemptAt }));
+  // Fire the parallel calls that used to double-ask, mid-wait.
+  await pDC.evaluate(() => {
+    window.__dc.secondConnect = Hyperpass.connect({
+      app: "double-consent-test", scopes: ["cast.publish"] })
+      .then(id => "ok:" + id.fid, e => "err:" + e.message);
+    window.__dc.second = Hyperpass.request({ type: "cast.publish",
+      app: "double-consent-test", text: "second post",
+      scopes: ["cast.publish"] })
+      .then(r => "ok:" + (r.hash || ""), e => "err:" + e.message);
+  });
+  // Signer becomes visible only after the KEY_ADD retry lands,
+  // so the retry attempt itself is counted.
+  for (let i = 0; i < 100 &&
+      state.directSubmits.length < submitsA + 2; i++)
+    await pDC.waitForTimeout(200);
+  if (pendA) state.signers = [{ key: pendA.pub, scopes: [1],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const resA = await pDC.evaluate(async () => ({
+    first: await window.__dc.withTimeout(window.__dc.first, 30000),
+    secondConnect: await window.__dc.withTimeout(window.__dc.secondConnect, 30000),
+    second: await window.__dc.withTimeout(window.__dc.second, 30000) }));
+  await pDC.waitForTimeout(600);
+  const submitsPhaseA = state.directSubmits.slice(submitsA);
+  check("double-consent: pending post lands after wait, second post silent",
+    resA.first.startsWith("ok:") && resA.second.startsWith("ok:") &&
+    resA.secondConnect.startsWith("ok:"), JSON.stringify(resA));
+  check("double-consent: exactly 2 KEY_ADD attempts + 2 casts, same pub",
+    submitsPhaseA.length === 4 && Boolean(pendA) &&
+    submitsPhaseA.every(h => h.includes(pendA.pub)),
+    submitsPhaseA.length + " submits");
+  check("double-consent: consent asked exactly once, one overlay max",
+    consentSeen === 1 && maxOverlays === 1,
+    "consentSeen=" + consentSeen + " maxOverlays=" + maxOverlays);
+
+  // Phase B: close modal during wait, reopen resumes, no consent,
+  // countdown shows only the remaining window.
+  state.signers = [];
+  state.submitPlan = ["rate"];
+  state.retryAfterSec = 8;
+  const submitsB = state.directSubmits.length;
+  const consentBeforeB = consentSeen;
+  await pDC.evaluate(() => {
+    window.__dc.resumeFirst = Hyperpass.request({ type: "cast.publish",
+      app: "double-consent-resume", text: "resume post",
+      scopes: ["cast.publish"] })
+      .then(r => "ok", e => "err:" + e.message);
+  });
+  const consentFrameB = await waitConsent();
+  if (consentFrameB) {
+    await armCustody(consentFrameB);
+    await consentFrameB.evaluate(() =>
+      document.getElementById("confirmYes").click());
+  }
+  const cdB = await waitCountdown();
+  const pendB = cdB && await readPending(cdB.f);
+  check("resume: countdown + persisted retryAt before close",
+    Boolean(pendB && pendB.retryAt > Date.now()), pendB && pendB.retryAt);
+  await pDC.click('[data-hyperpass-overlay] button[aria-label="Close"]');
+  await pDC.waitForTimeout(2500);
+  const closedResult = await pDC.evaluate(() =>
+    window.__dc.withTimeout(window.__dc.resumeFirst, 10000));
+  await pDC.evaluate(() => {
+    window.__dc.resumed = Hyperpass.connect({
+      app: "double-consent-resume", scopes: ["cast.publish"] })
+      .then(id => "ok:" + id.fid, e => "err:" + e.message);
+  });
+  const cdB2 = await waitCountdown();
+  const remainShown = cdB2 &&
+    Number((cdB2.t.match(/retrying in (\d+)s/) || [])[1]);
+  const remainTrue = pendB &&
+    Math.ceil((pendB.retryAt - Date.now()) / 1000);
+  check("resume: reopened countdown is remaining window, not fresh",
+    Boolean(cdB2) && remainShown <= remainTrue + 1 && remainShown < 8,
+    "shown=" + remainShown + " true~" + remainTrue);
+  for (let i = 0; i < 100 &&
+      state.directSubmits.length < submitsB + 2; i++)
+    await pDC.waitForTimeout(200);
+  if (pendB) state.signers = [{ key: pendB.pub, scopes: [1],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const resumed = await pDC.evaluate(() =>
+    window.__dc.withTimeout(window.__dc.resumed, 30000));
+  await pDC.waitForTimeout(600);
+  const submitsPhaseB = state.directSubmits.slice(submitsB);
+  check("resume: connect completes after wait, KEY_ADD exactly 2 attempts same pub",
+    resumed.startsWith("ok:") && submitsPhaseB.length === 2 &&
+    Boolean(pendB) && submitsPhaseB.every(h => h.includes(pendB.pub)),
+    resumed + " " + submitsPhaseB.length + " submits closed=" + closedResult);
+  check("resume: consent asked once across close/reopen",
+    consentSeen === consentBeforeB + 1,
+    "consentSeen=" + consentSeen + " before=" + consentBeforeB);
+  // Post after resume signs silently, no new consent.
+  const afterResume = await pDC.evaluate(async () =>
+    Hyperpass.request({ type: "cast.publish",
+      app: "double-consent-resume", text: "after resume",
+      scopes: ["cast.publish"] })
+      .then(r => "ok", e => "err:" + e.message));
+  await pDC.waitForTimeout(600);
+  check("resume: next post silent, still one consent",
+    afterResume === "ok" && consentSeen === consentBeforeB + 1,
+    afterResume + " consentSeen=" + consentSeen);
+  state.submitPlan = []; state.retryAfterSec = 1; state.signers = [];
+  stopSampler = true; await samplerLoop;
+  await pDC.close();
 }
 
 await browser.close();
