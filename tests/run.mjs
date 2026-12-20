@@ -151,6 +151,59 @@ console.log("LOG", await page.evaluate(() =>
 const keys = await page.evaluate(() => Object.keys(localStorage));
 check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
+// 3b. Recovery verification + custody plaintext lifetime.
+// Wrong code fails plainly, right code verifies, clears the shown
+// code, and stamps the bundle record. Custody plaintext is never
+// in web storage, and wipeCustody zeroes it while the scoped
+// signer session survives.
+{
+  const code = await page.evaluate(() =>
+    document.getElementById("codeOut").textContent.trim());
+  check("recovery code shown after create", code.length >= 16, code.length + " chars");
+  await page.fill("#codeCheckInput", "AAAA-AAAA-AAAA-AAAA");
+  await page.click("#codeCheck");
+  await page.waitForFunction(() =>
+    document.getElementById("codeCheckNote").textContent.includes("does not match"),
+    null, { timeout: 15000 }).catch(() => {});
+  check("wrong recovery code fails plainly", await page.evaluate(() =>
+    document.getElementById("codeCheckNote").textContent.includes("does not match") &&
+    document.getElementById("codeOut").textContent.trim().length >= 16));
+  await page.fill("#codeCheckInput", code);
+  await page.click("#codeCheck");
+  await page.waitForFunction(() =>
+    document.getElementById("codeCheckNote").textContent.includes("Saved right"),
+    null, { timeout: 15000 }).catch(() => {});
+  const verified = await page.evaluate(() => {
+    const rec = JSON.parse(localStorage.getItem("hs-auth-v1"));
+    return { note: document.getElementById("codeCheckNote").textContent,
+      codeCleared: document.getElementById("codeOut").textContent === "",
+      stamp: !!rec.recoveryVerifiedAt,
+      status: document.getElementById("recoveryCheckStatus").textContent };
+  });
+  check("right recovery code verifies + clears shown code",
+    verified.note.includes("Saved right") && verified.codeCleared);
+  check("recovery verified stamp persists in bundle record",
+    verified.stamp && verified.status.includes("Recovery checked"));
+  const life = await page.evaluate(() => {
+    const dump = JSON.stringify({ ...localStorage }) +
+      JSON.stringify({ ...sessionStorage });
+    const before = { priv: !!session.custodyPriv, entropy: !!session.entropy };
+    wipeCustody("harness");
+    return { noPlaintext: !dump.includes("custodyPriv") && !dump.includes('"entropy"'),
+      before, privAfter: session.custodyPriv, entropyAfter: session.entropy,
+      signerKept: !!session.signerSeed };
+  });
+  check("custody plaintext never in web storage", life.noPlaintext);
+  check("wipeCustody zeroes custody+entropy, signer survives",
+    life.before.priv && life.before.entropy &&
+    life.privAfter === null && life.entropyAfter === null && life.signerKept);
+  const src = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  check("custody TTL + pagehide wipe wired",
+    src.includes("CUSTODY_TTL_MS") && src.includes("pagehide"));
+  check("storage.persist requested after connect",
+    src.includes("navigator.storage.persist()"));
+}
+
 // 4. Stored-XSS regression (2026-12-17): a malicious app name stored in
 // signer labels must render as text on the ID page, never execute.
 // Also covers the expires-soon attention strip.

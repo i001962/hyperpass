@@ -183,6 +183,12 @@ no server record, anyone can re-check it.</p>
 <div id="signerList">Loading signers…</div></details>
 <details><summary><b>Custody and recovery</b></summary>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
+<p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
+<details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
+<p>Type your recovery code or passphrase. This only checks it opens this account. Nothing is sent anywhere.</p>
+<form autocomplete="off" onsubmit="return false"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or passphrase" autocomplete="off"></form>
+<button id="recoveryCheck" class="secondary">Check recovery</button>
+<p id="recoveryCheckNote"></p></details>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
 <form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
@@ -204,7 +210,11 @@ The passphrase is never sent to the server.</p>
 <button id="setPassphrase">Seal with passphrase</button>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code. It is the only other way
-into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div>
+into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
+<p>Type it back to check you saved it right:</p>
+<form autocomplete="off" onsubmit="return false"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<button id="codeCheck" class="secondary">Check I saved it</button>
+<p id="codeCheckNote"></p></div>
 <div id="confirmBox" style="display:none">
 <p id="confirmText" style="white-space:pre-wrap"></p>
 <div id="confirmScopes"></div>
@@ -221,7 +231,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b></div
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-0905";
+const APP_VERSION = "v2026.12.20-0914";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -238,6 +248,35 @@ function originGuard() {
   return false;
 }
 let session = null; // {custodyPriv, signerSeed, custody, signerPub, fid}
+// Bundle plaintext lifetime: custody key + root entropy live in
+// memory only while needed. They are zeroed on lock/switch/pagehide
+// and after a 5-minute TTL from unlock; custody actions after that
+// re-confirm with the passkey (requireCustody). Signer seed stays:
+// it is scoped, expiring, and silent signing needs it. Nothing
+// custody-grade is ever written to web storage.
+const CUSTODY_TTL_MS = 5 * 60 * 1000;
+let custodyTimer = null;
+function wipeCustodyBuffers(s) {
+  if (!s) return;
+  if (s.custodyPriv) { s.custodyPriv.fill(0); s.custodyPriv = null; }
+  s.custodyWiped = true;
+  if (s.entropy) { s.entropy.fill(0); s.entropy = null; }
+}
+function wipeCustody(reason) {
+  if (custodyTimer) { clearTimeout(custodyTimer); custodyTimer = null; }
+  if (session && (session.custodyPriv || session.entropy)) {
+    wipeCustodyBuffers(session);
+    log("custody keys cleared from memory (" + reason +
+      "). Confirm with your passkey for custody actions.");
+    renderSiteName();
+  }
+}
+function armCustodyTimer() {
+  if (custodyTimer) clearTimeout(custodyTimer);
+  custodyTimer = setTimeout(() => wipeCustody("5 minutes after unlock"),
+    CUSTODY_TTL_MS);
+}
+window.addEventListener("pagehide", () => wipeCustodyBuffers(session));
 const $ = id => document.getElementById(id);
 try { $("version").textContent = APP_VERSION; } catch (e) {}
 const log = m => { $("log").textContent += m + "\n"; };
@@ -1267,7 +1306,9 @@ async function renderSiteName() {
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
     $("exportSiteKey").style.display = "none";
-    note.textContent = "This account predates site derivation, so it has no site address yet.";
+    note.textContent = session.custodyWiped
+      ? "Unlock with your passkey to see your site address."
+      : "This account predates site derivation, so it has no site address yet.";
     return;
   }
   const entropy = session.entropy;
@@ -1317,7 +1358,11 @@ async function publishHelloSite() {
   } finally { btn.disabled = false; }
 }
 function setSession(s, how) {
+  if (session && session !== s) wipeCustodyBuffers(session);
   session = s;
+  if (s && s.custodyPriv) armCustodyTimer();
+  if (s && s.fid && navigator.storage && navigator.storage.persist)
+    navigator.storage.persist().catch(() => {});
   try {
     if (s) {
       const rec = { signerSeed: A.hex(s.signerSeed),
@@ -1445,6 +1490,7 @@ async function custodyFromEntropy(entropy) {
     { name: "PBKDF2", salt: A.enc.encode("mnemonic"), iterations: 2048, hash: "SHA-512" },
     seedKey, 512));
   let I = await hmacSha512(A.enc.encode("Bitcoin seed"), seed);
+  seed.fill(0);
   let priv = I.slice(0, 32), chain = I.slice(32);
   const path = [44, 60, 0, 0, 0];
   for (let depth = 0; depth < path.length; depth++) {
@@ -1456,15 +1502,20 @@ async function custodyFromEntropy(entropy) {
       data.set(A.custodyPubkey(priv), 0);
     }
     new DataView(data.buffer).setUint32(33, hardened ? idx + 0x80000000 : idx);
+    I.fill(0);
     I = await hmacSha512(chain, data);
+    data.fill(0);
     const child = (BigInt("0x" + A.hex(I.slice(0, 32))) + BigInt("0x" + A.hex(priv))) % SECP_N;
+    priv.fill(0); chain.fill(0);
     priv = A.unhex(child.toString(16).padStart(64, "0"));
     chain = I.slice(32);
   }
+  I.fill(0); chain.fill(0);
   return priv;
 }
 async function sessionFromBundle(plain, meta) {
   const j = JSON.parse(A.dec.decode(plain));
+  plain.fill(0); // plaintext bundle buffer does not outlive parsing
   const s = { custodyPriv: A.unhex(j.custodyPriv),
            signerSeed: j.signerSeed ? A.unhex(j.signerSeed) : null,
            entropy: j.entropy ? A.unhex(j.entropy) : null,
@@ -1515,8 +1566,11 @@ $("create").onclick = async () => {
     }
     const rkey = await A.aesKeyFromRecovery(code, salt);
     rec.recoverySealed = await A.seal(rkey, plain, "custody:" + custody);
+    plain.fill(0);
+    if (prf) prf.fill(0);
     save(rec);
     $("codeOut").textContent = code;
+    $("codeCheckNote").textContent = "";
     $("recovery").style.display = "block";
     createdInFlow = true; switchChooser = false;
     selectChooser = false; selectChooserDone = true;
@@ -1573,9 +1627,11 @@ async function unlockWithPasskey(onlyCredentialId) {
       const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
       rec.v = 2;
       rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
+      v2.plain.fill(0);
       save(rec);
       log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
     }
+    prf.fill(0);
     setSession(unlocked, "passkey");
     uploadBundle(rec); // keep relay copy current so incognito discovery works
     return true;
@@ -1723,6 +1779,7 @@ async function sealWithPassphrase(passphrase) {
   const key = await A.aesKeyFromPassphrase(passphrase, A.unb64(rec.salt),
     A.PASSPHRASE_ITERATIONS);
   rec.passphraseSealed = await A.seal(key, plain, "custody:" + rec.custody);
+  plain.fill(0);
   rec.passphraseKdf = { v: 2, iterations: A.PASSPHRASE_ITERATIONS };
   save(rec);
   await uploadBundle(rec);
@@ -1757,7 +1814,7 @@ $("passUnlock").onclick = async () => {
     const key = await A.aesKeyFromPassphrase(pass, A.unb64(rec.salt), iters);
     const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
     $("passphrase").value = "";
-    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "passphrase");
+    const unlocked = await sessionFromBundle(plain.slice(), await resolveFid(rec));
     if (iters < A.PASSPHRASE_ITERATIONS) {
       // Re-seal at the new floor now that the passphrase is in hand.
       try {
@@ -1769,6 +1826,8 @@ $("passUnlock").onclick = async () => {
         log("passphrase seal upgraded to current strength");
       } catch (e) {}
     }
+    plain.fill(0);
+    setSession(unlocked, "passphrase");
   } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
 };
 
@@ -2008,6 +2067,8 @@ $("reseal").onclick = async () => {
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     rec.credentialId = credentialId;
     rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
+    plain.fill(0);
+    if (prf) prf.fill(0);
     rec.fid = session.fid || rec.fid;
     save(rec);
     log("bundle re-sealed with passkey for " + location.hostname);
@@ -2361,7 +2422,8 @@ $("openSite").onclick = () => {
   if (name) window.open("/site/" + name, "_blank");
 };
 $("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
-$("menuLock").onclick = () => { session = null; setSession(null); log("locked, keys wiped from memory"); };
+$("menuLock").onclick = () => { wipeCustody("locked"); setSession(null);
+  log("locked, keys wiped from memory"); };
 function verifyState() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem("hs-x-verify") || "null"); } catch (e) {}
@@ -2407,6 +2469,76 @@ $("copyBundle").onclick = async () => {
     $("keysNote").textContent = "Bundle selected. Copy it with Cmd+C.";
   }
 };
+// Guided recovery check: prove the saved code/passphrase opens
+// this account before it is needed. Opens the sealed bundle in
+// place, compares the derived custody address, zeroes plaintext.
+// The secret is never logged or stored; only the verified stamp.
+async function verifyRecovery(secret) {
+  const rec = load();
+  if (!rec) throw new Error("no account on this device yet");
+  const tries = [];
+  if (rec.recoverySealed) tries.push(async () =>
+    A.open(await A.aesKeyFromRecovery(secret.trim().toUpperCase(),
+      A.unb64(rec.salt)), rec.recoverySealed, "custody:" + rec.custody));
+  if (rec.passphraseSealed) tries.push(async () => {
+    const iters = (rec.passphraseKdf && rec.passphraseKdf.iterations) ||
+      A.LEGACY_PASSPHRASE_ITERATIONS;
+    return A.open(await A.aesKeyFromPassphrase(secret, A.unb64(rec.salt),
+      iters), rec.passphraseSealed, "custody:" + rec.custody);
+  });
+  for (const t of tries) {
+    let plain = null;
+    try {
+      plain = await t();
+      const j = JSON.parse(A.dec.decode(plain));
+      const priv = A.unhex(j.custodyPriv);
+      const addr = A.custodyAddress(priv);
+      priv.fill(0);
+      if (addr.toLowerCase() === rec.custody.toLowerCase()) {
+        rec.recoveryVerifiedAt = new Date().toISOString();
+        rec.recoveryVerifiedGen = rec.recoveryGen || 1;
+        save(rec);
+        if (session && session.signerSeed) uploadBundle(rec);
+        renderRecoveryCheck();
+        return true;
+      }
+    } catch (e) {} finally { if (plain) plain.fill(0); }
+  }
+  return false;
+}
+function renderRecoveryCheck() {
+  const rec = load(), st = $("recoveryCheckStatus"), box = $("recoveryCheckBox");
+  if (!st || !box) return;
+  const done = rec && rec.recoveryVerifiedAt &&
+    (rec.recoveryVerifiedGen || 1) === (rec.recoveryGen || 1);
+  st.style.display = done ? "block" : "none";
+  if (done) st.textContent = "Recovery checked " +
+    rec.recoveryVerifiedAt.slice(0, 10) + ". It opens this account.";
+  box.open = false;
+}
+$("recoveryCheck").onclick = async () => {
+  const input = $("recoveryCheckInput"), note = $("recoveryCheckNote");
+  note.textContent = "Checking…";
+  const ok = await verifyRecovery(input.value).catch(() => false);
+  input.value = "";
+  note.textContent = ok ? "That works. It opens this account."
+    : "That did not open this account. Check for typos, or generate a new code below.";
+};
+$("codeCheck").onclick = async () => {
+  const input = $("codeCheckInput"), note = $("codeCheckNote");
+  note.textContent = "Checking…";
+  const ok = await verifyRecovery(input.value).catch(() => false);
+  input.value = "";
+  if (ok) {
+    // Checked: the code no longer needs to sit on screen.
+    $("codeOut").textContent = "";
+    note.textContent = "Saved right. Recovery works for this account.";
+  } else {
+    note.textContent = "That does not match. Copy the code above exactly, then check again.";
+  }
+};
+renderRecoveryCheck();
+
 $("newRecovery").onclick = async () => {
   if (!session) return;
   if (!(await requireCustody())) return;
@@ -2417,10 +2549,14 @@ $("newRecovery").onclick = async () => {
   rec.v = 2;
   const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
   rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
+  plain.fill(0);
+  delete rec.recoveryVerifiedAt; delete rec.recoveryVerifiedGen;
   rec.recoveryGen = (rec.recoveryGen || 1) + 1;
   save(rec); uploadBundle(rec);
   $("codeOut").textContent = code;
+  $("codeCheckNote").textContent = "";
   $("recovery").style.display = "block";
+  renderRecoveryCheck();
   showPanel("stepKeys");
   $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh bundle too: older bundles need the older code. Generation " + rec.recoveryGen + ".";
   $("downloadBundle").click();
@@ -2440,6 +2576,8 @@ $("exportKeys").onclick = async () => {
     "Signer public key: " + A.hex(session.signerPub);
   showPanel("stepKeys");
   $("keysOut").style.display = "block";
+  setTimeout(() => { $("keysOut").value = "";
+    $("keysOut").style.display = "none"; }, 120000);
   $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
   $("keysNote").textContent = session.entropy
     ? "Write the seed phrase down offline. It is a standard BIP39 phrase: " +
