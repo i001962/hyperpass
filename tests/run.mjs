@@ -817,6 +817,93 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     saved.cached && saved.cached.display === "New Name" &&
     saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name",
     JSON.stringify(saved));
+  // Avatar tap opens picture editor; URL hidden until then.
+  const editorBefore = await pP.evaluate(() => ({
+    editor: document.getElementById("settingsPfpEditor").style.display,
+    label: document.getElementById("settingsAvatarBtn").getAttribute("aria-label"),
+    expanded: document.getElementById("settingsAvatarBtn").getAttribute("aria-expanded"),
+    badge: !!document.querySelector("#settingsAvatarBtn .avatarBadge svg") }));
+  check("picture URL hidden until avatar tap, badge + aria label",
+    editorBefore.editor === "none" && editorBefore.badge &&
+    editorBefore.label === "Change profile picture" &&
+    editorBefore.expanded === "false", JSON.stringify(editorBefore));
+  await pP.click("#settingsAvatarBtn");
+  const editorOpen = await pP.evaluate(() => ({
+    editor: document.getElementById("settingsPfpEditor").style.display,
+    expanded: document.getElementById("settingsAvatarBtn").getAttribute("aria-expanded"),
+    focused: document.activeElement.id,
+    saveInside: document.getElementById("settingsPfpEditor")
+      .contains(document.getElementById("settingsProfileSave")),
+    url: document.getElementById("settingsPfpUrl").value }));
+  check("avatar tap opens editor, URL focused, save inside editor",
+    editorOpen.editor !== "none" && editorOpen.expanded === "true" &&
+    editorOpen.focused === "settingsPfpUrl" && editorOpen.saveInside &&
+    editorOpen.url === "https://example.com/me.png", JSON.stringify(editorOpen));
+  await pP.evaluate(() => {
+    document.getElementById("settingsPfpUrl").value = "https://example.com/other.png";
+    document.getElementById("settingsPfpUrl").dispatchEvent(new Event("input")); });
+  await pP.click("#settingsPfpCancel");
+  const editorCancel = await pP.evaluate(() => ({
+    editor: document.getElementById("settingsPfpEditor").style.display,
+    url: document.getElementById("settingsPfpUrl").value,
+    focused: document.activeElement.id,
+    saveInside: document.getElementById("settingsPfpEditor")
+      .contains(document.getElementById("settingsProfileSave")) }));
+  check("editor cancel restores saved URL, focus back to avatar",
+    editorCancel.editor === "none" &&
+    editorCancel.url === "https://example.com/me.png" &&
+    editorCancel.focused === "settingsAvatarBtn" && !editorCancel.saveInside,
+    JSON.stringify(editorCancel));
+  await pP.keyboard.press("Enter");
+  const editorKeys = await pP.evaluate(() =>
+    document.getElementById("settingsPfpEditor").style.display !== "none");
+  check("avatar editor keyboard accessible (Enter opens)", editorKeys);
+  await pP.click("#settingsPfpCancel");
+  const shotDirP = path.join(ROOT, "..", "your_files", "croptop-extensions");
+  fs.mkdirSync(shotDirP, { recursive: true });
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-avatar-badge.png") });
+  // Site row: unpublished is honest, publish flips to live link.
+  state.siteRecord = null;
+  await pP.evaluate(async () => {
+    session.entropy = A.rand(32);
+    await renderSiteName();
+  });
+  await pP.waitForFunction(() =>
+    document.getElementById("settingsPublishSite").style.display !== "none");
+  const siteUnpub = await pP.evaluate(() => ({
+    link: document.getElementById("settingsSiteLink").style.display,
+    copy: document.getElementById("settingsSiteCopy").style.display,
+    publish: document.getElementById("settingsPublishSite").style.display,
+    addr: document.getElementById("settingsSiteAddrPlain").textContent,
+    note: document.getElementById("settingsSiteNote").textContent }));
+  check("settings site unpublished: derived address, no fake link, publish offered",
+    siteUnpub.link === "none" && siteUnpub.copy === "none" &&
+    siteUnpub.publish !== "none" && siteUnpub.addr.startsWith("k51") &&
+    siteUnpub.addr.includes("…") && /Not published yet/.test(siteUnpub.note),
+    JSON.stringify(siteUnpub));
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-site-row.png") });
+  await pP.click("#settingsPublishSite");
+  await pP.waitForFunction(() =>
+    document.getElementById("settingsSiteLink").style.display !== "none");
+  const sitePub = await pP.evaluate(() => ({
+    href: document.getElementById("settingsSiteLink").href,
+    title: document.getElementById("settingsSiteTitle").textContent,
+    addr: document.getElementById("settingsSiteAddr").textContent,
+    copy: document.getElementById("settingsSiteCopy").style.display,
+    publish: document.getElementById("settingsPublishSite").style.display,
+    note: document.getElementById("settingsSiteNote").textContent }));
+  check("settings site published: Croptop link, display name title, copy shown",
+    /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
+    sitePub.title === "New Name" && sitePub.addr.includes("…") &&
+    sitePub.copy !== "none" && sitePub.publish === "none" &&
+    /Live with the hello page/.test(sitePub.note), JSON.stringify(sitePub));
+  await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  await pP.click("#settingsSiteCopy");
+  await pP.waitForFunction(() =>
+    document.getElementById("settingsSiteCopyNote").textContent === "Site link copied.");
+  const copied = await pP.evaluate(() => navigator.clipboard.readText());
+  check("settings site copy puts link on clipboard with status",
+    copied === sitePub.href, copied);
   const xss = await pP.evaluate(async () => {
     const payload = "<img src=x onerror=window.__xss=1>";
     renderProfileSettings({ display: payload, pfp: "javascript:alert(1)" });

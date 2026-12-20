@@ -71,6 +71,16 @@ body.consent h1{font-size:22px;margin-bottom:14px}
 body.consent #authIntro,body.consent #statusLine{display:none}
 body.consent #confirmBox{padding:16px;margin-top:0}
 details{margin:10px 0}
+button.avatarEdit{position:relative;width:56px;height:56px;flex:none;margin:0;padding:0;background:transparent;border:none;border-radius:50%}
+button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2px}
+.avatarBadge{position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:var(--hp-surface);border:1px solid var(--hp-border);color:var(--hp-muted);display:flex;align-items:center;justify-content:center;pointer-events:none}
+#settingsPfpEditor{background:var(--hp-surface2);border-radius:14px;padding:4px 14px 10px;margin:8px 0}
+#settingsPfpEditor .row{display:flex;gap:8px}
+#settingsPfpEditor .row button{width:auto;flex:1}
+#settingsSiteLink{display:block;text-decoration:none;color:var(--hp-fg);padding:10px 0 2px}
+#settingsSiteTitle{font-weight:500}
+#settingsSiteAddr{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
+#settingsSiteAddrPlain{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin:2px 0}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo-inverse.svg" alt=""><img class="mark-dark" src="/logo.svg" alt=""><span>Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -188,16 +198,33 @@ no server record, anyone can re-check it.</p>
 <div id="profileSettings">
 <p><b>Profile</b></p>
 <div style="display:flex;align-items:center;gap:12px;margin:8px 0">
+<button type="button" id="settingsAvatarBtn" class="avatarEdit" aria-label="Change profile picture" aria-expanded="false" aria-controls="settingsPfpEditor">
 <span class="acctAvatar" style="width:56px;height:56px;font-size:20px"><img id="settingsPfpPreview" alt="" style="display:none"><span id="settingsPfpInitials">?</span></span>
+<span class="avatarBadge" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>
+</button>
 <span id="settingsProfileWho" style="overflow-wrap:anywhere"></span>
 </div>
 <label for="settingsDisplayName">Display name</label>
 <input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
+<div id="settingsPfpEditor" style="display:none">
 <label for="settingsPfpUrl">Profile picture URL</label>
 <input id="settingsPfpUrl" placeholder="https://example.com/picture.png" maxlength="256" autocomplete="off" inputmode="url">
+<div class="row">
 <button id="settingsPfpRemove" class="secondary">Remove picture</button>
+<button id="settingsPfpCancel" class="secondary">Cancel</button>
+</div>
+</div>
 <button id="settingsProfileSave">Save profile</button>
 <p id="settingsProfileNote" aria-live="polite"></p>
+</div>
+<div id="settingsSite">
+<p><b>Your site</b></p>
+<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span id="settingsSiteTitle">Your site</span><span id="settingsSiteAddr"></span></a>
+<span id="settingsSiteAddrPlain" style="display:none"></span>
+<p id="settingsSiteNote">Checking your site…</p>
+<button id="settingsSiteCopy" class="secondary" style="display:none">Copy site link</button>
+<p id="settingsSiteCopyNote" aria-live="polite"></p>
+<button id="settingsPublishSite" style="display:none">Publish hello page</button>
 </div>
 <p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="settingsSwitch" class="secondary">Switch account</button>
@@ -261,7 +288,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1046";
+const APP_VERSION = "v2026.12.20-1102";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1486,7 +1513,7 @@ async function refreshProfile() {
 // hello page, and apps can later move it to a real site.
 const SITE_HELLO_CID = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
 let pairingReq = null;
-let siteNameFor = null, siteRecord = null;
+let siteNameFor = null, siteRecord = null, siteRecordError = false;
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
   if (!siteRecord) {
@@ -1499,16 +1526,63 @@ function renderSiteState() {
     note.textContent = "Live. An app has published a site here.";
     publish.style.display = "none"; open.style.display = "";
   }
+  renderSettingsSite();
+}
+// Settings site row: same state as the account-home site box,
+// friendlier face. Published = tappable Croptop link + copy.
+// Unpublished = derived address + honest state + publish action,
+// never a link that pretends to be live.
+function siteLinkUrl(name) { return "https://" + name + ".crop.top/"; }
+function truncSiteName(name) {
+  return name.length > 18 ? name.slice(0, 10) + "…" + name.slice(-6) : name;
+}
+function renderSettingsSite() {
+  const link = $("settingsSiteLink"), plain = $("settingsSiteAddrPlain"),
+    note = $("settingsSiteNote"), copy = $("settingsSiteCopy"),
+    publish = $("settingsPublishSite");
+  if (!link) return;
+  const name = $("siteName").value;
+  const derived = name && name.startsWith("k51");
+  link.style.display = "none"; plain.style.display = "none";
+  copy.style.display = "none"; publish.style.display = "none";
+  if (!session) { note.textContent = "Unlock your account to see your site."; return; }
+  if (!session.entropy) {
+    note.textContent = session.custodyWiped
+      ? "Unlock with your passkey to see your site address."
+      : "This account predates site derivation, so it has no site address yet.";
+    return;
+  }
+  if (!derived) { note.textContent = "Checking your site…"; return; }
+  if (siteRecordError) {
+    plain.textContent = truncSiteName(name); plain.style.display = "block";
+    note.textContent = "Could not check whether your site is published. Try again in a moment.";
+    return;
+  }
+  if (!siteRecord) {
+    plain.textContent = truncSiteName(name); plain.style.display = "block";
+    note.textContent = "Not published yet. This is your permanent address. Publish the hello page to make your link live.";
+    publish.style.display = "";
+    return;
+  }
+  const display = profileSettingsLoaded && profileSettingsLoaded.display;
+  $("settingsSiteTitle").textContent = display || "Your site";
+  $("settingsSiteAddr").textContent = truncSiteName(name);
+  link.href = siteLinkUrl(name); link.style.display = "block";
+  note.textContent = siteRecord.value === "/ipfs/" + SITE_HELLO_CID
+    ? "Live with the hello page. Apps can publish a real site here later."
+    : "Live. An app has published a site here.";
+  copy.style.display = "";
 }
 async function renderSiteName() {
   const box = $("siteBox"), input = $("siteName"),
     note = $("siteNote"), copy = $("copySiteName");
-  if (!session || sdkReq) {
+  if (!session) {
     box.style.display = "none"; input.value = ""; siteNameFor = null;
-    siteRecord = null;
+    siteRecord = null; siteRecordError = false;
+    renderSettingsSite();
     return;
   }
-  box.style.display = "";
+  box.style.display = sdkReq ? "none" : "";
   if (!session.entropy) {
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
@@ -1517,10 +1591,11 @@ async function renderSiteName() {
     note.textContent = session.custodyWiped
       ? "Unlock with your passkey to see your site address."
       : "This account predates site derivation, so it has no site address yet.";
+    renderSettingsSite();
     return;
   }
   const entropy = session.entropy;
-  if (siteNameFor === entropy && input.value) return;
+  if (siteNameFor === entropy && input.value) { renderSettingsSite(); return; }
   input.value = "Deriving…"; copy.disabled = true;
   note.textContent = "Derived from your recovery phrase.";
   try {
@@ -1530,20 +1605,26 @@ async function renderSiteName() {
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
     $("exportSiteKey").style.display = "";
-    try { siteRecord = await relay("/api/site-record/" + ipnsName); }
-    catch (e) { siteRecord = null; }
+    try { siteRecord = await relay("/api/site-record/" + ipnsName);
+      siteRecordError = false; }
+    catch (e) { siteRecord = null;
+      // 404 = honestly unpublished; anything else = unknown.
+      siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
     if (!session || session.entropy !== entropy) return;
     renderSiteState();
   } catch (e) {
     if (!session || session.entropy !== entropy) return;
     input.value = "";
     note.textContent = "Could not derive your site address: " + e.message;
+    renderSettingsSite();
   }
 }
 async function publishHelloSite() {
   const btn = $("publishSite"), note = $("siteNote");
   if (!session || !session.entropy) return;
-  btn.disabled = true; note.textContent = "Publishing…";
+  btn.disabled = true; $("settingsPublishSite").disabled = true;
+  note.textContent = "Publishing…";
+  $("settingsSiteNote").textContent = "Publishing…";
   try {
     const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
       await import("./site-key.js");
@@ -1563,7 +1644,9 @@ async function publishHelloSite() {
     renderSiteState();
   } catch (e) {
     note.textContent = "Publish failed: " + e.message;
-  } finally { btn.disabled = false; }
+    $("settingsSiteNote").textContent = "Publish failed: " + e.message;
+  } finally { btn.disabled = false;
+    $("settingsPublishSite").disabled = false; renderSettingsSite(); }
 }
 function setSession(s, how) {
   if (session && session !== s) wipeCustodyBuffers(session);
@@ -2495,13 +2578,54 @@ if (closeBtn) {
 for (const id of ["settingsDisplayName", "settingsPfpUrl"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });
+// Picture editor is progressive disclosure: the URL field stays
+// hidden until the avatar itself is tapped. Save profile moves
+// into the editor while it is open, back out on close, so there
+// is one save action in both states.
+let pfpEditorOpen = false;
+function setPfpEditor(open) {
+  pfpEditorOpen = open;
+  const editor = $("settingsPfpEditor"), save = $("settingsProfileSave");
+  editor.style.display = open ? "" : "none";
+  $("settingsAvatarBtn").setAttribute("aria-expanded", String(open));
+  if (open) { editor.appendChild(save); $("settingsPfpUrl").focus(); }
+  else editor.parentNode.insertBefore(save, $("settingsProfileNote"));
+}
+$("settingsAvatarBtn").onclick = () => setPfpEditor(!pfpEditorOpen);
+$("settingsPfpCancel").onclick = () => {
+  const loaded = profileSettingsLoaded || { pfp: "" };
+  $("settingsPfpUrl").value = loaded.pfp || "";
+  profileSettingsDirty = $("settingsDisplayName").value.trim() !==
+    (loaded.display || "");
+  updateProfilePreview();
+  setPfpEditor(false);
+  $("settingsAvatarBtn").focus();
+};
+$("settingsSiteCopy").onclick = async () => {
+  const name = $("siteName").value;
+  if (!name || !siteRecord) return;
+  const link = siteLinkUrl(name);
+  try { await navigator.clipboard.writeText(link); }
+  catch (e) {
+    const t = document.createElement("textarea");
+    t.value = link; document.body.appendChild(t); t.select();
+    document.execCommand("copy"); t.remove();
+  }
+  $("settingsSiteCopyNote").textContent = "Site link copied.";
+};
+$("settingsPublishSite").onclick = publishHelloSite;
 $("settingsPfpRemove").onclick = () => {
   $("settingsPfpUrl").value = "";
   profileSettingsDirty = true; updateProfilePreview();
   $("settingsProfileNote").textContent =
     "Picture will be removed when you save.";
 };
-$("settingsProfileSave").onclick = saveProfileSettings;
+$("settingsProfileSave").onclick = async () => {
+  await saveProfileSettings();
+  const note = $("settingsProfileNote").textContent;
+  if (pfpEditorOpen && /Profile saved|No changes/.test(note))
+    setPfpEditor(false);
+};
 if (location.hash.includes("view=profile")) {
   showPanel("stepKeys");
   setTimeout(() => { $("profileSettings").scrollIntoView();
@@ -2511,6 +2635,7 @@ function showPanel(id) {
   currentPanel = id;
   if (id === "stepKeys") {
     loadSigners();
+    renderSiteName();
     if (session && session.fid) {
       const cached = cachedProfile(session.fid);
       if (cached) renderProfileSettings(
