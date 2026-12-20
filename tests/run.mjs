@@ -44,7 +44,7 @@ const server = http.createServer((req, res) => {
     return req.on("end", () => {
       const body = JSON.parse(b);
       state.siteRecord = { name: body.name, sequence: 1,
-        value: "/ipfs/bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u" };
+        value: "/ipfs/bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" };
       state.siteRecordPost = body;
       json(state.siteRecord);
     });
@@ -136,12 +136,12 @@ if (regEnabled) {
     document.getElementById("exportSiteKey")?.style.display !== "none"));
   await page.evaluate(() => document.getElementById("publishSite").click());
   await page.waitForFunction(() =>
-    document.getElementById("siteNote")?.textContent.includes("hello page"),
+    document.getElementById("siteNote")?.textContent.includes("starter page"),
     null, { timeout: 10000 }).catch(() => {});
   check("hello publish signs and posts record",
     Boolean(state.siteRecordPost?.record) &&
     await page.evaluate(() =>
-      document.getElementById("siteNote").textContent.includes("hello page") &&
+      document.getElementById("siteNote").textContent.includes("starter page") &&
       document.getElementById("openSite").style.display !== "none"));
 }
 
@@ -698,6 +698,53 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxM.close();
 }
 
+// Silent comment must not flash a modal. Stub auth: silent frame
+// replies consent-required, interactive frame signs silently and
+// replies success without hyperpass-ready. The SDK mounts the modal
+// frame hidden; sampled frames must never show a visible overlay.
+{
+  const ctxF = await browser.newContext();
+  const pF = await ctxF.newPage();
+  pF.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pF.route("**/auth.html*", route => {
+    // Hash payload never reaches the server; the stub page parses
+    // it in-browser, like the real auth page does.
+    route.fulfill({ contentType: "text/html", body: `<script>
+      const raw = location.hash.split("#sdk=")[1] || "";
+      const payload = JSON.parse(atob(raw.replace(/-/g, "+")
+        .replace(/_/g, "/")));
+      const reply = payload.interactive
+        ? { type: "hyperpass-result", id: payload.id,
+            result: { hash: "abc", fid: 4294967999 } }
+        : { type: "hyperpass-result", id: payload.id,
+            error: "consent-required:no-vault-signer" };
+      setTimeout(() => parent.postMessage(reply, "*"),
+        payload.interactive ? 400 : 50);
+    <\/script>` });
+  });
+  await pF.goto(base + "/sdk-demo");
+  const flash = await pF.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      ui: { placement: "modal" } });
+    let visibleSamples = 0, samples = 0;
+    const sampler = setInterval(() => {
+      samples++;
+      const o = document.querySelector("[data-hyperpass-overlay]");
+      if (o && getComputedStyle(o).visibility !== "hidden" &&
+          o.getBoundingClientRect().width > 0) visibleSamples++;
+    }, 16);
+    const r = await Hyperpass.request({ type: "cast.publish",
+      app: "flash-test", text: "silent comment", scopes: ["cast.publish"] });
+    clearInterval(sampler);
+    return { hash: r.hash, visibleSamples, samples,
+      overlayLeft: !!document.querySelector("[data-hyperpass-overlay]") };
+  });
+  check("silent comment: no visible modal at sampled frames",
+    flash.hash === "abc" && flash.visibleSamples === 0 &&
+    flash.samples > 5 && !flash.overlayLeft, JSON.stringify(flash));
+  await ctxF.close();
+}
+
 // Hardening: non-extractable vault key, origin-bound sealed leaf,
 // passphrase KDF floor. Real auth page, lexical-scope access.
 {
@@ -980,7 +1027,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
     sitePub.copy !== "none" && sitePub.publish === "none" &&
-    /Live with the hello page/.test(sitePub.note), JSON.stringify(sitePub));
+    /Your site is live\. This starter page holds your address/.test(sitePub.note), JSON.stringify(sitePub));
   await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   await pP.click("#settingsSiteCopy");
   await pP.waitForFunction(() =>
@@ -1005,6 +1052,85 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     card.aria === "Signed in" && card.fid === "FID 4294967999" &&
     card.fidCount === 1 && card.backupRow, JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
+  // Settings subtraction: profile card first, no heading block,
+  // no Settings label, no in-frame Close (shell x is the one close).
+  const subtracted = await pP.evaluate(() => {
+    window.scrollTo(0, 0);
+    const keys = document.getElementById("stepKeys");
+    const visible = keys.innerText;
+    return { headline: document.getElementById("authHeadline").style.display,
+      intro: document.getElementById("authIntro").style.display,
+      headlineText: document.getElementById("authHeadline").textContent,
+      closeBtn: !!document.getElementById("closeSettings"),
+      hasAccountSettings: visible.includes("Account settings"),
+      hasManage: visible.includes("Manage your profile"),
+      firstHeading: keys.querySelector("p b")?.textContent,
+      profileTop: document.getElementById("profileSettings")
+        .getBoundingClientRect().top };
+  });
+  check("settings subtracted: no heading block/label/Close, profile first",
+    subtracted.headline === "none" && subtracted.intro === "none" &&
+    !subtracted.closeBtn && !subtracted.hasAccountSettings &&
+    !subtracted.hasManage && subtracted.firstHeading === "Profile",
+    JSON.stringify(subtracted));
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-subtracted.png") });
+  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-idle.png") });
+  // Name tap-to-edit: idle has no input and no Save; tap name
+  // opens editor with Save; Cancel restores the loaded name.
+  const idle = await pP.evaluate(() => ({
+    save: document.getElementById("settingsProfileSave").style.display,
+    nameEditor: document.getElementById("settingsNameEditor").style.display,
+    pfpEditor: document.getElementById("settingsPfpEditor").style.display,
+    nameLabel: document.getElementById("settingsNameBtn")
+      .getAttribute("aria-label"),
+    pencil: !!document.querySelector("#settingsNameBtn .namePencil svg") }));
+  check("settings idle: no Save, no inputs, name pencil affordance",
+    idle.save === "none" && idle.nameEditor === "none" &&
+    idle.pfpEditor === "none" && idle.pencil &&
+    idle.nameLabel === "Change display name", JSON.stringify(idle));
+  await pP.click("#settingsNameBtn");
+  const nameOpen = await pP.evaluate(() => ({
+    editor: document.getElementById("settingsNameEditor").style.display,
+    save: document.getElementById("settingsProfileSave").style.display,
+    saveInside: document.getElementById("settingsNameEditor")
+      .contains(document.getElementById("settingsProfileSave")),
+    focused: document.activeElement.id,
+    expanded: document.getElementById("settingsNameBtn")
+      .getAttribute("aria-expanded") }));
+  check("tap name opens editor, Save appears inside, input focused",
+    nameOpen.editor !== "none" && nameOpen.save !== "none" &&
+    nameOpen.saveInside && nameOpen.focused === "settingsDisplayName" &&
+    nameOpen.expanded === "true", JSON.stringify(nameOpen));
+  await pP.evaluate(() => {
+    document.getElementById("settingsDisplayName").value = "Typed Away";
+    document.getElementById("settingsDisplayName")
+      .dispatchEvent(new Event("input")); });
+  await pP.click("#settingsNameCancel");
+  const nameCancel = await pP.evaluate(() => ({
+    editor: document.getElementById("settingsNameEditor").style.display,
+    save: document.getElementById("settingsProfileSave").style.display,
+    value: document.getElementById("settingsDisplayName").value,
+    who: document.getElementById("settingsProfileWho").textContent,
+    focused: document.activeElement.id }));
+  check("name Cancel restores loaded name, Save hidden, focus back",
+    nameCancel.editor === "none" && nameCancel.save === "none" &&
+    nameCancel.value === "New Name" && nameCancel.who === "New Name" &&
+    nameCancel.focused === "settingsNameBtn", JSON.stringify(nameCancel));
+  // Hello starter page: Croptop download link + numbered steps.
+  const pHello = await ctxP.newPage();
+  pHello.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pHello.goto(base + "/site-hello/index.html");
+  const hello = await pHello.evaluate(() => ({
+    text: document.body.innerText,
+    links: [...document.querySelectorAll("a")].map(a => a.href),
+    steps: document.querySelectorAll("ol li").length }));
+  check("hello page: download link, numbered get-a-site steps, plain copy",
+    hello.links.includes("https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/") &&
+    hello.steps === 4 && /Your site is live/.test(hello.text) &&
+    /starter page holds your address/.test(hello.text) &&
+    /adopt the site in Croptop/.test(hello.text), JSON.stringify(hello.links));
+  await pHello.screenshot({ path: path.join(shotDirP, "hyperpass-hello.png") });
+  await pHello.close();
   // Restored signer-only session: cached public k51 shows unpublished,
   // never the false "predates" label.
   state.siteRecord = null;
@@ -1081,17 +1207,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("sdk settings() opens profile view in modal, no popup",
     Boolean(sFrame) && ctxP.pages().length === pagesBefore,
     pS.frames().map(f => f.url()).join(" | "));
-  // Settings in-frame Close: hyperpass-close to host, overlay gone.
+  // No in-frame Close button; shell x is the one close affordance.
   const overlayGone = () => pS.evaluate(() =>
     !document.querySelector("[data-hyperpass-overlay]"));
-  if (sFrame) { await sFrame.evaluate(() => showPanel("stepKeys"));
-    await sFrame.click("#closeSettings"); }
-  await pS.waitForTimeout(600);
-  check("settings in-frame Close dismisses modal", await overlayGone());
+  const inFrameClose = sFrame ? await sFrame.evaluate(() =>
+    !!document.getElementById("closeSettings")) : true;
+  check("settings has no in-frame Close button", !inFrameClose);
   // Shell x and Escape land in the same dismiss.
-  await pS.evaluate(() =>
-    Hyperpass.settings({ app: "settings-test", placement: "modal" }));
-  await pS.waitForTimeout(1500);
   await pS.click('[data-hyperpass-overlay] button[aria-label="Close"]');
   await pS.waitForTimeout(400);
   check("settings shell x dismisses modal", await overlayGone());

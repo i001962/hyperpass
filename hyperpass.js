@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "48d7660088a7020af8323ccb5c578e4c5a1c007af63db1543bc12cef37e00830";
+  let authHash = "2062833aa1befffe626c613c50135bc0ac378d9a683d2ffbb8dd8b46d3a87313";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -210,15 +210,21 @@
   // One stable dialog shell: loading state at final size, provider
   // frame hidden until auth signals its first complete UI is ready
   // (hyperpass-ready). No blank frame, no intermediate stage flash.
-  function modalShell(placement, title, onClose) {
+  function modalShell(placement, title, onClose, delayReveal) {
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const overlay = document.createElement("div");
     overlay.dataset.hyperpassOverlay = "1";
+    // Delayed reveal: a silent-capable request mounts the frame
+    // hidden. If auth signs silently and replies, the user never
+    // sees a modal flash. The shell only becomes visible when auth
+    // signals interaction is needed (hyperpass-ready) or a grace
+    // period passes with the request still pending.
     overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
       "background:rgba(0,0,0,.45);display:flex;" +
       (placement === "drawer"
         ? "justify-content:flex-end"
         : "align-items:center;justify-content:center");
+    if (delayReveal) overlay.style.visibility = "hidden";
     const shell = document.createElement("div");
     shell.style.cssText = "position:relative;overflow:hidden;background:" +
       (dark ? "#1f1f1f" : "#fff") + ";" +
@@ -267,15 +273,17 @@
     let revealed = false;
     const reveal = () => {
       if (revealed) return; revealed = true;
+      overlay.style.visibility = "";
       loading.remove();
       frame.style.opacity = "1";
     };
+    const showLoading = () => { overlay.style.visibility = ""; };
     // Fallback: never strand the user on the loading shell if an
     // older signer page does not send hyperpass-ready.
     frame.addEventListener("load", () => setTimeout(reveal, 2500));
     const teardown = () => { document.removeEventListener("keydown", onKey);
       overlay.remove(); };
-    return { overlay, frame, reveal, teardown };
+    return { overlay, frame, reveal, showLoading, teardown };
   }
   async function popupRequest(req) {
     await verifySignerPage();
@@ -287,12 +295,18 @@
         const cancel = () => { if (!pending.has(id)) return;
           pending.delete(id); if (shellRef) shellRef.teardown();
           reject(new Error("cancelled")); };
-        const { overlay, frame, reveal, teardown } =
-          modalShell(placement, "Hyperpass", cancel);
+        const { overlay, frame, reveal, showLoading, teardown } =
+          modalShell(placement, "Hyperpass", cancel, true);
+        // Grace period: silent signing usually settles well inside
+        // this. Only a request still pending after it earns a
+        // visible loading shell.
+        const grace = setTimeout(() => {
+          if (pending.has(id)) showLoading();
+        }, 1500);
         shellRef = { teardown };
         const cleanup = teardown;
-        pending.set(id, { resolve: v => { cleanup(); resolve(v); },
-          reject: e => { cleanup(); reject(e); }, reveal });
+        pending.set(id, { resolve: v => { clearTimeout(grace); cleanup(); resolve(v); },
+          reject: e => { clearTimeout(grace); cleanup(); reject(e); }, reveal });
         overlay.onclick = e => { if (e.target === overlay) cancel(); };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         document.body.appendChild(overlay);
@@ -707,7 +721,8 @@
       // partition third-party iframe storage by top-level site. Fall
       // back to the popup, which signs with the same scoped vault
       // signer in first-party storage and closes itself.
-      try { return await popupRequest({ ...req, app }); }
+      try { return await popupRequest({ ...req, app,
+        sealedAppSigner: sess && sess.sealedAppSigner }); }
       catch (e) {
         if (!String(e.message).startsWith("consent-required")) throw e;
         console.warn("[hyperpass] silent vault unavailable:", e.message);

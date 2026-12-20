@@ -71,6 +71,12 @@ body.consent h1{font-size:22px;margin-bottom:14px}
 body.consent #authIntro,body.consent #statusLine{display:none}
 body.consent #confirmBox{padding:16px;margin-top:0}
 details{margin:10px 0}
+button.nameEdit{display:flex;align-items:center;gap:6px;width:auto;margin:0;padding:2px 4px 2px 0;background:transparent;border:none;color:var(--hp-fg);font-weight:600;text-align:left;cursor:pointer;border-radius:8px}
+button.nameEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2px}
+button.nameEdit .namePencil{color:var(--hp-muted);flex:none;display:flex}
+#settingsNameEditor{background:var(--hp-surface2);border-radius:14px;padding:4px 14px 10px;margin:8px 0}
+#settingsNameEditor .row{display:flex;gap:8px}
+#settingsNameEditor .row button{width:auto;flex:1}
 button.avatarEdit{position:relative;width:56px;height:56px;flex:none;margin:0;padding:0;background:transparent;border:none;border-radius:50%}
 button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2px}
 .avatarBadge{position:absolute;right:-2px;bottom:-2px;width:20px;height:20px;border-radius:50%;background:var(--hp-surface);border:1px solid var(--hp-border);color:var(--hp-muted);display:flex;align-items:center;justify-content:center;pointer-events:none}
@@ -147,7 +153,7 @@ Mines a small proof of work and mints your FID. About a minute.</p>
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
 <button id="publishSite" style="display:none">Publish hello page</button>
-<button id="openSite" class="secondary" style="display:none">Open your site</button>
+<button id="openSite" class="secondary" style="display:none">View site</button>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key (PEM)</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
@@ -221,7 +227,6 @@ no server record, anyone can re-check it.</p>
 <button class="secondary backHome">Back</button>
 </div>
 <div id="stepKeys" style="display:none">
-<p><b>Settings</b> <button id="closeSettings" class="secondary" style="float:right;width:auto;padding:6px 12px">Close</button></p>
 <div id="profileSettings">
 <p><b>Profile</b></p>
 <div style="display:flex;align-items:center;gap:12px;margin:8px 0">
@@ -229,12 +234,17 @@ no server record, anyone can re-check it.</p>
 <span class="acctAvatar" style="width:56px;height:56px;font-size:20px"><img id="settingsPfpPreview" alt="" style="display:none"><span id="settingsPfpInitials">?</span></span>
 <span class="avatarBadge" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span>
 </button>
-<span style="min-width:0"><span id="settingsProfileWho" style="display:block;font-weight:600;overflow-wrap:anywhere"></span>
+<span style="min-width:0"><button type="button" id="settingsNameBtn" class="nameEdit" aria-label="Change display name" aria-expanded="false" aria-controls="settingsNameEditor"><span id="settingsProfileWho" style="overflow-wrap:anywhere"></span><span class="namePencil" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span></button>
 <span id="settingsSignedIn" role="status" aria-label="Signed in" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--hp-muted)"><span aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:var(--hp-ok);display:inline-block"></span>Signed in</span>
 <span id="settingsProfileFid" style="display:block;font-size:12px;color:var(--hp-muted)"></span></span>
 </div>
+<div id="settingsNameEditor" style="display:none">
 <label for="settingsDisplayName">Display name</label>
 <input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
+<div class="row">
+<button id="settingsNameCancel" class="secondary">Cancel</button>
+</div>
+</div>
 <div id="settingsPfpEditor" style="display:none">
 <label for="settingsPfpUrl">Profile picture URL</label>
 <input id="settingsPfpUrl" placeholder="https://example.com/picture.png" maxlength="256" autocomplete="off" inputmode="url">
@@ -243,7 +253,7 @@ no server record, anyone can re-check it.</p>
 <button id="settingsPfpCancel" class="secondary">Cancel</button>
 </div>
 </div>
-<button id="settingsProfileSave">Save profile</button>
+<button id="settingsProfileSave" style="display:none">Save profile</button>
 <p id="settingsProfileNote" aria-live="polite"></p>
 </div>
 <div id="settingsSite">
@@ -327,7 +337,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1200";
+const APP_VERSION = "v2026.12.20-1235";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -768,7 +778,11 @@ async function vaultSigner(app, scope) {
     const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
     if (!live.some(x => x.key === found.pub &&
         (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
-  } catch (e) { return null; }
+  } catch (e) {
+    // Relay hiccup: reuse the unexpired cached signer instead of
+    // consent-required, which mounted a flashing modal fallback.
+    log("vault: signer liveness check failed, reusing cached signer");
+  }
   return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
 }
 // Vault keypair: non-extractable CryptoKey in IndexedDB. The private
@@ -894,9 +908,17 @@ async function openSealedAppSigner(app, scope) {
         " here=" + callerOrigin() + " exp=" + data.exp + " scopes=" + data.scopes);
       return null;
     }
-    const live = (await relay("/api/signers?fid=" + data.fid)).signers || [];
-    if (!live.some(x => x.key === data.pub &&
-        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) { vaultReason = "signer-not-live"; return null; }
+    try {
+      const live = (await relay("/api/signers?fid=" + data.fid)).signers || [];
+      if (!live.some(x => x.key === data.pub &&
+          (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) { vaultReason = "signer-not-live"; return null; }
+    } catch (e) {
+      // Relay hiccup proves nothing about the signer. Falling to
+      // consent here flashed a modal on every comment during a
+      // relay blip. Trust the unexpired sealed leaf; the node is
+      // authoritative at submit time.
+      log("vault: signer liveness check failed, trusting sealed signer");
+    }
     return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid, custody: data.custody };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
@@ -1420,6 +1442,9 @@ function showStep() {
     : sdkReq && known
     ? "<b>Confirm it's you</b>" : "";
   $("startTitle").style.display = $("startTitle").innerHTML ? "" : "none";
+  const settingsStage = stage === "stepKeys";
+  $("authHeadline").style.display = settingsStage ? "none" : "";
+  $("authIntro").style.display = settingsStage ? "none" : "";
   if (sdkReq) {
     const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
     $("authHeadline").textContent = creating
@@ -1441,9 +1466,8 @@ function showStep() {
       ? "Confirm with your passkey to allow " + appName + "."
       : appName + " wants to use your Hyperpass account.";
   } else if (location.hash.includes("account=1")) {
-    $("authHeadline").textContent = "Account settings";
-    $("authIntro").textContent = session && session.fid
-      ? "Manage your profile, site and backup." : "Unlock to manage your account.";
+    $("authHeadline").textContent = "";
+    $("authIntro").textContent = "";
   } else {
     $("authHeadline").textContent = choosingAny ? "Choose an account"
       : creating ? "Create a new ID"
@@ -1636,7 +1660,16 @@ async function refreshProfile() {
 // only on the account home, never in an app consent flow. The
 // pointer starts unpublished; one tap signs a record to the generic
 // hello page, and apps can later move it to a real site.
-const SITE_HELLO_CID = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
+const SITE_HELLO_CID = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
+const SITE_HELLO_CID_LEGACY = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
+function isHelloRecord() {
+  return siteRecord && (siteRecord.value === "/ipfs/" + SITE_HELLO_CID ||
+    siteRecord.value === "/ipfs/" + SITE_HELLO_CID_LEGACY);
+}
+function isLegacyHelloRecord() {
+  return siteRecord && siteRecord.value === "/ipfs/" + SITE_HELLO_CID_LEGACY &&
+    SITE_HELLO_CID !== SITE_HELLO_CID_LEGACY;
+}
 let pairingReq = null;
 let siteNameFor = null, siteRecord = null, siteRecordError = false;
 const LEGACY_SITE_LABEL = "hyperpass/site/ipns/legacy-custody/v1/0";
@@ -1676,12 +1709,15 @@ function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
   if (!siteRecord) {
     note.textContent = "Your permanent site address, derived from your seed phrase. Publish the hello page to make your link live.";
+    publish.textContent = "Publish hello page";
     publish.style.display = ""; open.style.display = "none";
-  } else if (siteRecord.value === "/ipfs/" + SITE_HELLO_CID) {
-    note.textContent = "Live with the hello page. Copy your site link to share it. Apps can publish a real site here later.";
-    publish.style.display = "none"; open.style.display = "";
+  } else if (isHelloRecord()) {
+    note.textContent = "Your site is live. This starter page holds your address until you publish your own site. Copy your site link to share it.";
+    publish.textContent = "Update starter page";
+    publish.style.display = isLegacyHelloRecord() ? "" : "none";
+    open.style.display = "";
   } else {
-    note.textContent = "Live. An app has published a site here.";
+    note.textContent = "Your site is live.";
     publish.style.display = "none"; open.style.display = "";
   }
   renderSettingsSite();
@@ -1726,6 +1762,7 @@ function renderSettingsSite() {
   if (!siteRecord) {
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = "Not published yet. This is your permanent address. Publish the hello page to make your link live.";
+    publish.textContent = "Publish hello page";
     publish.style.display = "";
     return;
   }
@@ -1733,9 +1770,13 @@ function renderSettingsSite() {
   $("settingsSiteTitle").textContent = display || "Your site";
   $("settingsSiteAddr").textContent = truncSiteName(name);
   link.href = siteLinkUrl(name); link.style.display = "block";
-  note.textContent = siteRecord.value === "/ipfs/" + SITE_HELLO_CID
-    ? "Live with the hello page. Apps can publish a real site here later."
-    : "Live. An app has published a site here.";
+  note.textContent = isHelloRecord()
+    ? "Your site is live. This starter page holds your address until you publish your own site."
+    : "Your site is live.";
+  if (isLegacyHelloRecord()) {
+    publish.textContent = "Update starter page";
+    publish.style.display = "";
+  }
   copy.style.display = "";
 }
 async function renderSiteName() {
@@ -2759,13 +2800,6 @@ if (location.hash.includes("profile=1")) {
   showPanel("stepProfile");
   const save = $("profile"); if (save) save.disabled = false;
 }
-const closeBtn = $("closeSettings");
-if (closeBtn) {
-  closeBtn.onclick = closePanel;
-  // Direct top-level page: Back is the one affordance, no dead Close.
-  if (window.parent === window && !window.opener)
-    closeBtn.style.display = "none";
-}
 for (const id of ["settingsDisplayName", "settingsPfpUrl"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });
@@ -2773,15 +2807,44 @@ for (const id of ["settingsDisplayName", "settingsPfpUrl"])
 // hidden until the avatar itself is tapped. Save profile moves
 // into the editor while it is open, back out on close, so there
 // is one save action in both states.
-let pfpEditorOpen = false;
+let pfpEditorOpen = false, nameEditorOpen = false;
+// Save profile exists only while editing name or picture. Idle
+// settings shows the card, no input, no Save.
+function syncProfileSave() {
+  const save = $("settingsProfileSave");
+  const host = nameEditorOpen ? $("settingsNameEditor")
+    : pfpEditorOpen ? $("settingsPfpEditor") : null;
+  if (host) { host.appendChild(save); save.style.display = ""; }
+  else { $("profileSettings").insertBefore(save, $("settingsProfileNote"));
+    save.style.display = "none"; }
+}
 function setPfpEditor(open) {
   pfpEditorOpen = open;
-  const editor = $("settingsPfpEditor"), save = $("settingsProfileSave");
+  const editor = $("settingsPfpEditor");
   editor.style.display = open ? "" : "none";
   $("settingsAvatarBtn").setAttribute("aria-expanded", String(open));
-  if (open) { editor.appendChild(save); $("settingsPfpUrl").focus(); }
-  else editor.parentNode.insertBefore(save, $("settingsProfileNote"));
+  syncProfileSave();
+  if (open) $("settingsPfpUrl").focus();
 }
+function setNameEditor(open) {
+  nameEditorOpen = open;
+  const editor = $("settingsNameEditor");
+  editor.style.display = open ? "" : "none";
+  $("settingsNameBtn").setAttribute("aria-expanded", String(open));
+  syncProfileSave();
+  if (open) { $("settingsDisplayName").focus();
+    $("settingsDisplayName").select(); }
+}
+$("settingsNameBtn").onclick = () => setNameEditor(!nameEditorOpen);
+$("settingsNameCancel").onclick = () => {
+  const loaded = profileSettingsLoaded || { display: "" };
+  $("settingsDisplayName").value = loaded.display || "";
+  profileSettingsDirty = $("settingsPfpUrl").value.trim() !==
+    (loaded.pfp || "");
+  updateProfilePreview();
+  setNameEditor(false);
+  $("settingsNameBtn").focus();
+};
 $("settingsAvatarBtn").onclick = () => setPfpEditor(!pfpEditorOpen);
 $("settingsPfpCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { pfp: "" };
@@ -2814,13 +2877,12 @@ $("settingsPfpRemove").onclick = () => {
 $("settingsProfileSave").onclick = async () => {
   await saveProfileSettings();
   const note = $("settingsProfileNote").textContent;
-  if (pfpEditorOpen && /Profile saved|No changes/.test(note))
-    setPfpEditor(false);
+  if (/Profile saved|No changes/.test(note)) {
+    setPfpEditor(false); setNameEditor(false); }
 };
 if (location.hash.includes("view=profile")) {
   showPanel("stepKeys");
-  setTimeout(() => { $("profileSettings").scrollIntoView();
-    $("settingsDisplayName").focus(); }, 300);
+  setTimeout(() => { $("profileSettings").scrollIntoView(); }, 300);
 }
 function showPanel(id) {
   currentPanel = id;
