@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "2aa12d3a17838e50bb01c6a558c5ab5ddc85038163d34c8795837135bfba84dc";
+  let authHash = "4f60900c1a98500931ebebf22eb0ada7968dd540ab27fe89dcc4351d758a575e";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -334,6 +334,21 @@
     }
   }
   const SESSION_KEY = "hyperpass-session";
+  // Profile saved in Settings (modal iframe or popup): refresh the
+  // cached identity so chips show the new name/picture immediately.
+  window.addEventListener("message", e => {
+    if (e.origin !== origin) return;
+    const d = e.data || {};
+    if (d.type !== "hyperpass-profile-updated") return;
+    try {
+      const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      if (!s || !s.identity || String(s.identity.fid) !== String(d.fid)) return;
+      s.identity.displayName = d.displayName || null;
+      s.identity.pfp = d.pfp || null;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      emitChange();
+    } catch (err) {}
+  });
   window.Hyperpass = {
     configure(opts) {
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
@@ -486,7 +501,7 @@
           menu.append(head,
             item("Switch account", () => connectPrompt("switch_account")),
             item("Create a new ID", () => connectPrompt("create_account")),
-            item("Settings", () => window.Hyperpass.account({ sections: opts.sections || ui.sections })),
+            item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
             item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
         };
         b.onclick = () => {
@@ -559,7 +574,8 @@
       await verifySignerPage();
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
       const sections = (opts && opts.sections) || ui.sections;
-      const secs = sections ? "&sections=" + sections.join(",") : "";
+      const secs = (sections ? "&sections=" + sections.join(",") : "") +
+        (opts && opts.view === "profile" ? "&view=profile" : "");
       const placement = (opts && opts.placement) || ui.placement;
       if (placement === "modal" || placement === "drawer") {
         // Integrated account/settings: provider page in a centered
@@ -592,6 +608,15 @@
       const w = window.open(origin + "/auth.html#account=1&theme=" + theme + secs, "hyperpass-account",
         features);
       return w;
+    },
+    // Profile settings: display name + picture URL, edited on the
+    // Hyperpass origin. Opens the account panel at the profile
+    // section; placement modal keeps it in-page. Saving updates the
+    // cached session identity and fires onChange.
+    //   Hyperpass.settings({ app: "my-app", placement: "modal" });
+    async settings(opts) {
+      opts = opts || {};
+      return window.Hyperpass.account({ ...opts, view: "profile" });
     },
     disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
     // opts.prompt: "select_account" existing sign-in,

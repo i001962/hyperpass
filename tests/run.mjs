@@ -748,6 +748,148 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxH.close();
 }
 
+// Profile settings: prefill, validation, preview fallback, save
+// submits USER_DATA, XSS fixture renders as text.
+{
+  const ctxP = await browser.newContext();
+  const pP = await ctxP.newPage();
+  pP.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pP.goto(base + "/auth#account=1&view=profile");
+  await pP.waitForTimeout(600);
+  const seeded = await pP.evaluate(async () => {
+    const seed = A.rand(32), kp = await A.signerKeys(seed);
+    session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000ab",
+      signerSeed: seed, signerPub: kp.pub };
+    showPanel("stepKeys");
+    renderProfileSettings({ display: "Old Name", pfp: "" });
+    window.__profileMsgs = [];
+    window.addEventListener("message", e => {
+      if (e.data && e.data.type === "hyperpass-profile-updated")
+        window.__profileMsgs.push(e.data); });
+    return { pub: A.hex(kp.pub),
+      name: document.getElementById("settingsDisplayName").value,
+      initials: document.getElementById("settingsPfpInitials").textContent };
+  });
+  check("profile settings prefilled with initials preview",
+    seeded.name === "Old Name" && seeded.initials === "ON", JSON.stringify(seeded));
+  state.signers = [{ key: seeded.pub, scopes: [1,2,3,4,5,6,11],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  const submitsBefore = state.submits.length;
+  const invalid = await pP.evaluate(async () => {
+    document.getElementById("settingsPfpUrl").value = "http://example.com/x.png";
+    await saveProfileSettings();
+    return document.getElementById("settingsProfileNote").textContent;
+  });
+  check("profile settings rejects non-https picture URL",
+    /https/.test(invalid) && state.submits.length === submitsBefore, invalid);
+  const broken = await pP.evaluate(async () => {
+    checkPfpImage = async () => false;
+    document.getElementById("settingsPfpUrl").value = "https://example.com/x.png";
+    await saveProfileSettings();
+    return document.getElementById("settingsProfileNote").textContent;
+  });
+  check("profile settings rejects broken picture link",
+    /did not load as a picture/.test(broken) &&
+    state.submits.length === submitsBefore, broken);
+  const saved = await pP.evaluate(async () => {
+    checkPfpImage = async () => true;
+    document.getElementById("settingsDisplayName").value = "New Name";
+    document.getElementById("settingsPfpUrl").value = "https://example.com/me.png";
+    await saveProfileSettings();
+    await new Promise(r => setTimeout(r, 300));
+    return { note: document.getElementById("settingsProfileNote").textContent,
+      msgs: window.__profileMsgs,
+      cached: JSON.parse(localStorage.getItem("hp-profiles") || "{}")["4294967999"] };
+  });
+  check("profile settings save submits name+picture USER_DATA",
+    /Profile saved/.test(saved.note) &&
+    state.submits.length === submitsBefore + 2, saved.note);
+  check("profile settings updates cache + notifies host",
+    saved.cached && saved.cached.display === "New Name" &&
+    saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name",
+    JSON.stringify(saved));
+  const xss = await pP.evaluate(async () => {
+    const payload = "<img src=x onerror=window.__xss=1>";
+    renderProfileSettings({ display: payload, pfp: "javascript:alert(1)" });
+    await new Promise(r => setTimeout(r, 300));
+    const who = document.getElementById("settingsProfileWho");
+    return { text: who.textContent, injected: who.querySelectorAll("img,script").length,
+      xss: !!window.__xss,
+      initialsVisible: document.getElementById("settingsPfpInitials").style.display !== "none" };
+  });
+  check("profile settings XSS fixture renders as text, initials fallback",
+    xss.text.includes("<img") && xss.injected === 0 && !xss.xss && xss.initialsVisible,
+    JSON.stringify(xss));
+  // SDK settings() opens account modal at profile view, no popup.
+  const pS = await ctxP.newPage();
+  pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pS.goto(base + "/sdk-demo");
+  const pagesBefore = ctxP.pages().length;
+  await pS.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      ui: { placement: "modal" } });
+    Hyperpass.settings({ app: "settings-test", placement: "modal" });
+  });
+  await pS.waitForTimeout(2000);
+  const sFrame = pS.frames().find(f => f.url().includes("view=profile"));
+  check("sdk settings() opens profile view in modal, no popup",
+    Boolean(sFrame) && ctxP.pages().length === pagesBefore,
+    pS.frames().map(f => f.url()).join(" | "));
+  await ctxP.close();
+}
+
+// Education line + Help/Privacy/Terms footer and pages.
+{
+  const ctxE = await browser.newContext();
+  const pE = await ctxE.newPage();
+  pE.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  const shotDir = path.join(ROOT, "..", "your_files", "croptop-extensions");
+  fs.mkdirSync(shotDir, { recursive: true });
+  await pE.goto(base + "/auth");
+  await pE.waitForTimeout(600);
+  const edu = () => pE.evaluate(() => {
+    const e = document.getElementById("eduLine");
+    return { text: e.textContent, visible: e.style.display !== "none" }; });
+  const createEdu = await edu();
+  check("education line on create/chooser",
+    createEdu.visible && createEdu.text ===
+      "One ID for every Hypersnap app. What you post is public.",
+    JSON.stringify(createEdu));
+  await pE.screenshot({ path: path.join(shotDir, "hyperpass-chooser-edu.png") });
+  const footer = await pE.evaluate(() =>
+    [...document.querySelectorAll("a")].filter(a =>
+      ["Help", "Privacy", "Terms"].includes(a.textContent))
+      .map(a => ({ text: a.textContent, href: a.getAttribute("href"),
+        target: a.target, rel: a.rel })));
+  check("footer Help/Privacy/Terms open safely in new tab",
+    footer.length === 3 && footer.every(a => a.target === "_blank" &&
+      a.rel.includes("noopener")), JSON.stringify(footer));
+  // Consent stage keeps the line.
+  await pE.evaluate(async () => {
+    session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000ab" };
+    window.__consent = askScopeConsent("test-app", ["cast.publish"],
+      { "cast.publish": "Post casts for you" });
+  });
+  await pE.waitForTimeout(400);
+  const consentEdu = await edu();
+  check("education line on consent", consentEdu.visible);
+  await pE.screenshot({ path: path.join(shotDir, "hyperpass-consent-edu.png") });
+  await pE.evaluate(() => document.getElementById("confirmNo").click());
+  await pE.waitForTimeout(300);
+  for (const [pageName, needle] of [["help", "One ID, many apps"],
+      ["privacy", "sealed bundle ciphertext"], ["terms", "What you post is public"]]) {
+    const r = await fetch(base + "/" + pageName + ".html");
+    const text = await r.text();
+    check(pageName + " page 200 with plain statement",
+      r.status === 200 && text.includes(needle) &&
+      text.includes("close this tab to return"), String(r.status));
+  }
+  await pE.goto(base + "/privacy.html");
+  await pE.waitForTimeout(300);
+  await pE.screenshot({ path: path.join(shotDir, "hyperpass-privacy.png") });
+  await ctxE.close();
+}
+
 await browser.close();
 server.close();
 console.log(failures ? failures + " FAILURES" : "ALL PASS");

@@ -92,7 +92,9 @@ Hyperpass.button({
 
 Disconnected it renders Connect alone. Connected it renders
 Disconnect + Settings, nothing else. Settings opens the account
-panel (`Hyperpass.account({ sections })`), host-themed via the CSS
+panel at the profile section (`Hyperpass.settings({ app, placement })`,
+display name and profile picture URL, saved on the Hyperpass origin;
+the cached session identity updates and `onChange` fires), host-themed via the CSS
 variables below, with a Close affordance and no cast composer.
 Section names are `account`, `security`, and `move`; omit one to
 hide it. Disconnect is immediate, no confirmation modal.
@@ -470,6 +472,7 @@ Hyperpass.button({ el, app: "my-app", scopes: ["cast.publish"],
   label: "Sign in", className: "my-btn", style: "padding:12px 20px" });
 Hyperpass.identityChip(el, { prefix: "Posting as", format: "name" });
 Hyperpass.account({ sections: ["security"], placement: "popup-centered" });
+Hyperpass.settings({ app: "my-app", placement: "modal" }); // profile: display name + picture URL
 ```
 
 Theme also reads CSS variables `--hyperpass-bg`, `--hyperpass-fg`,

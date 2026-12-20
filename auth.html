@@ -77,6 +77,7 @@ details{margin:10px 0}
 <h1 id="authHeadline">Create your Hyperpass ID</h1>
 <p id="authIntro">One passkey gets you a Hypersnap account you own. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
 
+<p id="eduLine" style="font-size:13px">One ID for every Hypersnap app. What you post is public.</p>
 <p id="statusLine"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hyperpass ID</b></p>
@@ -184,6 +185,20 @@ no server record, anyone can re-check it.</p>
 </div>
 <div id="stepKeys" style="display:none">
 <p><b>Settings</b> <button id="closeSettings" class="secondary" style="float:right;width:auto;padding:6px 12px">Close</button></p>
+<div id="profileSettings">
+<p><b>Profile</b></p>
+<div style="display:flex;align-items:center;gap:12px;margin:8px 0">
+<span class="acctAvatar" style="width:56px;height:56px;font-size:20px"><img id="settingsPfpPreview" alt="" style="display:none"><span id="settingsPfpInitials">?</span></span>
+<span id="settingsProfileWho" style="overflow-wrap:anywhere"></span>
+</div>
+<label for="settingsDisplayName">Display name</label>
+<input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
+<label for="settingsPfpUrl">Profile picture URL</label>
+<input id="settingsPfpUrl" placeholder="https://example.com/picture.png" maxlength="256" autocomplete="off" inputmode="url">
+<button id="settingsPfpRemove" class="secondary">Remove picture</button>
+<button id="settingsProfileSave">Save profile</button>
+<p id="settingsProfileNote" aria-live="polite"></p>
+</div>
 <p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="settingsSwitch" class="secondary">Switch account</button>
 <button id="showQr" class="secondary">Send this account to another device</button>
@@ -234,6 +249,11 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 </div>
 <details><summary style="cursor:pointer;margin:14px 0">Details log</summary>
 <div id="log"></div></details>
+<p style="display:flex;gap:18px;justify-content:center;margin:22px 0 0;font-size:13px">
+<a href="/help.html" target="_blank" rel="noopener">Help</a>
+<a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
+<a href="/terms.html" target="_blank" rel="noopener">Terms</a>
+</p>
 
 <script src="qrcode.min.js"></script>
 <script src="bip39.js"></script>
@@ -241,7 +261,7 @@ into the bundle. Lose passkey + code, lose the FID.</p><b id="codeOut"></b>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1007";
+const APP_VERSION = "v2026.12.20-1013";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -487,6 +507,8 @@ function readSdkReq() {
       move:["showQr","downloadBundle"] };
     for (const [name, ids] of Object.entries(map))
       if (!secs.includes(name)) for (const id of ids) { const el=$(id); if (el) el.style.display="none"; }
+    if (!secs.includes("profile") && !secs.includes("account"))
+      $("profileSettings").style.display = "none";
   }
   if (location.hash.includes("theme=")) {
     try {
@@ -1261,6 +1283,10 @@ function showStep() {
   }
   $("startHint").textContent = "";
   renderAccountSwitch();
+  // One education line at the decision moments (chooser, create,
+  // consent), nowhere else. No clutter in settings or home.
+  $("eduLine").style.display =
+    (stage === "stepStart" || sdkStage === "consent") ? "" : "none";
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
   $("statusLine").style.display =
@@ -1270,11 +1296,142 @@ function showStep() {
     : "Signed in as " + accountName({ fid: session.fid }) +
       " · FID " + session.fid;
 }
+// Profile settings: display name + picture URL, edited here on the
+// provider origin so any app modal gets the same surface. User
+// strings render as text or img.src only, never markup.
+let profileSettingsLoaded = null; // {fid, display, pfp}
+let profileSettingsDirty = false;
+function profileInitials(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return (parts[0][0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
+}
+function validPfpUrl(value) {
+  if (!value) return null;
+  if (value.length > 256) return "Picture URL is too long.";
+  let u;
+  try { u = new URL(value); } catch (e) { return "That picture URL does not look like a link."; }
+  if (u.protocol !== "https:") return "Picture URL must start with https://";
+  if (u.username || u.password) return "Picture URL must not contain a login.";
+  return null;
+}
+function updateProfilePreview() {
+  const name = $("settingsDisplayName").value.trim();
+  const pfp = $("settingsPfpUrl").value.trim();
+  $("settingsPfpInitials").textContent = profileInitials(name);
+  $("settingsProfileWho").textContent = name
+    ? name + (session && session.fid ? " · FID " + session.fid : "")
+    : (session && session.fid ? "FID " + session.fid : "");
+  const img = $("settingsPfpPreview");
+  if (!pfp || validPfpUrl(pfp)) {
+    img.removeAttribute("src"); img.style.display = "none";
+    $("settingsPfpInitials").style.display = "";
+    return;
+  }
+  img.onload = () => { img.style.display = ""; $("settingsPfpInitials").style.display = "none"; };
+  img.onerror = () => { img.style.display = "none"; $("settingsPfpInitials").style.display = ""; };
+  if (img.getAttribute("src") !== pfp) img.src = pfp;
+  else if (img.complete && img.naturalWidth) img.onload();
+}
+function renderProfileSettings(profile) {
+  if (!session || !session.fid || !profile) return;
+  const sameAccount = profileSettingsLoaded &&
+    String(profileSettingsLoaded.fid) === String(session.fid);
+  if (!sameAccount || !profileSettingsDirty) {
+    $("settingsDisplayName").value = profile.display || "";
+    $("settingsPfpUrl").value = profile.pfp || "";
+    profileSettingsDirty = false;
+  }
+  profileSettingsLoaded = { fid: session.fid,
+    display: profile.display || "", pfp: profile.pfp || "" };
+  updateProfilePreview();
+}
+function checkPfpImage(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const done = ok => { clearTimeout(timer); resolve(ok); };
+    const timer = setTimeout(() => done(false), 8000);
+    img.onload = () => done(img.naturalWidth > 0);
+    img.onerror = () => done(false);
+    img.src = url;
+  });
+}
+async function saveProfileSettings() {
+  const note = $("settingsProfileNote"), btn = $("settingsProfileSave");
+  const fail = msg => { note.textContent = msg; log("profile settings: " + msg); };
+  if (!session || !session.fid) return fail("Unlock your account first, then save your profile.");
+  const name = $("settingsDisplayName").value.trim();
+  const pfp = $("settingsPfpUrl").value.trim();
+  if (!name) return fail("Display name can't be empty.");
+  if (name.length > 32) return fail("Display name must be 32 characters or less.");
+  if (/[\u0000-\u001f\u007f]/.test(name)) return fail("Display name has characters that can't be saved.");
+  const pfpError = validPfpUrl(pfp);
+  if (pfpError) return fail(pfpError);
+  const loaded = profileSettingsLoaded || { display: "", pfp: "" };
+  const fields = [];
+  if (name !== loaded.display) fields.push([2, name, "display name"]);
+  if (pfp !== loaded.pfp) fields.push([1, pfp, pfp ? "profile picture" : "picture removal"]);
+  if (!fields.length) { note.textContent = "No changes to save."; return; }
+  btn.disabled = true;
+  try {
+    if (pfp && fields.some(f => f[0] === 1)) {
+      note.textContent = "Checking that picture link…";
+      if (!(await checkPfpImage(pfp)))
+        return fail("That link did not load as a picture. Check the URL and try again.");
+    }
+    // Sign with this device's signer (profile scope 11). If it has
+    // expired or lost the scope, custody confirmation renews it;
+    // the app that opened Settings never gets signing power.
+    let signerOk = !!(session.signerSeed && session.signerPub);
+    if (signerOk) {
+      try {
+        const live = (await relay("/api/signers?fid=" + session.fid)).signers || [];
+        const mine = live.find(x => x.key === A.hex(session.signerPub));
+        signerOk = !!mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now()) &&
+          (!mine.scopes || mine.scopes.includes(11));
+      } catch (e) { /* relay read failed: try the submit, it decides */ }
+    }
+    if (!signerOk) {
+      if (!(await askConfirm("This device's permission to edit your profile has expired.\n\nConfirm with your passkey to renew it for 7 days, then save?")))
+        return fail("Profile not saved. Permission was not renewed.");
+      if (!(await requireCustody()))
+        return fail("Profile not saved. Passkey confirmation did not finish.");
+      await ensureDeviceSigner(session);
+      if (!session.signerSeed || !session.signerPub)
+        return fail("Profile not saved. This device could not renew its permission.");
+    }
+    note.textContent = "Saving your profile…";
+    for (const [type, value, label] of fields) {
+      await submit((await H.buildUserData({ signerSeed: session.signerSeed,
+        signerPub: session.signerPub, fid: BigInt(session.fid),
+        userDataType: type, value })).message);
+      log("profile settings saved " + label);
+      await sleep(1100);
+    }
+    profileSettingsLoaded = { fid: session.fid, display: name, pfp };
+    profileSettingsDirty = false;
+    profileDone = true;
+    const cached = cachedProfile(session.fid) || {};
+    rememberProfile(session.fid, { ...cached, display: name, pfp: pfp || null });
+    updateProfilePreview();
+    note.textContent = "Profile saved. Apps may take a moment to show it.";
+    const msg = { type: "hyperpass-profile-updated", fid: session.fid,
+      displayName: name, pfp: pfp || null };
+    try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
+    try { if (window.opener) window.opener.postMessage(msg, "*"); } catch (e) {}
+    try { window.postMessage(msg, location.origin); } catch (e) {}
+    // No immediate node re-read: it can lag the submit and would
+    // clobber the just-saved cache with the old profile.
+  } catch (e) {
+    fail("Profile could not be saved: " + String(e.message || e).slice(0, 160));
+  } finally { btn.disabled = false; }
+}
 async function refreshProfile() {
   if (!session || !session.fid) return;
   try {
     const r = await nodeProfile(session.fid);
     rememberProfile(session.fid, r.profile);
+    renderProfileSettings(r.profile);
     profileDone = !!(r.profile && r.profile.display);
     const xs = $("xStatus");
     if (xs) xs.textContent = r.profile && r.profile.twitter
@@ -2303,9 +2460,32 @@ if (location.hash.includes("profile=1")) {
 }
 const closeBtn = $("closeSettings");
 if (closeBtn) closeBtn.onclick = () => window.close();
+for (const id of ["settingsDisplayName", "settingsPfpUrl"])
+  $(id).addEventListener("input", () => {
+    profileSettingsDirty = true; updateProfilePreview(); });
+$("settingsPfpRemove").onclick = () => {
+  $("settingsPfpUrl").value = "";
+  profileSettingsDirty = true; updateProfilePreview();
+  $("settingsProfileNote").textContent =
+    "Picture will be removed when you save.";
+};
+$("settingsProfileSave").onclick = saveProfileSettings;
+if (location.hash.includes("view=profile")) {
+  showPanel("stepKeys");
+  setTimeout(() => { $("profileSettings").scrollIntoView();
+    $("settingsDisplayName").focus(); }, 300);
+}
 function showPanel(id) {
   currentPanel = id;
-  if (id === "stepKeys") loadSigners();
+  if (id === "stepKeys") {
+    loadSigners();
+    if (session && session.fid) {
+      const cached = cachedProfile(session.fid);
+      if (cached) renderProfileSettings(
+        { display: cached.display || "", pfp: cached.pfp || "" });
+      refreshProfile();
+    }
+  }
   for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing"])
     $(p).style.display = p === id ? "block" : "none";
 }
