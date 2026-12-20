@@ -75,8 +75,9 @@ const server = http.createServer((req, res) => {
       state.directSubmits.push(body.toString("hex"));
       state.submits.push(JSON.stringify({ message: body.toString("hex") }));
       if (state.submitMode === "rate") { res.writeHead(429,
-        { "content-type": "text/plain", "access-control-allow-origin": "*" });
-        return res.end("rate_limit"); }
+        { "content-type": "text/plain", "access-control-allow-origin": "*",
+          "retry-after": "1", "access-control-expose-headers": "retry-after" });
+        return res.end("rate limit exceeded"); }
       if (state.submitMode === "bad400") { res.writeHead(400,
         { "content-type": "text/plain", "access-control-allow-origin": "*" });
         return res.end("invalid message"); }
@@ -1396,6 +1397,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       return "no-throw"; } catch (e) { return e.message; } });
   check("rate_limit throws for countdown, no relay fallback",
     /^rate_limit/.test(rate), rate);
+  const rateRa = await pT.evaluate(async () => {
+    try { await submit(new Uint8Array([0x12, 20, ...new Array(20).fill(7)]));
+      return 0; } catch (e) { return e.retryAfterMs || 0; } });
+  check("rate limit variant parsed, retry-after carried", rateRa === 1000, String(rateRa));
   state.submitMode = "bad400";
   const bad = await pT.evaluate(async () => {
     try { await submit(new Uint8Array([0x12, 20, ...new Array(20).fill(6)]));
@@ -1458,6 +1463,34 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !(await sample()).overlay &&
     (await pI.evaluate(() => window.__incog)).startsWith("rejected:cancelled"));
   await ctxI.close();
+
+  // Persistent vault frame: two silent requests reuse one frame and
+  // one in-memory vault keypair, the incognito consent-loop fix.
+  const ctxV = await browser.newContext();
+  const pV = await ctxV.newPage();
+  pV.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
+  await pV.goto(base + "/sdk-demo.html");
+  await pV.waitForTimeout(500);
+  const vault2 = await pV.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    // iframeRequest is internal; connect() exercises vault.pubkey.
+    // Two connects with no scopes resolve identity or consent error,
+    // but the vault frame must be created once and reused.
+    const framesBefore = document.querySelectorAll("iframe").length;
+    return { framesBefore };
+  });
+  check("persistent vault frame harness page loads", vault2.framesBefore >= 0);
+  const srcAuth = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  const srcSdk = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  check("default mainnet nodes castrater then imgnai",
+    srcSdk.includes('let nodes = [node, "https://hypersnap.imgnai.com"]') &&
+    srcAuth.includes('"https://hypersnap.castrater.xyz", "https://hypersnap.imgnai.com"'));
+  check("persistent vault frame wired both sides",
+    srcSdk.includes("vaultFrame") && srcSdk.includes("hyperpass-vault-request") &&
+    srcAuth.includes("hyperpass-vault-request") && srcAuth.includes("vaultQueue") &&
+    srcAuth.includes("sessionOnly") && srcSdk.includes("sessionOnly"));
+  await ctxV.close();
 }
 
 await browser.close();

@@ -337,7 +337,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1245";
+const APP_VERSION = "v2026.12.20-1305";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -431,6 +431,21 @@ let provenOrigin = null;
 let helloResolve = null;
 window.addEventListener("message", e => {
   const d = e.data || {};
+  // Persistent silent vault frame: the SDK keeps one hidden frame
+  // alive for the window session and sends follow-up requests here.
+  // In incognito/partitioned storage IndexedDB may not persist
+  // between frame loads, so a fresh frame each time generated a new
+  // vault keypair and the sealed signer leaf never opened: consent
+  // loop. Same frame = same in-memory keypair = leaf opens all
+  // window session. Parent-only, origin proven by the event itself.
+  if (d.type === "hyperpass-vault-request" && SDK_SILENT &&
+      e.source === window.parent && /^https?:\/\//.test(e.origin) &&
+      d.req && d.id) {
+    const run = () => { provenOrigin = e.origin;
+      sdkReq = { ...d.req, id: d.id }; handleSdkReq(); };
+    if (sdkHandling) vaultQueue.push(run); else run();
+    return;
+  }
   if (d.type !== "hyperpass-vault-hello") return;
   if (!sdkReq || d.id !== sdkReq.id) return;
   if (!/^https?:\/\//.test(e.origin)) return;
@@ -455,6 +470,7 @@ let createPriorCustody = undefined;
 const wantsCreate = () => localCreateIntent ||
   (sdkReq && sdkReq.prompt === "create_account");
 let sdkHandling = false;
+const vaultQueue = [];
 // Provider-owned contrast: app theme colors are presentation hints,
 // never permission to render invisible consent UI. When the app omits
 // onBg/fg we compute readable text from the background luminance;
@@ -651,8 +667,9 @@ const NODES = (() => {
     .map(n => String(n).replace(/\/$/, ""));
   if (clean.length) return clean;
   if (LOCAL_DEV) return [location.origin];
-  return [(sdkReq && sdkReq.network === 2)
-    ? "https://hst0.schmidtiest.xyz" : "https://hypersnap.castrater.xyz"];
+  return (sdkReq && sdkReq.network === 2)
+    ? ["https://hst0.schmidtiest.xyz"]
+    : ["https://hypersnap.castrater.xyz", "https://hypersnap.imgnai.com"];
 })();
 const NODE = NODES[0];
 const NETWORK = (sdkReq && sdkReq.network === 2) ? 2 : 1;
@@ -885,12 +902,14 @@ async function vaultDbPut(key, value) {
   });
 }
 let vaultKpCache = null;
+let vaultPersistent = false;
 async function vaultKeyPair() {
   if (vaultKpCache) return vaultKpCache;
   try {
     const saved = await vaultDbGet("vault-key-v2");
     if (saved && saved.privateKey && saved.publicKey) {
       vaultKpCache = saved;
+      vaultPersistent = true;
       return saved;
     }
   } catch (e) {}
@@ -919,8 +938,10 @@ async function vaultKeyPair() {
   }
   try {
     await vaultDbPut("vault-key-v2", kp);
+    const back = await vaultDbGet("vault-key-v2");
+    vaultPersistent = !!(back && back.privateKey);
     localStorage.removeItem("hp-vault-key");
-  } catch (e) {}
+  } catch (e) { vaultPersistent = false; }
   vaultKpCache = kp;
   return kp;
 }
@@ -1063,7 +1084,10 @@ function askScopeConsent(app, scopes, labels, reason) {
       }
       dur.appendChild(row);
       const note = document.createElement("p");
-      note.textContent = "After that, Hyperpass will ask again. " +
+      note.textContent = (sdkReq && sdkReq.sessionOnly
+        ? "This private window cannot save permission after it closes. " +
+          "It works until you close this window. " : "") +
+        "After that, Hyperpass will ask again. " +
         (newChecks.length && newChecks.length < checks.length
           ? "Permissions already allowed keep their current expiry. " : "") +
         (newChecks.length ? "Your passkey confirms this next. " : "") +
@@ -1114,14 +1138,16 @@ async function handleSdkReq() {
     log("sdk request failed: " + e.message);
     if (sdkReq) sdkReply(null, String(e.message || e).slice(0, 200));
   }
-  finally { sdkHandling = false; }
+  finally { sdkHandling = false;
+    const next = vaultQueue.shift(); if (next) next(); }
 }
 async function handleSdkReqInner() {
   if (!sdkReq) return;
   if (sdkReq.type === "vault.pubkey") {
     const kp = await vaultKeyPair();
     return sdkReply({ vaultPub: A.b64(new Uint8Array(
-      await crypto.subtle.exportKey("raw", kp.publicKey))) });
+      await crypto.subtle.exportKey("raw", kp.publicKey))),
+      vaultPersistent });
   }
   // Context binding: reject malformed request shapes before signing.
   if (sdkReq.targetHash && !/^(0x)?[0-9a-fA-F]{40}$/.test(String(sdkReq.targetHash)))
@@ -1370,34 +1396,57 @@ async function handleSdkReqInner() {
         window.__sdkRetry = () => handleSdkReq();
         return;
       }
-      const seed = A.rand(32);
+      // Resume a pending signer from an earlier rate-limited attempt
+      // (same seed, no new KEY_ADD identity), else mint fresh. Persist
+      // before submit so closing the modal does not strand the grant.
+      let seed = null;
+      try {
+        const pend = JSON.parse(localStorage.getItem(chosenKey + ":pending") || "null");
+        if (pend && pend.seed) seed = A.unhex(pend.seed);
+      } catch (e) {}
+      if (!seed) seed = A.rand(32);
       const { pub } = await A.signerKeys(seed);
-      const nonce = Math.floor(Date.now() / 1000);
+      try { localStorage.setItem(chosenKey + ":pending",
+        JSON.stringify({ seed: A.hex(seed), pub: A.hex(pub) })); } catch (e) {}
       log("issuing app signer for " + app + " scopes " + chosenTypes.join(","));
-      // KEY_ADD is rate-limited 1/min/FID. A fresh register used to
-      // spend that quota on the device signer, then app signer hit
-      // the limit seconds later. Register now defers device signer
-      // in SDK flow; this retry is backstop when earlier attempts
-      // consumed quota. Resume in place, no re-passkey/re-register.
-      for (let attempt = 0; ; attempt++) {
+      // KEY_ADD is 1/min/FID. Retrying every few seconds can keep a
+      // sliding window full forever (the stuck 5s countdown), so wait
+      // out the full window once, check whether the signer already
+      // landed, retry once, then stop with a plain resumable error.
+      const signerLive = async () => {
+        try { const live = (await readSigners(session.fid)).signers || [];
+          return live.some(x => String(x.key).replace(/^0x/, "") === A.hex(pub)); }
+        catch (e) { return false; }
+      };
+      let landed = await signerLive();
+      for (let attempt = 0; !landed; attempt++) {
         try { await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
           signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
           scopes: chosenTypes, ttl: chosenDays * 86400,
-          nonce: Math.floor(Date.now() / 1000) })).message); break; }
+          nonce: Math.floor(Date.now() / 1000) })).message); landed = true; }
         catch (e) {
-          if (!/rate_limit|rate limited|429/.test(String(e.message)) || attempt >= 18)
+          if (!/rate_limit|rate limited|429/.test(String(e.message)))
             throw e;
+          if (await signerLive()) { landed = true; break; }
+          if (attempt >= 1)
+            throw new Error("Network limit still busy. Your ID is created; " +
+              "wait a minute and tap Sign in again to finish connecting " + app + ".");
+          const waitMs = e.retryAfterMs || window.__hpRateWaitMs || 65000;
+          const deadline = Date.now() + waitMs;
           document.body.classList.remove("consent");
-          for (let wait = 5; wait > 0; wait--) {
+          while (Date.now() < deadline) {
+            const remain = Math.ceil((deadline - Date.now()) / 1000);
             $("statusLine").style.display = "";
             $("statusLine").textContent =
-              "Creating your ID. Waiting for the network limit, retrying in " +
-              wait + "s. Keep this open.";
+              "Creating your ID. Network limit, retrying in " + remain +
+              "s. Keep this open.";
             sdkReady();
-            await sleep(1000);
+            await sleep(Math.min(500, Math.max(50, deadline - Date.now())));
           }
+          if (await signerLive()) landed = true;
         }
       }
+      try { localStorage.removeItem(chosenKey + ":pending"); } catch (e) {}
       $("statusLine").textContent = "";
       appSigner = { seed: A.hex(seed), pub: A.hex(pub), scopes: chosen,
         exp: Date.now() + chosenDays * 24 * 3600 * 1000 };
@@ -2584,15 +2633,20 @@ async function submit(message) {
     try {
       r = await fetch(n + "/v1/submitMessage", { method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
-        body: message });
+        body: message,
+        signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
       text = await r.text();
     } catch (e) { last = e; continue; } // network/CORS: next node
     if (r.ok) return { submitted: true, hash, direct: true, node: n };
     const msg = text.slice(0, 300);
     if (/duplicate|already exists|already submitted/i.test(msg))
       return { submitted: true, hash, direct: true, duplicate: true, node: n };
-    if (r.status === 429 || /rate_limit|rate limited/i.test(msg))
-      throw new Error("rate_limit: " + msg); // countdown retry, no fallback
+    if (r.status === 429 || /rate[_ ]?limit|too many requests/i.test(msg)) {
+      const err = new Error("rate_limit: " + msg); // countdown retry, no fallback
+      const ra = Number(r.headers.get("retry-after"));
+      if (ra > 0) err.retryAfterMs = Math.min(ra * 1000, 120000);
+      throw err;
+    }
     if (r.status === 400 && !/signer.*(not found|unknown|not visible)|unknown signer/i.test(msg))
       throw new Error(msg || "submit rejected 400"); // same bytes fail everywhere
     last = new Error(msg || ("node " + r.status)); // 5xx / signer lag: next node
