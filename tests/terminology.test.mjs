@@ -1,0 +1,58 @@
+// User-copy terminology: one plain name per secret.
+// Run: cd tests && node terminology.test.mjs
+import fs from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const read = f => fs.readFileSync(path.join(ROOT, f), "utf8");
+const pages = ["auth.html", "help.html", "privacy.html", "terms.html", "index.html"];
+const copy = Object.fromEntries(pages.map(f => [f, read(f)]));
+
+// Invented or ambiguous user terms stay out. Internal identifiers, API
+// paths, and storage keys may keep their historical names.
+for (const [file, src] of Object.entries(copy)) {
+  assert(!/\bpasscode\b/i.test(src), `${file}: passcode`);
+  assert(!/encrypted bundle|bundle backup|bundle copy|bundle record|bundle imported|bundle found|no bundle|Bundle on this device/i.test(src),
+    `${file}: bundle in user copy`);
+  assert(!/Passphrase \(|Unlock with passphrase|Set a passphrase|Set passphrase|change passphrase|your passphrase|the passphrase|a passphrase|passphrase set/i.test(src),
+    `${file}: passphrase in user copy`);
+  assert(!/site key PEM|site-key PEM|Export site key \(PEM\)|PEM are saved|PEM saved/i.test(src),
+    `${file}: PEM in user copy`);
+}
+
+const help = copy["help.html"];
+for (const term of ["Passkey", "Encrypted backup", "Backup password",
+  "Recovery code", "Seed phrase", "Private key", "Site key file"])
+  assert(help.includes(`<dt>${term}</dt>`), `help glossary: ${term}`);
+assert(help.includes("site-key.txt or site.pem"));
+assert(help.includes("Not needed for everyday sign-in"));
+assert(copy["auth.html"].includes("Unlock with backup password"));
+assert(copy["auth.html"].includes("Import encrypted backup"));
+assert(copy["auth.html"].includes("Export seed phrase for another wallet or client"));
+assert(copy["index.html"].includes("backup password set"));
+
+// Glossary fits one mobile screen without horizontal overflow.
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("file://" + path.join(ROOT, "help.html"));
+  const layout = await page.evaluate(() => ({
+    terms: document.querySelectorAll("dt").length,
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    glossaryBottom: document.querySelector("dl").getBoundingClientRect().bottom,
+  }));
+  assert.equal(layout.terms, 7);
+  assert.equal(layout.overflow, false);
+  assert(layout.glossaryBottom <= 844, `glossary bottom ${layout.glossaryBottom}`);
+  assert.deepEqual(errors, []);
+  const shotDir = path.join(process.env.HOME, "workspace/your_files/croptop-extensions");
+  fs.mkdirSync(shotDir, { recursive: true });
+  await page.screenshot({ path: path.join(shotDir, "hyperpass-help-glossary-mobile.png") });
+} finally {
+  await browser.close();
+}
+console.log("terminology.test.mjs PASS");

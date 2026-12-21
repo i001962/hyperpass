@@ -21,9 +21,25 @@ body{margin:0 auto;max-width:560px;background:var(--bg);color:var(--fg);
  font-size:15px;line-height:1.6;padding:24px}
 h1{font-size:24px;font-weight:500} h2{font-size:17px;font-weight:500;margin-top:28px}
 p{color:var(--muted)} a{color:var(--link)}
+dl{display:grid;grid-template-columns:128px 1fr;gap:8px 14px;margin:12px 0}dt{font-weight:600}dd{margin:0;color:var(--muted)}@media(max-width:480px){dl{grid-template-columns:108px 1fr}}
 footer{display:flex;gap:18px;justify-content:center;margin:36px 0 0;font-size:13px}
 </style></head><body>
 <h1>Help</h1>
+<h2>Words we use</h2>
+<dl>
+<dt>Passkey</dt><dd>Device sign-in: Face ID, fingerprint, or PIN. Unlocks your encrypted backup here.</dd>
+<dt>Encrypted backup</dt><dd>Locked file holding your account keys. Hyperpass keeps a copy and cannot open it.</dd>
+<dt>Backup password</dt><dd>Password you choose. Opens the encrypted backup without your passkey.</dd>
+<dt>Recovery code</dt><dd>Code Hyperpass generates. Opens the encrypted backup without passkey or backup password.</dd>
+<dt>Seed phrase</dt><dd>24-word export for another wallet or client. Not needed for everyday sign-in.</dd>
+<dt>Private key</dt><dd>Raw account-key export for another wallet or client. Anyone with it controls the account.</dd>
+<dt>Site key file</dt><dd>A text file, saved as site-key.txt or site.pem. It controls your site address only, not your account.</dd>
+</dl>
+<p>You need your passkey, backup password, or recovery code to open the
+encrypted backup. You do not need all three. Store the backup password,
+recovery code, seed phrase, private key, and site key file in a place you
+trust. Treat each one like a key: anyone who has it can use it. If you lose
+them, Hyperpass cannot reset or recover your account or site for you.</p>
 <h2>One ID, many apps</h2>
 <p>Your Hyperpass ID works in every app that offers it. You sign in once
 with your passkey, and each app asks separately for the permissions it
@@ -32,21 +48,6 @@ needs, in plain words, for a time you choose.</p>
 <p>What you post is public. Your casts, likes, follows, display name, and
 profile picture live on the Hypersnap network, where anyone can read them.
 Hyperpass does not make posts private.</p>
-<h2>Passkey and recovery</h2>
-<p>Your account is kept in an encrypted bundle. On this device, your
-passkey opens the encrypted bundle. A recovery code or a passphrase can
-each open a copy of the encrypted bundle, for example on a new device.
-You need only one of them, not both.</p>
-<p>Hyperpass holds a copy of your encrypted bundle for convenience, so
-you can sign in on another device. Hyperpass cannot open that copy.</p>
-<p>Your seed phrase and custody private key are different. Either one
-can recover custody of your account in other clients. Your site key PEM
-controls your site address only. It does not open your encrypted bundle
-or recover your account.</p>
-<p>Store your recovery code, passphrase, seed phrase, custody private
-key, and site key PEM in a place you trust. Treat each one like a key:
-anyone who has it can use it. If you lose them, Hyperpass cannot reset
-or recover your account or site for you.</p>
 <h2>Disconnect and revoke</h2>
 <p>Disconnecting in an app signs you out there. To stop an app acting for
 you, open Settings and revoke its permission under Permissions. Revoking

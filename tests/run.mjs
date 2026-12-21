@@ -1182,7 +1182,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("new-floor key does not open legacy seal (params matter)", !pass.newFloorOpensLegacy);
   const authSrc = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
   check("passphrase KDF params versioned + re-seal on unlock",
-    authSrc.includes("passphraseKdf") && authSrc.includes("passphrase seal upgraded"));
+    authSrc.includes("passphraseKdf") && authSrc.includes("backup password seal upgraded"));
   check("new passphrase minimum 16", authSrc.includes("16+ characters"));
   // Zero-WASM covers: quality gate, domain separation, v3 header.
   const qual = await pH.evaluate(async () => {

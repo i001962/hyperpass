@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Hyperpass — passkey sign-in for Hypersnap</title>
-<meta name="description" content="One passkey gets you a real Hypersnap identity you own and can take anywhere. No wallet, no seed phrase.">
+<meta name="description" content="Sign in with your passkey. One ID for every Hypersnap app.">
 <link rel="canonical" href="https://hyperpass.castrater.xyz/index.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Hyperpass">
@@ -105,8 +105,7 @@ details.section .count{color:var(--hp-muted);font-size:13px;font-weight:400}
 <p class="sub" id="sub">One passkey gets you a real Hypersnap identity
 you own and can take anywhere.</p>
 <div class="door"><h2>For people</h2>
-<p>No wallet. No seed phrase. Your passkey is the key, and the account
-is yours.</p>
+<p>Sign in with your passkey. One ID for every Hypersnap app, and the account is yours.</p>
 <div id="composer" style="display:none">
 <textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
  class="field"></textarea>
@@ -261,10 +260,10 @@ async function signedIn(fid) {
   try {
     const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
     $("idRecovery").textContent = rec
-      ? "Bundle on this device · recovery generation " + (rec.recoveryGen || 1) +
-        (rec.passphraseSealed ? " · passphrase set" : "") +
+      ? "Encrypted backup on this device · recovery generation " + (rec.recoveryGen || 1) +
+        (rec.passphraseSealed ? " · backup password set" : "") +
         ". Manage in Settings."
-      : "No bundle on this device.";
+      : "No encrypted backup on this device.";
     const known = JSON.parse(localStorage.getItem("hp-accounts") || "[]");
     $("idAccounts").textContent = known.length
       ? known.map(a => "FID " + (a.fid || "?")).join(" · ") + ". Switch in Settings."

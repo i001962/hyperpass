@@ -146,10 +146,10 @@ and unlock there, or use your recovery code below.</p>
 <button id="haveElsewhere" class="secondary">Bring my ID from another device</button>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
-<form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password"></form>
-<button id="passUnlock" class="secondary">Unlock with passphrase</button>
-<input id="importJson" placeholder="Paste your encrypted bundle to import">
-<button id="import" class="secondary">Import encrypted bundle</button>
+<form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Backup password (if you set one)" autocomplete="current-password"></form>
+<button id="passUnlock" class="secondary">Unlock with backup password</button>
+<input id="importJson" placeholder="Paste your encrypted backup to import">
+<button id="import" class="secondary">Import encrypted backup</button>
 </details>
 </div>
 <div id="stepRegister" style="display:none">
@@ -189,13 +189,13 @@ account once, then registration continues.</p>
 <div id="stepHome" style="display:none">
 <p><b>Your account</b></p>
 <div id="siteBox" style="display:none">
-<p><b id="siteBoxTitle">Site</b><br><span id="siteNote">Derived from your seed phrase. Not published yet.</span></p>
+<p><b id="siteBoxTitle">Site</b><br><span id="siteNote">Made from your account keys. Not published yet.</span></p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
 <button id="publishSite" style="display:none">Publish hello page</button>
 <button id="openSite" class="secondary" style="display:none">View site</button>
-<button id="exportSiteKey" class="secondary" style="display:none">Export site key (PEM)</button>
+<button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
 <button id="returnIndex">Go to your Hyperpass ID</button>
@@ -207,14 +207,14 @@ account once, then registration continues.</p>
 </div>
 <div id="stepBackup" style="display:none">
 <p><b>Back up this account</b></p>
-<p>One step at a time. Store each secret in a place you trust, not only on this device. Hyperpass holds an encrypted bundle copy for convenience and cannot open it. There is no reset if you lose these.</p>
+<p>One step at a time. Your account keys live in an encrypted backup. Hyperpass holds a copy for convenience and cannot open it. Store each secret below in a place you trust, not only on this device. There is no reset if you lose these.</p>
 <div id="backupPass">
-<p><b>1. Set a passphrase</b><br>16+ characters or 4 random words. With your encrypted bundle, the passphrase opens this account without your passkey. It is never sent to Hyperpass.</p>
-<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase2" type="password" placeholder="Type the passphrase again" autocomplete="new-password"></form>
-<button id="backupPassSet">Set passphrase</button><p id="backupPassNote"></p></div>
+<p><b>1. Set a backup password</b><br>You choose this password: 16+ characters or 4 random words. With your encrypted backup, it opens this account without your passkey. It is never sent to Hyperpass.</p>
+<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
+<button id="backupPassSet">Set backup password</button><p id="backupPassNote"></p></div>
 <div id="backupCode" style="display:none">
-<p><b>2. Save your recovery code</b><br>With your encrypted bundle, this code opens this account without your passkey or passphrase.</p>
+<p><b>2. Save your recovery code</b><br>With your encrypted backup, this code opens this account without your passkey or backup password.</p>
 <b id="backupCodeOut"></b>
 <p>Type it back to prove you saved it right:</p>
 <form autocomplete="off" onsubmit="return false"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
@@ -226,7 +226,7 @@ account once, then registration continues.</p>
 <button id="backupPemCopy" class="secondary">Verify and copy site key</button>
 <button id="backupPemSaved" class="secondary" disabled>I saved my site key in a place I trust</button>
 <p id="backupPemNote"></p></div>
-<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup verified.</b> Passphrase, recovery code and site key PEM are saved. This reminder will not show again.</p>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup verified.</b> Backup password, recovery code and site key file are saved. This reminder will not show again.</p>
 <button id="backupFinish">Done</button></div>
 <button id="backupSkip" class="secondary">Skip for now</button>
 <p id="backupSkipNote"></p>
@@ -357,36 +357,35 @@ no server record, anyone can re-check it.</p>
 <div class="settingsSection"><details id="settingsCustody"><summary>Custody and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
-<p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
+<p>These belong to the account itself, not this device. Your backup password and recovery code open the encrypted backup. The seed phrase and private key are exports for another wallet or client. You rarely need them.</p>
 <p id="backupStatus"></p><button id="backupOpen" class="secondary">Back up this account</button>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
 <details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
-<p>Type your recovery code or passphrase. This only checks it opens this account. Nothing is sent anywhere.</p>
-<form autocomplete="off" onsubmit="return false"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or passphrase" autocomplete="off"></form>
+<p>Type your recovery code or backup password. This only checks it opens this account. Nothing is sent anywhere.</p>
+<form autocomplete="off" onsubmit="return false"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or backup password" autocomplete="off"></form>
 <button id="recoveryCheck" class="secondary">Check recovery</button>
 <p id="recoveryCheckNote"></p></details>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase2" type="password" placeholder="Type the passphrase again" autocomplete="new-password"></form>
-<button id="setPassphraseSettings" class="secondary">Set or change passphrase</button>
-<button id="exportKeys" class="secondary">Export seed phrase for another client</button>
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
+<button id="setPassphraseSettings" class="secondary">Set or change backup password</button>
+<button id="exportKeys" class="secondary">Export seed phrase for another wallet or client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
-<button id="downloadBundle" class="secondary">Show encrypted bundle backup</button>
+<button id="downloadBundle" class="secondary">Show encrypted backup file</button>
 <textarea id="bundleOut" rows="6" readonly style="display:none"></textarea>
-<button id="copyBundle" class="secondary" style="display:none">Copy encrypted bundle</button>
+<button id="copyBundle" class="secondary" style="display:none">Copy encrypted backup file</button>
 </details></div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
 <div id="noPrf" style="display:none;background:var(--hp-warn-bg);border:1px dashed var(--hp-warn-fg);border-radius:12px;padding:14px;margin:12px 0">
-<p><b>This passkey cannot seal your keys.</b> It does not support the
-WebAuthn PRF extension, so the passkey alone will not unlock this
-account. Set a passphrase now, or rely on the recovery code below.
-The passphrase is never sent to the server.</p>
-<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Passphrase, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<button id="setPassphrase">Seal with passphrase</button>
+<p><b>This passkey cannot unlock your encrypted backup by itself.</b>
+Set a backup password now, or rely on the recovery code below.
+The backup password is never sent to Hyperpass.</p>
+<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<button id="setPassphrase">Save with backup password</button>
 <p id="passNote"></p></div>
-<div id="recovery"><p>Save this recovery code in a place you trust. It opens your encrypted bundle without your passkey. Hyperpass holds an encrypted copy for convenience and cannot open it. Lose your passkey and this code, and nobody can reset it: the account is lost.</p><b id="codeOut"></b>
+<div id="recovery"><p>Save this recovery code in a place you trust. It opens your encrypted backup without your passkey. Hyperpass holds an encrypted copy for convenience and cannot open it. Lose your passkey and this code, and nobody can reset it: the account is lost.</p><b id="codeOut"></b>
 <p>Type it back to check you saved it right:</p>
 <form autocomplete="off" onsubmit="return false"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="codeCheck" class="secondary">Check I saved it</button>
@@ -412,7 +411,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0940";
+const APP_VERSION = "v2026.12.21-0955";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3112,7 +3111,7 @@ async function renderSiteName() {
   const entropy = mat.material;
   if (siteNameFor === entropy && input.value) { renderSettingsSite(); return; }
   input.value = "Deriving…"; copy.disabled = true;
-  note.textContent = "Derived from your seed phrase.";
+  note.textContent = "Made from your account keys.";
   try {
     const { deriveSiteName } = await import("./site-key.js");
     const { ipnsName } = await deriveSiteName(entropy, 0, { label: mat.label });
@@ -3626,10 +3625,10 @@ $("create").onclick = async () => {
     if (prf) {
       const key = await A.aesKeyFromSecret(prf, salt, "hs-auth-bundle-v1");
       rec.prfSealed = await A.seal(key, plain, "custody:" + custody);
-      log("bundle sealed with passkey PRF key");
+      log("encrypted backup sealed with passkey");
     } else {
       log("WARNING: this passkey provider returned no PRF output.");
-      log("Bundle is recovery-code only until a passphrase is set.");
+      log("Encrypted backup is recovery-code only until a backup password is set.");
       $("noPrf").style.display = "block";
     }
     const rkey = await A.aesKeyFromRecovery(code, salt);
@@ -3665,7 +3664,7 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
   try {
     let rec = load();
     // No local bundle (incognito, new browser profile, cleared storage):
-    // discoverable passkey assertion, then fetch the encrypted bundle the
+    // discoverable passkey assertion, then fetch the encrypted backup the
     // relay stores under that credential ID. Ciphertext only, PRF decrypts.
     let { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
     if (!prf && onlyCredentialId && !strict) {
@@ -3683,13 +3682,13 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
       save(rec);
-      log("found your account bundle for this passkey");
+      log("found your encrypted backup for this passkey");
     }
     if (!rec.prfSealed) {
-      log("this bundle has no PRF seal. Use your passphrase or recovery code.");
+      log("this encrypted backup has no passkey seal. Use your backup password or recovery code.");
       $("startHint").textContent =
-        "This passkey cannot unlock the account (no PRF support). " +
-        "Open Other ways in and use your passphrase or recovery code.";
+        "This passkey cannot unlock the account on this device. " +
+        "Open Other ways in and use your backup password or recovery code.";
       return false;
     }
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
@@ -3701,7 +3700,7 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
       rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
       v2.plain.fill(0);
       save(rec);
-      log("bundle migrated to v2 custody-only; legacy shared signer still active until revoked in Settings");
+      log("encrypted backup migrated to custody-only; legacy shared signer still active until revoked in Settings");
     }
     prf.fill(0);
     setSession(unlocked, "passkey");
@@ -3873,11 +3872,11 @@ async function requireCustody(expectedCustody) {
       (!want || session.custody === want)) return true;
   const rec = load();
   if (want && rec && rec.custody !== want) {
-    log("custody confirmation skipped: local bundle is a different account");
+    log("custody confirmation skipped: local encrypted backup is a different account");
     return false;
   }
   if (rec && !rec.prfSealed) {
-    log("this bundle has no passkey PRF seal; passkey cannot unlock custody");
+    log("this encrypted backup has no passkey seal; passkey cannot unlock it");
     return false;
   }
   log("confirm with your passkey to continue");
@@ -3888,7 +3887,7 @@ async function requireCustody(expectedCustody) {
     (!want || session.custody === want));
 }
 
-// Derive the passphrase key exactly as the stored header says.
+// Derive the backup-password key exactly as the stored header says.
 // Legacy bundles (no header, or v2) used the bundle salt with no
 // domain; v3 carries its own per-seal 128-bit salt + domain.
 async function passphraseKeyFor(rec, passphrase) {
@@ -3915,13 +3914,13 @@ async function sealWithPassphrase(passphrase) {
   plain.fill(0);
   save(rec);
   await uploadBundle(rec);
-  log("bundle sealed with passphrase (passphrase itself never leaves this popup)");
+  log("encrypted backup sealed with backup password (the password itself never leaves this popup)");
 }
 $("setPassphrase").onclick = async () => {
   try {
     await sealWithPassphrase($("newPassphrase").value);
     $("newPassphrase").value = "";
-    $("passNote").textContent = "Passphrase set. You can unlock with it under Other ways in.";
+    $("passNote").textContent = "Backup password set. You can unlock with it under Other ways in.";
   } catch (e) { $("passNote").textContent = e.message; }
 };
 $("setPassphraseSettings").onclick = async () => {
@@ -3932,15 +3931,15 @@ $("setPassphraseSettings").onclick = async () => {
     await sealWithPassphrase($("settingsPassphrase").value);
     $("settingsPassphrase").value = ""; $("settingsPassphrase2").value = "";
     markBackup({ passphraseDoneAt: new Date().toISOString() });
-    $("keysNote").textContent = "Passphrase set. It unlocks under Other ways in and is never sent to the server.";
+    $("keysNote").textContent = "Backup password set. It unlocks under Other ways in and is never sent to Hyperpass.";
     showPanel("stepKeys");
   } catch (e) { $("keysNote").textContent = e.message; }
 };
 $("passUnlock").onclick = async () => {
   try {
     const rec = load();
-    if (!rec) return log("no bundle here yet.");
-    if (!rec.passphraseSealed) return log("no passphrase set on this bundle. Use the recovery code.");
+    if (!rec) return log("no encrypted backup here yet.");
+    if (!rec.passphraseSealed) return log("no backup password set on this encrypted backup. Use the recovery code.");
     const pass = $("passphrase").value;
     // Versioned KDF header: legacy bundles unlock at their stored
     // params, then re-seal current (fresh salt, domain, 600k).
@@ -3952,23 +3951,23 @@ $("passUnlock").onclick = async () => {
       try {
         await sealPassphraseInto(rec, pass, plain);
         save(rec); await uploadBundle(rec);
-        log("passphrase seal upgraded to current strength");
+        log("backup password seal upgraded to current strength");
       } catch (e) {}
     }
     plain.fill(0);
-    setSession(unlocked, "passphrase");
-  } catch (e) { log("passphrase unlock failed: wrong passphrase or damaged bundle"); }
+    setSession(unlocked, "backup password");
+  } catch (e) { log("backup password unlock failed: wrong password or damaged encrypted backup"); }
 };
 
 $("recover").onclick = async () => {
   try {
     const rec = load();
-    if (!rec) return log("no bundle here yet.");
+    if (!rec) return log("no encrypted backup here yet.");
     const code = $("code").value.trim().toUpperCase();
     const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
     const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
     setSession(await sessionFromBundle(plain, await resolveFid(rec)), "recovery code");
-  } catch (e) { log("recovery failed: wrong code or damaged bundle"); }
+  } catch (e) { log("recovery failed: wrong code or damaged encrypted backup"); }
 };
 
 
@@ -3982,7 +3981,7 @@ async function relay(path, opts) {
 }
 async function uploadBundle(rec) {
   try {
-    if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
+    if (!session || !session.signerSeed) throw new Error("no signer session to authorize encrypted backup write");
     // rec.signerPub is the bundle's authorization anchor, not this
     // browser's device signer. Private/partitioned unlock mints or
     // defers a fresh device signer; overwriting the anchor with it
@@ -3993,7 +3992,7 @@ async function uploadBundle(rec) {
     if (rec.signerPub && session.signerPub &&
         A.hex(session.signerPub) !== rec.signerPub &&
         session.deviceSignerLive === false) {
-      log("relay bundle unchanged; this browser's signer is not set up yet");
+      log("relay encrypted backup unchanged; this browser's signer is not set up yet");
       return;
     }
     rec.updatedAt = Date.now();
@@ -4376,9 +4375,9 @@ $("import").onclick = () => {
   try {
     const rec = JSON.parse($("importJson").value.trim());
     if (!rec.custody || !rec.signerPub || !rec.recoverySealed)
-      throw new Error("not a bundle record");
+      throw new Error("not an encrypted backup record");
     save(rec);
-    log("bundle imported for custody " + rec.custody + " fid " + (rec.fid || "pending"));
+    log("encrypted backup imported for custody " + rec.custody + " fid " + (rec.fid || "pending"));
     log("unlock with your recovery code, then create a passkey on this device");
   } catch (e) { log("import failed: " + e.message); }
 };
@@ -4400,7 +4399,7 @@ $("reseal").onclick = async () => {
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     const { prf } = await prfOutput(credentialId);
     if (!prf) {
-      log("no PRF output; bundle unchanged, recovery code still works");
+      log("no passkey seal; encrypted backup unchanged, recovery code still works");
       $("noPrf").style.display = "block";
       $("noPrf").scrollIntoView({ behavior: "smooth", block: "center" });
       return;
@@ -4414,7 +4413,7 @@ $("reseal").onclick = async () => {
     if (prf) prf.fill(0);
     rec.fid = session.fid || rec.fid;
     save(rec);
-    log("bundle re-sealed with passkey for " + location.hostname);
+    log("encrypted backup re-sealed with passkey for " + location.hostname);
     renderPasskeyState();
     await uploadBundle(rec);
   } catch (e) { log("re-seal failed: " + e.message); }
@@ -4944,16 +4943,16 @@ $("exportSiteKey").onclick = async () => {
     exportArmed = true;
     btn.textContent = "Tap again to download site.pem";
     note.textContent = "This file is full control of your site address. Anyone with it can publish as your site. Keep it private.";
-    setTimeout(() => { exportArmed = false; btn.textContent = "Export site key (PEM)"; }, 10000);
+    setTimeout(() => { exportArmed = false; btn.textContent = "Export site key file (.pem)"; }, 10000);
     return;
   }
-  exportArmed = false; btn.textContent = "Export site key (PEM)";
+  exportArmed = false; btn.textContent = "Export site key file (.pem)";
   try {
     const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
     const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
     const parsed = await parseSiteKeyPem(pem);
     const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
-    if (parsed.ipnsName !== ipnsName) throw new Error("site key PEM does not match your site address");
+    if (parsed.ipnsName !== ipnsName) throw new Error("site key file does not match your site address");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
     a.download = "site.pem"; a.click();
@@ -4998,10 +4997,10 @@ $("downloadBundle").onclick = () => {
     const blob = new Blob([text], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "hypersnap-bundle-fid-" + (rec.fid || "pending") + ".json";
+    a.download = "hyperpass-encrypted-backup-fid-" + (rec.fid || "pending") + ".json";
     a.click();
   } catch (e) {}
-  $("keysNote").textContent = "Your encrypted bundle is shown below. " +
+  $("keysNote").textContent = "Your encrypted backup file is shown below. " +
     "Save it somewhere safe. On another device: import it, unlock " +
     "with your recovery code, then create a passkey on that device.";
 };
@@ -5135,8 +5134,8 @@ function renderBackupReminder() {
   const r = $("backupReminder"); if (r) r.style.display = done || !rec || !rec.fid ? "none" : "block";
   const st = $("backupStatus");
   if (st) st.textContent = done
-    ? "Backup verified" + (backupState(rec).completedAt ? " " + backupState(rec).completedAt.slice(0,10) : "") + ". Passphrase, recovery code and site key PEM saved."
-    : "Backup not finished. Verify your passphrase, recovery code and site key PEM before this device is your only copy.";
+    ? "Backup verified" + (backupState(rec).completedAt ? " " + backupState(rec).completedAt.slice(0,10) : "") + ". Backup password, recovery code and site key file saved."
+    : "Backup not finished. Verify your backup password, recovery code and site key file before this device is your only copy.";
   const btn = $("backupOpen"); if (btn) btn.style.display = done ? "none" : "";
 }
 function renderBackupStep() {
@@ -5356,7 +5355,7 @@ $("backupPemSaved").onclick = () => {
   renderBackupStep();
 };
 $("backupSkip").onclick = async () => {
-  if (!(await askConfirm("Skip backup for now?\n\nIf this device and its passkey are lost before backup is verified, your encrypted bundle cannot be opened and your account and site are lost. Hyperpass cannot reset them. A reminder stays in Settings until backup is done."))) return;
+  if (!(await askConfirm("Skip backup for now?\n\nIf this device and its passkey are lost before backup is verified, your encrypted backup cannot be opened and your account and site are lost. Hyperpass cannot reset them. A reminder stays in Settings until backup is done."))) return;
   backupSkippedThisFlow = true;
   markBackup({ skippedAt: new Date().toISOString() });
   showPanel("stepHome"); showStep(); renderBackupReminder();
@@ -5403,7 +5402,7 @@ $("newRecovery").onclick = async () => {
   $("recovery").style.display = "block";
   renderRecoveryCheck();
   showPanel("stepKeys");
-  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh bundle too: older bundles need the older code. Generation " + rec.recoveryGen + ".";
+  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh encrypted backup file too: older files need the older code. Generation " + rec.recoveryGen + ".";
   $("downloadBundle").click();
   $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
 };
@@ -5411,15 +5410,15 @@ $("newRecovery").onclick = async () => {
 $("exportKeys").onclick = async () => {
   if (!session) return;
   if (!(await requireCustody())) return;
-  if (!(await askConfirm("Show your private keys?\n\nAnyone with the custody key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
+  if (!(await askConfirm("Show your private keys?\n\nAnyone with the private key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
   const phrase = session.entropy
     ? await mnemonicFromEntropy(session.entropy) : null;
   $("keysOut").value =
     (phrase ? "Seed phrase (24 words):\n" + phrase + "\n\n"
-      : "No seed phrase for this legacy account: it predates seed-phrase derivation. Use the custody private key below for another client.\n\n") +
+      : "No seed phrase for this legacy account: it predates seed-phrase derivation. Use the private key below for another wallet or client.\n\n") +
     "FID: " + (session.fid || "not registered") + "\n" +
     "Custody address: " + session.custody + "\n" +
-    "Custody private key: 0x" + A.hex(session.custodyPriv) + "\n" +
+    "Private key: 0x" + A.hex(session.custodyPriv) + "\n" +
     "Signer public key: " + A.hex(session.signerPub);
   showPanel("stepKeys");
   $("keysOut").style.display = "block";
@@ -5427,9 +5426,8 @@ $("exportKeys").onclick = async () => {
     $("keysOut").style.display = "none"; }, 120000);
   $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
   $("keysNote").textContent = session.entropy
-    ? "Write the seed phrase down offline. It is a standard BIP39 phrase: " +
-      "importing it in MetaMask or another Farcaster client recovers this custody account. Keep it secret."
-    : "Write the seed phrase down offline. This account predates standard derivation: " +
+    ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Farcaster client recovers this custody account. Keep it secret."
+    : "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. This account predates standard derivation: " +
       "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
       "Use the private key in standard wallets. Keep both secret.";
 };
@@ -5703,7 +5701,7 @@ try {
       save(rec);
       localStorage.removeItem("hs-session");
       history.replaceState(null, "", location.pathname);
-      log("bundle imported from QR for FID " + (rec.fid || "pending"));
+      log("encrypted backup imported from QR for FID " + (rec.fid || "pending"));
       log("unlock with your recovery code below, then create a passkey on this device");
     }
   }
@@ -5783,7 +5781,7 @@ if (sdkReq && sdkReq.type === "identity.read" && !session && !wantsCreate()) {
     for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display=""; }
   }), 50);
 }
-log(load() ? "bundle found. Unlock to continue." : "no bundle yet. Create a passkey to start.");
+log(load() ? "encrypted backup found. Unlock to continue." : "no encrypted backup yet. Create a passkey to start.");
 if (!ORIGIN_OK) originGuard();
 if (location.hash.includes("account=1")) sdkReady();
 if (window.opener) window.opener.postMessage({ type: "hs-auth-ready" }, ALLOWED_ORIGINS[0]);
