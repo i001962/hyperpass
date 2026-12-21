@@ -89,9 +89,9 @@ const server = http.createServer(async (req, res) => {
     return json({ error: "no bundle" }, 404);
   }
   if (u.pathname.startsWith("/api/site-record/"))
-    return json({ error: "not published" }, 404);
+    return json({ published: false, sequence: 0 });
   if (u.pathname.startsWith("/api/host-keys/"))
-    return json({ error: "not found" });
+    return json({ found: false, bound: false, sequence: 0 });
   if (u.pathname === "/v1/userDataByFid") return json({ messages: [] });
   if (u.pathname.startsWith("/v1/") || u.pathname.startsWith("/api/"))
     return json({ ok: true, messages: [] });
@@ -157,6 +157,11 @@ const regUi = page => page.evaluate(() => ({
     during.disabled && during.mineVisible && /register/i.test(during.text + during.note),
     JSON.stringify(during));
   check("A no hidden second confirmation", !during.confirmVisible);
+  const antiBotCount = await page.evaluate(() =>
+    (document.getElementById("stepRegister").innerText
+      .match(/anti-bot/g) || []).length);
+  check("A anti-bot copy appears once, not duplicated",
+    antiBotCount <= 1, antiBotCount + " occurrences");
   await page.waitForFunction(() =>
     document.getElementById("stepRegister").style.display === "none",
     null, { timeout: 30000 }).catch(() => {});

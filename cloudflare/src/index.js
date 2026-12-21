@@ -432,9 +432,11 @@ export default {
       if (url.pathname.startsWith("/api/site-record/") && request.method === "GET") {
         const name = decodeURIComponent(url.pathname.slice("/api/site-record/".length));
         const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
+        // Fresh site is an expected state, not an error: answer
+        // 200 so the browser console stays clean on first publish.
         return rec
-          ? json(200, { name, value: rec.value, sequence: rec.sequence, validity: rec.validity })
-          : json(404, { error: "not published" });
+          ? json(200, { name, published: true, value: rec.value, sequence: rec.sequence, validity: rec.validity })
+          : json(200, { name, published: false, sequence: 0 });
       }
       if (url.pathname === "/api/site-record" && request.method === "POST") {
         const { name, record } = await readJson(request);

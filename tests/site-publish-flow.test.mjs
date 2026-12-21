@@ -62,8 +62,8 @@ const server = http.createServer(async (req, res) => {
     if (state.bundles[id]) return json(state.bundles[id]);
     return json({ error: "no bundle" }, 404);
   }
-  if (u.pathname.startsWith("/api/site-record/")) return json({ error: "not published" }, 404);
-  if (u.pathname.startsWith("/api/host-keys/")) return json({ error: "not found" }, 404);
+  if (u.pathname.startsWith("/api/site-record/")) return json({ published: false, sequence: 0 });
+  if (u.pathname.startsWith("/api/host-keys/")) return json({ found: false, bound: false, sequence: 0 });
   if (u.pathname === "/v1/nativeRegistration")
     return json({ active: true, anchorBlockHash: "11".repeat(32), anchorBlockHeight: 100,
       anchorWindow: 1024, minDifficultyBits: 4 });

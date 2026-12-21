@@ -91,5 +91,10 @@ export async function relayHostKeys(name, fetchImpl = fetch) {
   const text = await r.text();
   let body; try { body = JSON.parse(text); }
   catch { body = { error: text.slice(0, 200) || ("host " + r.status) }; }
+  // Host has never seen this name (fresh site): expected, not an
+  // error. Answer 200 found:false so first publish logs no 404.
+  if (r.status === 404)
+    return { status: 200, body: { found: false, bound: false, sequence: 0 } };
+  if (r.ok) body = { found: true, ...body };
   return { status: r.status, body };
 }

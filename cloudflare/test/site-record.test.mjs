@@ -30,3 +30,19 @@ test("record for one name does not verify under another", async () => {
   const verified = await verifySiteRecord(b.ipnsName, ipnsRecordEnvelope(record));
   assert.match(verified.error, /signature/);
 });
+
+test("host-keys fresh site answers 200 found:false, not 404", async () => {
+  const { relayHostKeys } = await import("../src/site-push.js");
+  const entropy = new TextEncoder().encode("hyperpass-prototype-test-entropy-not-a-real-account");
+  const key = await deriveSiteKey(entropy, 3);
+  const fresh = await relayHostKeys(key.ipnsName, async () =>
+    new Response(JSON.stringify({ error: "not found" }), { status: 404 }));
+  assert.equal(fresh.status, 200);
+  assert.deepEqual(fresh.body, { found: false, bound: false, sequence: 0 });
+  const bound = await relayHostKeys(key.ipnsName, async () =>
+    new Response(JSON.stringify({ bound: true, sequence: 7 }), { status: 200 }));
+  assert.equal(bound.status, 200);
+  assert.equal(bound.body.found, true);
+  assert.equal(bound.body.bound, true);
+  assert.equal(bound.body.sequence, 7);
+});

@@ -89,6 +89,8 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 #settingsSiteTitle{font-weight:500}
 #settingsSiteAddr{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
 #settingsSiteAddrPlain{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin:2px 0}
+.spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--hp-border);border-top-color:currentColor;border-radius:50%;animation:hp-spin .8s linear infinite}
+@keyframes hp-spin{to{transform:rotate(360deg)}}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -132,7 +134,6 @@ and unlock there, or use your recovery code below.</p>
 </div>
 <div id="stepRegister" style="display:none">
 <p><b>Step 2 of 4: register</b> (one time)<br>
-Mines a small proof of work and mints your FID. About a minute.
 One FID for this account; tapping Register starts it.</p>
 <button id="register" disabled>Register my new FID</button>
 <p id="registerNote" aria-live="polite"></p>
@@ -143,7 +144,7 @@ account once, then registration continues.</p>
 <button id="registerUnlockBtn">Unlock and register</button>
 </div>
 <div id="mineBox" style="display:none;margin-top:14px">
-<p id="mineNote">Solving the anti-bot puzzle that mints your FID. Usually under a minute, occasionally longer. Keep this page open.</p>
+<p id="mineNote"></p>
 <div style="background:var(--hp-border);border-radius:8px;height:8px;overflow:hidden">
 <div id="mineBar" style="height:100%;width:2%;background:var(--hp-bg);transition:width .5s"></div></div>
 <p id="mineStats" style="opacity:.8"></p>
@@ -372,7 +373,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-2215";
+const APP_VERSION = "v2026.12.21-0735";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2408,9 +2409,13 @@ async function saveProfileSettings() {
     }
     note.textContent = "Saving your profile…";
     for (const [type, value, label] of fields) {
-      await submit((await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
+      await submitWithRateWait((await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
         signerPub: session.signerPub, fid: BigInt(session.fid),
-        userDataType: type, value })).message);
+        userDataType: type, value })).message,
+        secs => { note.textContent = "The network allows one update " +
+          "per minute. Waiting " + secs + " seconds, then saving " +
+          "your profile… Keep this page open."; });
+      note.textContent = "Saving your profile…";
       log("profile settings saved " + label);
       await sleep(1100);
     }
@@ -2660,7 +2665,8 @@ async function renderSiteName() {
       // and PEM export re-confirm with the passkey first.
       if (siteNameFor !== cached) {
         siteNameFor = cached; input.value = cached; copy.disabled = false;
-        try { siteRecord = await relay("/api/site-record/" + cached);
+        try { const rec = await relay("/api/site-record/" + cached);
+          siteRecord = rec && rec.published === false ? null : rec;
           siteRecordError = false; }
         catch (e) { siteRecord = null;
           siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
@@ -2691,7 +2697,8 @@ async function renderSiteName() {
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
     $("exportSiteKey").style.display = "";
-    try { siteRecord = await relay("/api/site-record/" + ipnsName);
+    try { const rec = await relay("/api/site-record/" + ipnsName);
+      siteRecord = rec && rec.published === false ? null : rec;
       siteRecordError = false; }
     catch (e) { siteRecord = null;
       // 404 = honestly unpublished; anything else = unknown.
@@ -2711,10 +2718,24 @@ async function publishHelloSite() {
   if (!siteMaterial() && !(await requireCustody())) return;
   const mat = siteMaterial();
   if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
-  btn.disabled = true; $("settingsPublishSite").disabled = true;
-  const say = t => { note.textContent = t;
-    $("settingsSiteNote").textContent = t; };
-  say("Publishing your starter page…");
+  const settingsBtn = $("settingsPublishSite");
+  btn.disabled = true; settingsBtn.disabled = true;
+  const startedAt = Date.now();
+  let phaseText = "Publishing your starter page…";
+  const renderProgress = () => {
+    const secs = Math.round((Date.now() - startedAt) / 1000);
+    const label = "Publishing… " + secs + "s";
+    for (const b of [btn, settingsBtn]) {
+      b.innerHTML = '<span class="spinner" aria-hidden="true"></span>' + label;
+      b.setAttribute("aria-busy", "true");
+    }
+    note.textContent = phaseText + " (" + secs + "s)";
+    $("settingsSiteNote").textContent = note.textContent;
+  };
+  const say = t => { phaseText = t; renderProgress(); };
+  const ticker = setInterval(renderProgress, 1000);
+  let publishFailed = false;
+  say(phaseText);
   try {
     const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
       await import("./site-key.js");
@@ -2723,6 +2744,7 @@ async function publishHelloSite() {
     cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
     // Per-user render: planet ipns = derived k51, fresh stable site
     // id, display name, owner FID/app template settings, welcome post.
+    say("Loading your starter page files…");
     const manifest = await (await fetch("./site-starter/manifest.json")).json();
     const bundle = new Map();
     await Promise.all(manifest.files.map(async path => {
@@ -2732,6 +2754,7 @@ async function publishHelloSite() {
       if (!r.ok) throw new Error("starter file missing: " + path);
       bundle.set(path, new Uint8Array(await r.arrayBuffer()));
     }));
+    say("Preparing your starter page…");
     const display = (profileSettingsLoaded && profileSettingsLoaded.display) || "";
     const rendered = await starter.renderStarter(bundle, {
       ipnsName: key.ipnsName, fid: session.fid, displayName: display });
@@ -2740,11 +2763,19 @@ async function publishHelloSite() {
     // them: a push without the binding is refused 403 "bad
     // signature". Preserve them byte for byte, or stop before the
     // record moves to a folder the host will not serve.
+    say("Checking your site address…");
     let host = null;
     try { host = await relay("/api/host-keys/" + key.ipnsName); }
-    catch (e) { /* host has never seen this name */ }
-    for (const path of [".well-known/croptop/binding.cbor",
-        ".well-known/croptop/succession.cbor"]) {
+    catch (e) { /* host check unreachable; identity fetch decides */ }
+    // Fresh site: host says not found / not bound, so there are no
+    // identity files to preserve. Do not fetch them: crop.top's
+    // 404 has no CORS header, so the browser logs a console error
+    // for an expected absence. Only a bound site (or an unreachable
+    // host check) needs the fetch.
+    const identityPaths = host && !host.bound ? [] :
+      [".well-known/croptop/binding.cbor",
+       ".well-known/croptop/succession.cbor"];
+    for (const path of identityPaths) {
       try {
         const r = await fetch("https://" + key.ipnsName + ".crop.top/" +
           path, { cache: "no-store" });
@@ -2760,6 +2791,7 @@ async function publishHelloSite() {
             !rendered.files.has(path)) throw e;
       }
     }
+    say("Signing your starter page…");
     const { cid, root } = await starter.unixfsFolderCid(rendered.files);
     // Sequence must beat both our stored record and the host head.
     let sequence = (siteRecord ? siteRecord.sequence : 0) + 1;
@@ -2823,6 +2855,7 @@ async function publishHelloSite() {
     // own hostname; signing another domain is the old 403). Relayed
     // through our Worker because crop.top sends no CORS headers.
     let hostNote = "";
+    say("Sending your starter page files…");
     try {
       const time = Math.floor(Date.now() / 1000);
       const sig = new Uint8Array(await crypto.subtle.sign(
@@ -2841,17 +2874,33 @@ async function publishHelloSite() {
       hostNote = " Host storage refused (" + e.message + "); the link " +
         "is published but may be slow until you adopt the site in Croptop.";
     }
+    say("Publishing your site link…");
     siteRecord = await relay("/api/site-record", { method: "POST",
       body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
     saveSiteState(key.ipnsName, {
       starterSequence: siteRecord.sequence || sequence,
       starterCid: siteRecordCid() || cid });
     renderSiteState();
-    if (hostNote) say(note.textContent + hostNote);
+    if (hostNote) {
+      note.textContent += hostNote;
+      $("settingsSiteNote").textContent = note.textContent;
+    }
   } catch (e) {
-    say("Publish failed: " + e.message);
-  } finally { btn.disabled = false;
-    $("settingsPublishSite").disabled = false; renderSettingsSite(); }
+    publishFailed = true;
+    note.textContent = "Publish failed: " + e.message;
+    $("settingsSiteNote").textContent = note.textContent;
+  } finally {
+    clearInterval(ticker);
+    btn.disabled = false; settingsBtn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    settingsBtn.removeAttribute("aria-busy");
+    if (publishFailed) {
+      // Restore button labels without overwriting the failure note.
+      const label = siteRecord ? "Update starter page"
+        : "Publish starter page";
+      btn.textContent = label; settingsBtn.textContent = label;
+    } else { renderSiteState(); renderSettingsSite(); }
+  }
 }
 function setSession(s, how) {
   if (session && session !== s) wipeCustodyBuffers(session);
@@ -3494,6 +3543,21 @@ async function submit(message) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: A.hex(message) }) });
   throw last || new Error("submit failed: no node reachable");
+}
+// Node rate limits arrive as 400/429 with a rate_limit body. Wait
+// with a plain countdown and retry the same signed message once,
+// instead of surfacing the raw node error.
+async function submitWithRateWait(message, sayWait) {
+  try { return await submit(message); }
+  catch (e) {
+    if (!/rate_limit|rate limit/i.test(String(e.message || e))) throw e;
+    const until = Date.now() + (e.retryAfterMs || 65000);
+    while (Date.now() < until) {
+      if (sayWait) sayWait(Math.ceil((until - Date.now()) / 1000));
+      await sleep(Math.min(1000, until - Date.now()));
+    }
+    return submit(message);
+  }
 }
 function mineInWorker(custody, anchorHash, bits) {
   return new Promise((resolve, reject) => {

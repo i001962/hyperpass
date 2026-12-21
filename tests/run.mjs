@@ -36,15 +36,17 @@ const server = http.createServer((req, res) => {
     res.writeHead(404); return res.end("{}");
   }
   if (u.pathname.startsWith("/api/site-record/")) {
-    if (state.siteRecord) return json(state.siteRecord);
-    res.writeHead(404, { "content-type": "application/json" });
-    return res.end(JSON.stringify({ error: "not published" }));
+    if (state.siteRecord) return json({ published: true, ...state.siteRecord });
+    // Fresh site: expected state, Worker answers 200 published:false.
+    return json({ published: false, sequence: 0 });
   }
   if (u.pathname.startsWith("/api/host-keys/"))
-    return json({ error: "not found" });
+    return json({ found: false, bound: false, sequence: 0 });
   if (u.pathname === "/api/site-push" && req.method === "POST") {
     const chunks = []; req.on("data", c => chunks.push(c));
-    return req.on("end", () => {
+    return req.on("end", async () => {
+      if (state.sitePushDelayMs)
+        await new Promise(r => setTimeout(r, state.sitePushDelayMs));
       const raw = Buffer.concat(chunks).toString("latin1");
       state.sitePush = { headers: req.headers, raw,
         planetIpns: (raw.match(/"ipns":\s*"(k51[0-9a-z]+)"/) || [])[1],
@@ -208,11 +210,37 @@ if (regEnabled) {
     document.getElementById("publishSite")?.style.display !== "none"));
   check("export site key offered", await page.evaluate(() =>
     document.getElementById("exportSiteKey")?.style.display !== "none"));
+  // Fresh publish UX: progress phases + spinner + elapsed while the
+  // host push is slow, and no identity-file fetch for a fresh site
+  // (its CORS-masked 404 was console noise).
+  state.sitePushDelayMs = 2500;
+  const identityFetches = [];
+  const onReq = r => { if (/binding\.cbor|succession\.cbor/.test(r.url()))
+    identityFetches.push(r.url()); };
+  page.on("request", onReq);
   await page.evaluate(() => document.getElementById("publishSite").click());
+  await page.waitForTimeout(1200);
+  const publishing = await page.evaluate(() => ({
+    note: document.getElementById("siteNote").textContent,
+    btn: document.getElementById("publishSite").textContent,
+    spinner: Boolean(document.querySelector("#publishSite .spinner")),
+    disabled: document.getElementById("publishSite").disabled,
+    busy: document.getElementById("publishSite").getAttribute("aria-busy"),
+  }));
+  check("starter publish shows phase, spinner, elapsed",
+    publishing.disabled && publishing.spinner && publishing.busy === "true" &&
+    /Publishing… \d+s/.test(publishing.btn) &&
+    /starter page|site link|site address/.test(publishing.note) &&
+    /\(\d+s\)/.test(publishing.note),
+    JSON.stringify(publishing));
   await page.waitForFunction(() =>
     /Your site is live|Publish failed/.test(
       document.getElementById("siteNote")?.textContent || ""),
     null, { timeout: 20000 }).catch(() => {});
+  page.off("request", onReq);
+  state.sitePushDelayMs = 0;
+  check("fresh publish fetches no identity files",
+    identityFetches.length === 0, identityFetches.join(","));
   console.log("siteNote", await page.evaluate(() =>
     document.getElementById("siteNote").textContent));
   check("starter publish pushes per-user folder and posts record",
