@@ -112,7 +112,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
      Hyperpass.button({ el: document.getElementById("hyperpass"),
        app: "my-app-name", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Sign in with Hyperpass". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
+   Signed out it renders "Sign into Hypersnap". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
 3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).

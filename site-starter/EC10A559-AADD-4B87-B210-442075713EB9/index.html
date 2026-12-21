@@ -349,7 +349,7 @@
     if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
     return;
   }
-  try{ Hyperpass.configure({ui:{placement:"modal",label:"Sign in with Hyperpass",chipFormat:"name"}}); }
+  try{ Hyperpass.configure({ui:{placement:"modal",label:"Sign into Hypersnap",chipFormat:"name"}}); }
   catch(err){
     if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
     return;
@@ -515,7 +515,7 @@
     if(!sess){
       scopesReadyFor = null;
       var b=document.createElement("button");
-      b.type="button"; b.className="ftue-pill"; b.textContent="Sign in with Hyperpass";
+      b.type="button"; b.className="ftue-pill"; b.textContent="Sign into Hypersnap";
       b.onclick=openFtue;
       bar.appendChild(b);
       return;

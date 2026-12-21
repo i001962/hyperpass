@@ -36,7 +36,9 @@ assert(copy["index.html"].includes("backup password set"));
 // Hypersnap ID in Hyperpass, never an ID for the calling site.
 assert(!/separate ID for|creates a separate ID for|wants to use your Hyperpass|your Hyperpass ID|your Hyperpass account/.test(copy["auth.html"]),
   "auth: ID-for-app framing");
-assert(copy["auth.html"].includes("Hypersnap ID in your Hyperpass wallet"));
+assert(copy["auth.html"].includes("Powered by Hyperpass"));
+assert(copy["auth.html"].includes("Your passkey unlocks your encrypted backup"));
+assert(!copy["auth.html"].includes("Hyperpass wallet"));
 assert(copy["auth.html"].includes("Continue to "));
 
 // Glossary fits one mobile screen without horizontal overflow.

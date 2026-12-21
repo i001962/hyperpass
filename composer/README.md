@@ -3,7 +3,7 @@
 Mobile-first web composer for your own site, hosted at
 https://hyperpass.castrater.xyz/composer/
 
-Sign in with Hyperpass, write a post, add an image, publish, share
+Sign into Hypersnap, write a post, add an image, publish, share
 the link. Publishing uses the scoped `site.publish` delegation: the
 composer holds its own incrementor key and asks Hyperpass to sign
 each publish. It never sees your site key or any key file. Take the

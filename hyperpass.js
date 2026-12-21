@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "c8de5e553be6ff1ebe5e04bf93f7727f9c455a25bf4a12ab214db2f38392a4e9";
+  let authHash = "9501422b2dcd4686e39f96f81ddbcb708f4644a79371e18ef150d443bdf03930";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -581,7 +581,7 @@
         const render = sess => {
           b.innerHTML = ""; menu.innerHTML = "";
           if (!sess) {
-            b.append(mark(), document.createTextNode(opts.label || ui.label || "Sign in with Hyperpass"));
+            b.append(mark(), document.createTextNode(opts.label || ui.label || "Sign into Hypersnap"));
             b.title = "Sign in with your Hypersnap ID";
             menu.style.display = "none";
             return;
@@ -607,7 +607,7 @@
           };
           menu.append(head,
             item("Switch account", () => connectPrompt("switch_account")),
-            item("Create a Hypersnap ID", () => connectPrompt("create_account")),
+            item("Create my Hypersnap ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
             item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
         };
@@ -677,7 +677,7 @@
     },
     bar(opts) {
       // Standard affordance, inline. Kept for compatibility: one
-      // Sign in with Hyperpass button, account menu when connected.
+      // Sign into Hypersnap button, account menu when connected.
       return window.Hyperpass.button(opts || {});
     },
     async account(opts) {

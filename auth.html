@@ -114,18 +114,18 @@ label.field{display:block;font-weight:500;margin-top:14px}
 .spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--hp-border);border-top-color:currentColor;border-radius:50%;animation:hp-spin .8s linear infinite}
 @keyframes hp-spin{to{transform:rotate(360deg)}}
 </style></head><body>
-<div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Hyperpass</span></div>
+<div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
-<h1 id="authHeadline">Create your Hypersnap ID</h1>
-<p id="authIntro">One passkey creates a Hypersnap ID in your Hyperpass wallet. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
+<h1 id="authHeadline">Sign into Hypersnap</h1>
+<p id="authIntro">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
 
-<p id="eduLine" style="font-size:13px">Your Hypersnap ID lives in Hyperpass and works in every app. What you post is public.</p>
+<p id="eduLine" style="font-size:13px">Powered by Hyperpass. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
 <p id="statusLine"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hypersnap ID</b></p>
-<p id="ftueNote">One Hypersnap ID for every app, in your Hyperpass wallet.</p>
+<p id="ftueNote">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
 <div id="accountSwitch"></div>
-<button id="create">Create a Hypersnap ID</button>
+<button id="create">Create my Hypersnap ID</button>
 <button id="unlock" class="secondary">Use my Hypersnap ID</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
@@ -198,7 +198,7 @@ account once, then registration continues.</p>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
-<button id="returnIndex">Open your Hyperpass wallet</button>
+<button id="returnIndex">Open Hyperpass</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
@@ -411,7 +411,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1058";
+const APP_VERSION = "v2026.12.21-1239";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1639,7 +1639,7 @@ function askScopeConsent(app, scopes, labels, reason) {
         (newChecks.length && newChecks.length < checks.length
           ? "Permissions already allowed keep their current expiry. " : "") +
         (newChecks.length ? "Your passkey confirms this next. " : "") +
-        "Revoke anytime in Settings.";
+        "Revoke anytime in Hyperpass settings.";
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
@@ -2384,16 +2384,16 @@ function showStep() {
   createBtn.style.display = sdkStage === "passkey" ? "none" : "";
   createBtn.className = choosing ? "secondary"
     : (creating || !known) ? "" : "secondary";
-  createBtn.textContent = "Create a Hypersnap ID";
+  createBtn.textContent = "Create my Hypersnap ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
-  $("ftueNote").style.display = choosingAny || creating ? "none" : "";
+  $("ftueNote").style.display = choosingAny || creating || !known ? "none" : "";
   $("ftueNote").textContent = creating
-    ? "A separate Hypersnap ID in your Hyperpass wallet, with its " +
+    ? "A separate Hypersnap ID in Hyperpass, with its " +
       "own passkey. Your existing ID stays as it is."
-    : known ? "Pick a Hypersnap ID from your Hyperpass wallet, " +
+    : known ? "Pick a Hypersnap ID from Hyperpass, " +
       "or create a separate one."
-    : "One Hypersnap ID for every app, in your Hyperpass wallet.";
+    : "Powered by Hyperpass. Your passkey unlocks your encrypted backup.";
   // Known account rows are the Use existing path in the chooser;
   // a separate Pick passkey button would duplicate them. With no
   // known account, Use existing opens the passkey picker.
@@ -2419,20 +2419,20 @@ function showStep() {
   if (sdkReq) {
     const appName = callerNameFor(sdkReq.app);
     $("authHeadline").textContent = creating
-      ? "Create a Hypersnap ID" : "Continue to " + appName;
+      ? "Create my Hypersnap ID" : "Continue to " + appName;
     $("authIntro").textContent = creating
       ? (session && session.fid
         ? "You're signed in as " +
           accountName({ fid: session.fid }) +
-          ". A new Hypersnap ID goes in your Hyperpass wallet " +
+          ". A new Hypersnap ID goes in Hyperpass " +
           "too, then you continue to " + appName +
           ". It isn't an ID for " + appName + "."
         : known
         ? "You already have a Hypersnap ID in Hyperpass. " +
-          "Creating another adds it to your wallet, then you " +
+          "Creating another adds it to Hyperpass, then you " +
           "continue to " + appName + ". It isn't an ID for " +
           appName + "."
-        : "Create a Hypersnap ID in your Hyperpass wallet, " +
+        : "Create my Hypersnap ID in Hyperpass, " +
           "then continue to " + appName +
           ". It works in every Hypersnap app, not just " +
           appName + ".")
@@ -2452,22 +2452,22 @@ function showStep() {
   } else {
     $("authHeadline").textContent = choosing ? "Use your Hypersnap ID"
       : choosingAny ? "Choose your Hypersnap ID"
-      : creating ? "Create a Hypersnap ID"
-      : hasBundle ? "Welcome back" : "Create your Hypersnap ID";
+      : creating ? "Create my Hypersnap ID"
+      : hasBundle ? "Welcome back" : "Sign into Hypersnap";
     $("authIntro").textContent = choosing
       ? "Continue with your passkey."
       : choosingAny
-      ? "Pick a Hypersnap ID from your Hyperpass wallet."
+      ? "Pick a Hypersnap ID from Hyperpass."
       : creating
       ? (session && session.fid
         ? "You're signed in as " + accountName({ fid: session.fid }) +
           ". This adds a separate Hypersnap ID to your " +
-          "Hyperpass wallet."
-        : "A separate Hypersnap ID in your Hyperpass wallet, " +
+          "Hyperpass."
+        : "A separate Hypersnap ID in Hyperpass, " +
           "with its own passkey.")
       : hasBundle
       ? (session ? "Signed in." : "Unlock to continue.")
-      : "One passkey creates a Hypersnap ID in your Hyperpass wallet.";
+      : "Create or use your Hypersnap ID.";
   }
   $("startHint").textContent = "";
   renderAccountSwitch();

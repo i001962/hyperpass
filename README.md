@@ -8,13 +8,11 @@
 > comments and PRs are welcome:
 > https://github.com/i001962/hyperpass/issues/1
 
-A passport for Hypersnap, opened by your passkey.
+Sign into Hypersnap, powered by Hyperpass.
 
 Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
 JavaScript run: a webpage, an X post, a game, a comment section. One
-script tag adds Sign in with Hyperpass to any app. No wallet, no seed
-phrase, no signup form. Users approve scoped permissions once, then the
-app signs silently with an expiring, revocable signer.
+script tag adds Sign into Hypersnap to any app. Your passkey unlocks your encrypted backup. Users approve scoped, expiring permission once, then the app signs silently with a revocable signer. Open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase, private key, or site key file and leave anytime.
 
 The first wedge is player identity for games: mint once, get on the
 community leaderboard under an identity that is provably yours. Snap
@@ -123,7 +121,7 @@ const id = await Hyperpass.connect({
 Connect opens the Hyperpass popup once, one step at a time: first
 consent, then passkey. The copy is Google-connect style: the caller
 site is prominent ("Continue to My Game"), and the account is the
-user's Hypersnap ID in their Hyperpass wallet, never an ID for your
+user's Hypersnap ID, powered by Hyperpass, never an ID for your
 app. `appName`/`icon` are display only; without `appName`, the app
 slug is humanized (`split-bankr-bot` shows as Split Bankr Bot). The semantics are **silent signing**, not
 trusting an app with your identity: you still start each action in
@@ -430,7 +428,7 @@ existing-FID flow, signer-origin separation, code pinning + CSP.
 ### Standard sign-in affordance
 
 `Hyperpass.button({ el, app, scopes })` renders the standard
-"Sign in with Hyperpass" button: mark and label signed out, pfp and
+"Sign into Hypersnap" pill: label signed out, pfp and
 name signed in, with Switch account, Settings, and Disconnect in its
 menu. `Hyperpass.bar(...)` is the same affordance inline, kept for
 compatibility. Theme it with `--hyperpass-surface`, `--hyperpass-fg`,
@@ -457,7 +455,7 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
      Hyperpass.button({ el: document.getElementById("hyperpass"),
        app: "my-app-name", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Sign in with Hyperpass". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
+   Signed out it renders "Sign into Hypersnap". Signed in it renders pfp and name only, no Hyperpass word in the chip. It renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
 3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update, site.publish (with sitePublish.incrementorPub). The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
