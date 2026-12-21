@@ -6,9 +6,13 @@ Quilibrium/QNS later, no identity migration either way.
 ## Pointer
 
 The FID profile URL (Hypersnap `USER_DATA_TYPE_URL`, type 5) is the
-phone-book pointer: FID -> https URL. It is editable in Hyperpass
-Settings to any https link, and site publish offers to set it to
-the site address. Discovery is one node read:
+phone-book pointer: FID -> https URL. Default is the user's own
+site: FTUE starter publish sets it to `https://<k51>.crop.top/`
+automatically when the profile link is empty, verified by node
+readback. An existing link is never overwritten automatically; it
+is editable in Hyperpass Settings to any https link, and the Site
+section's one-tap "Use this site as your profile link" points it
+back at the known site. Discovery is one node read:
 `GET /v1/userDataByFid?fid=<fid>`, read the URL message.
 
 ## Resolver interface

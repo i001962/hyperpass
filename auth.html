@@ -312,6 +312,7 @@ no server record, anyone can re-check it.</p>
 <span id="settingsSiteAddrPlain" style="display:none"></span>
 <p id="settingsSiteNote">Checking your site…</p>
 <p id="settingsSiteState" aria-live="polite" style="display:none"></p>
+<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
@@ -325,7 +326,6 @@ no server record, anyone can re-check it.</p>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 </div>
 <details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
-<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
 <button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
 <div id="settingsAdoptHelp" style="display:none">
 <p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
@@ -411,7 +411,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0833";
+const APP_VERSION = "v2026.12.21-0845";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2651,6 +2651,7 @@ async function saveProfileSettings() {
       log("profile settings saved " + label);
       await sleep(1100);
     }
+    if (fields.some(f => f[0] === 5)) profileLinkNote = "";
     profileSettingsLoaded = { fid: session.fid, display: name, pfp, url };
     profileSettingsDirty = false;
     if (pfp) markProfileComplete(name, "url");
@@ -2690,6 +2691,86 @@ async function saveProfileSettings() {
   } catch (e) {
     fail("Profile could not be saved: " + String(e.message || e).slice(0, 160));
   } finally { btn.disabled = false; }
+}
+// Default profile link is your own site. FTUE starter publish sets
+// USER_DATA_TYPE_URL to the k51 site automatically when the profile
+// link is empty, so apps can find the site from the FID. An existing
+// link is an explicit choice and is never overwritten automatically;
+// the one-tap Site button (force) is how the user changes it, and
+// the Profile editor accepts any https link later.
+async function writeProfileUrl(url, say) {
+  if (!session || !session.fid) throw new Error("unlock your account first");
+  let signerOk = !!(session.signerSeed && session.signerPub);
+  if (signerOk) {
+    try {
+      const live = (await readSigners(session.fid)).signers || [];
+      const mine = live.find(x => x.key === A.hex(session.signerPub));
+      signerOk = !!mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now()) &&
+        (!mine.scopes || mine.scopes.includes(11));
+    } catch (e) { /* read failed: the submit decides */ }
+  }
+  if (!signerOk) {
+    if (!session.custodyPriv)
+      throw new Error("this device's permission to edit your profile " +
+        "has expired; save your profile once to renew it");
+    await ensureDeviceSigner(session);
+    if (!session.signerSeed || !session.signerPub)
+      throw new Error("this device could not renew its profile permission");
+  }
+  if (say) say("Setting your profile link to your site…");
+  await submitWithRateWait((await H.buildUserData({ network: NETWORK,
+    signerSeed: session.signerSeed, signerPub: session.signerPub,
+    fid: BigInt(session.fid), userDataType: 5, value: url })).message,
+    secs => { if (say) say("The network allows one update per minute. " +
+      "Waiting " + secs + " seconds, then setting your profile link… " +
+      "Keep this page open."); });
+  log("profile link set to site " + url);
+  if (profileSettingsLoaded &&
+      String(profileSettingsLoaded.fid) === String(session.fid))
+    profileSettingsLoaded = { ...profileSettingsLoaded, url };
+  const cached = cachedProfile(session.fid) || {};
+  rememberProfile(session.fid, { ...cached, url });
+  $("settingsProfileUrlInput").value = url;
+  updateProfilePreview();
+  const profile = currentProfile() || {};
+  const msg = { type: "hyperpass-profile-updated", fid: session.fid,
+    displayName: profile.display || null, pfp: profile.pfp || null, url };
+  try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
+  try { if (window.opener) window.opener.postMessage(msg, "*"); } catch (e) {}
+  try { window.postMessage(msg, location.origin); } catch (e) {}
+  // Node readback: poll briefly, never clobber cache with a lagging read.
+  for (let i = 0; i < 4; i++) {
+    await sleep(700);
+    try {
+      const r = await nodeProfile(session.fid);
+      if (((r.profile && r.profile.url) || "") === url) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+async function syncProfileLinkToSite(name, say, opts) {
+  const url = siteLinkUrl(name);
+  const force = !!(opts && opts.force);
+  // The node is the source of truth before any overwrite: a link set
+  // from another app/device must survive automatic FTUE sync.
+  let existing = currentProfile() ? currentProfile().url : undefined;
+  try {
+    const r = await nodeProfile(session.fid);
+    existing = (r.profile && r.profile.url) || "";
+    const cached = cachedProfile(session.fid) || {};
+    rememberProfile(session.fid, { ...cached, ...r.profile,
+      url: existing || null });
+    if (profileSettingsLoaded &&
+        String(profileSettingsLoaded.fid) === String(session.fid) &&
+        !profileSettingsDirty)
+      profileSettingsLoaded = { ...profileSettingsLoaded, url: existing };
+  } catch (e) { /* fall back to local profile state */ }
+  if (existing === url) return { status: "already", url };
+  if (existing && !force) return { status: "preserved", url, existing };
+  if (existing === undefined && !force)
+    return { status: "unknown", url };
+  const verified = await writeProfileUrl(url, say);
+  return { status: "set", url, verified };
 }
 async function refreshProfile() {
   if (!session || !session.fid) return;
@@ -2733,6 +2814,9 @@ function isLegacyHelloRecord() {
 }
 let pairingReq = null;
 let siteNameFor = null, siteRecord = null, siteRecordError = false;
+// Last profile-link sync result, appended by site renders so an
+// async host-bound re-render cannot erase it.
+let profileLinkNote = "";
 // Live host-bound signal, memory only: bound=true means the site
 // was published from Croptop (ML-DSA co-signer). Derived per
 // render from /api/host-keys, never stored, never sent anywhere.
@@ -2791,6 +2875,7 @@ function renderSiteState() {
     note.textContent = "Your site is live.";
     publish.style.display = "none"; open.style.display = "";
   }
+  if (siteRecord && profileLinkNote) note.textContent += profileLinkNote;
   renderSettingsSite();
 }
 // Settings site row: same state as the account-home site box,
@@ -2920,6 +3005,7 @@ function renderSettingsSite() {
     : isHelloRecord()
     ? "Your site is live. This starter page holds your address until you publish your own site."
     : "Your site is live.";
+  if (profileLinkNote) note.textContent += profileLinkNote;
   if (isHelloRecord() && !sig.updated && !sig.marked) {
     publish.textContent = profileCompleteNow()
       ? "Update starter page" : "Complete profile first";
@@ -3018,7 +3104,8 @@ async function publishHelloSite() {
   };
   const say = t => { phaseText = t; renderProgress(); };
   const ticker = setInterval(renderProgress, 1000);
-  let publishFailed = false;
+  let publishFailed = false, publishFinalNote = "";
+  profileLinkNote = "";
   say(phaseText);
   try {
     const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
@@ -3162,13 +3249,36 @@ async function publishHelloSite() {
     say("Publishing your site link…");
     siteRecord = await relay("/api/site-record", { method: "POST",
       body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
+    // Default profile link: point the FID at the new site unless the
+    // user already chose a different link. Never fail the publish
+    // over the profile write; the one-tap Site button can redo it.
+    let linkNote = "";
+    try {
+      say("Setting your profile link to your site…");
+      const link = await syncProfileLinkToSite(key.ipnsName, say);
+      linkNote = link.status === "set"
+        ? (link.verified
+          ? " Profile link set to your site and verified on Hypersnap."
+          : " Profile link set to your site. Apps may take a moment to show it.")
+        : link.status === "already"
+        ? " Your profile link already points to your site."
+        : link.status === "preserved"
+        ? " Your profile link still points to your existing link. " +
+          "Change it any time in Settings."
+        : " Profile link not set yet. Use \u201cUse this site as your " +
+          "profile link\u201d in Settings.";
+    } catch (e) {
+      linkNote = " Profile link not set yet (" +
+        String(e.message || e).slice(0, 120) + "). Use \u201cUse this " +
+        "site as your profile link\u201d in Settings.";
+    }
     // No starter baseline stored: adopted/updated derives live
     // from host bound + public record, marked state stays local.
+    profileLinkNote = linkNote;
+    publishFinalNote = hostNote;
     renderSiteState();
-    if (hostNote) {
-      note.textContent += hostNote;
-      $("settingsSiteNote").textContent = note.textContent;
-    }
+    note.textContent += publishFinalNote;
+    $("settingsSiteNote").textContent = note.textContent;
   } catch (e) {
     publishFailed = true;
     note.textContent = "Publish failed: " + e.message;
@@ -3183,7 +3293,11 @@ async function publishHelloSite() {
       const label = !profileCompleteNow() ? "Complete profile first"
         : siteRecord ? "Update starter page" : "Publish starter page";
       btn.textContent = label; settingsBtn.textContent = label;
-    } else { renderSiteState(); renderSettingsSite(); }
+    } else { renderSiteState(); renderSettingsSite();
+      if (publishFinalNote) {
+        note.textContent += publishFinalNote;
+        $("settingsSiteNote").textContent = note.textContent;
+      } }
   }
 }
 function setSession(s, how) {
@@ -4403,12 +4517,26 @@ $("settingsUrlRemove").onclick = () => {
     "Your profile link will be removed when you save.";
 };
 $("settingsSetProfileUrl").onclick = async () => {
-  const name = $("siteName").value;
-  if (!name || !name.startsWith("k51")) return;
-  if (!profileSettingsLoaded) await refreshProfile();
-  $("settingsProfileUrlInput").value = siteLinkUrl(name);
-  profileSettingsDirty = true; updateProfilePreview();
-  await saveProfileSettings();
+  const name = $("siteName").value, btn = $("settingsSetProfileUrl");
+  if (!name || !name.startsWith("k51") || btn.disabled) return;
+  btn.disabled = true;
+  profileLinkNote = "";
+  const say = t => { $("settingsSiteNote").textContent = t;
+    $("settingsProfileNote").textContent = t; };
+  say("Setting your profile link to your site…");
+  try {
+    const link = await syncProfileLinkToSite(name, say, { force: true });
+    profileLinkNote = link.status === "already"
+      ? " Your profile link already points to your site."
+      : link.verified
+      ? " Profile link set to your site and verified on Hypersnap."
+      : " Profile link set to your site. Apps may take a moment to show it.";
+    renderSettingsSite();
+    $("settingsProfileNote").textContent = profileLinkNote.trim();
+  } catch (e) {
+    say("Profile link could not be set: " +
+      String(e.message || e).slice(0, 160));
+  } finally { btn.disabled = false; }
 };
 $("settingsNameBtn").onclick = () => setNameEditor(!nameEditorOpen);
 $("settingsNameCancel").onclick = () => {

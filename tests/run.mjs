@@ -108,6 +108,10 @@ const server = http.createServer((req, res) => {
         return json({ valid: true });
       state.directSubmits.push(body.toString("hex"));
       state.submits.push(JSON.stringify({ message: body.toString("hex") }));
+      const urlWrite = body.toString("latin1")
+        .match(/https:\/\/[a-z0-9.-]+\.[a-z]{2,}\//);
+      if (urlWrite && body.toString("latin1").includes("crop.top"))
+        state.profileUrl = urlWrite[0];
       const mode = state.submitPlan.length ? state.submitPlan.shift()
         : state.submitMode;
       if (mode === "rate") { res.writeHead(429,
@@ -1204,6 +1208,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     siteUnpub.addr.includes("…") && /Not published yet/.test(siteUnpub.note),
     JSON.stringify(siteUnpub));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-site-row.png") });
+  const submitsBeforePublish = state.submits.length;
   await pP.click("#settingsPublishSite");
   await pP.waitForFunction(() =>
     document.getElementById("settingsSiteLink").style.display !== "none");
@@ -1219,6 +1224,72 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
     !sitePub.copyButton && sitePub.publish !== "none" &&
     /Your site is live\. This starter page holds your address/.test(sitePub.note), JSON.stringify(sitePub));
+  // Automatic profile link: existing external link is an explicit
+  // choice, starter publish must not overwrite it.
+  await pP.waitForFunction(() =>
+    /profile link/i.test(document.getElementById("settingsSiteNote").textContent),
+    null, { timeout: 15000 });
+  const preserved = await pP.evaluate(() => ({
+    note: document.getElementById("settingsSiteNote").textContent,
+    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
+    btnInSite: document.getElementById("settingsSite")
+      .contains(document.getElementById("settingsSetProfileUrl")),
+    btnVisible: document.getElementById("settingsSetProfileUrl")
+      .checkVisibility() }));
+  check("starter publish preserves existing external profile link, one-tap in Site",
+    /still points to your existing link/.test(preserved.note) &&
+    preserved.profileUrlText === "https://k51example.crop.top/" &&
+    state.profileUrl === "https://k51example.crop.top/" &&
+    state.submits.length === submitsBeforePublish &&
+    preserved.btnInSite && preserved.btnVisible,
+    JSON.stringify(preserved));
+  // Empty profile link: next starter publish sets it automatically
+  // to the site and verifies by node readback.
+  state.profileUrl = "";
+  await pP.evaluate(() => {
+    profileSettingsLoaded = { ...profileSettingsLoaded, url: "" };
+    document.getElementById("settingsProfileUrlInput").value = "";
+    updateProfilePreview(); renderSettingsSite();
+  });
+  const submitsBeforeAuto = state.submits.length;
+  await pP.click("#settingsPublishSite");
+  await pP.waitForFunction(() =>
+    /Profile link set to your site and verified/.test(
+      document.getElementById("settingsSiteNote").textContent),
+    null, { timeout: 15000 });
+  const autoLink = await pP.evaluate(() => ({
+    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
+    btnVisible: document.getElementById("settingsSetProfileUrl")
+      .checkVisibility() }));
+  check("starter publish auto-sets empty profile link to site, readback verified",
+    autoLink.profileUrlText === sitePub.href &&
+    state.profileUrl === sitePub.href &&
+    state.submits.length === submitsBeforeAuto + 1 && !autoLink.btnVisible,
+    JSON.stringify(autoLink));
+  // One tap known site into FID URL: external link replaced only on tap.
+  state.profileUrl = "https://example.com/me";
+  await pP.evaluate(() => {
+    profileSettingsLoaded = { ...profileSettingsLoaded,
+      url: "https://example.com/me" };
+    document.getElementById("settingsProfileUrlInput").value =
+      "https://example.com/me";
+    updateProfilePreview(); renderSettingsSite();
+  });
+  const submitsBeforeTap = state.submits.length;
+  await pP.click("#settingsSetProfileUrl");
+  await pP.waitForFunction(() =>
+    /Profile link set to your site and verified/.test(
+      document.getElementById("settingsSiteNote").textContent),
+    null, { timeout: 15000 });
+  const tapLink = await pP.evaluate(() => ({
+    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
+    btnVisible: document.getElementById("settingsSetProfileUrl")
+      .checkVisibility() }));
+  check("one-tap Use this site as profile link replaces external, verified",
+    tapLink.profileUrlText === sitePub.href &&
+    state.profileUrl === sitePub.href &&
+    state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible,
+    JSON.stringify(tapLink));
   const settingsOrder = await pP.evaluate(() => {
     const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
       "settingsPermissions", "settingsCustody"];
@@ -1372,7 +1443,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       backupOpen: document.getElementById("settingsBackupDetails").open,
       backupIndent: document.getElementById("settingsBackupRow")
         .style.marginLeft,
-      setProfileUrl: document.getElementById("settingsMoreBackup")
+      setProfileUrl: document.getElementById("settingsSite")
         .contains(document.getElementById("settingsSetProfileUrl")),
       profileUrlText: document.getElementById("settingsProfileUrl")
         .textContent,
@@ -1392,7 +1463,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       !starter.markVis && starter.linkVis && !starter.exportInMore &&
       starter.backupInSite && starter.backupOpen &&
       starter.backupIndent === "16px" && starter.setProfileUrl &&
-      starter.profileUrlText === "https://k51example.crop.top/",
+      starter.profileUrlText === sitePub.href,
       JSON.stringify(starter));
     await pP.evaluate(() => {
       localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999,
