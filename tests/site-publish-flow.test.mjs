@@ -261,8 +261,8 @@ await frame.click("#confirmYes");
 await page.waitForTimeout(3000);
 frame = await overlayFrame(page);
 await frame.evaluate((code) => {
-  const row = document.getElementById("recoverRow");
-  if (row) row.click();
+  const otherWays = document.getElementById("otherWays");
+  if (otherWays) otherWays.open = true;
   const input = document.getElementById("code");
   if (input) { input.value = code; document.getElementById("recover").click(); }
 }, recoveryCode).catch(() => {});

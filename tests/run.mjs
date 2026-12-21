@@ -170,11 +170,71 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
 await page.goto(base + "/auth");
 await page.waitForTimeout(800);
 const body = await page.textContent("body");
-check("FTUE create door", body.includes("Create my Hyperpass ID"));
-check("FTUE other-device door", body.includes("My Hyperpass ID is on another device"));
-check("FTUE no use-different-account",
-  await page.evaluate(() => { const e = document.getElementById("switchAccount");
-    return !e || e.offsetParent === null; }));
+check("FTUE create door", body.includes("Create a new ID"));
+const ftueDoors = await page.evaluate(() => ({
+  visibleButtons: [...document.querySelectorAll("#stepStart button")]
+    .filter(b => b.offsetParent !== null)
+    .map(b => b.textContent.trim()),
+  createPrimary: !document.getElementById("create").classList.contains("secondary"),
+  unlockText: document.getElementById("unlock").textContent,
+  unlockSecondary: document.getElementById("unlock").classList.contains("secondary"),
+  otherWaysOpen: document.getElementById("otherWays").open,
+  duplicateDoors: ["recoverRow", "switchAccount", "bringRow"]
+    .filter(id => document.getElementById(id)),
+}));
+check("FTUE two doors, Other ways collapsed",
+  JSON.stringify(ftueDoors.visibleButtons) ===
+    JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+  ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
+  !ftueDoors.otherWaysOpen && !ftueDoors.duplicateDoors.length,
+  JSON.stringify(ftueDoors));
+// Mobile: same two doors; recover + another-device are one
+// collapsed path, and pairing is reachable from it.
+{
+  const ctxM = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const pM = await ctxM.newPage();
+  pM.on("pageerror", e => { console.log("PAGEERROR mobile chooser", e.message); failures++; });
+  await pM.goto(base + "/auth");
+  await pM.waitForTimeout(600);
+  const mobile = await pM.evaluate(() => ({
+    visibleButtons: [...document.querySelectorAll("#stepStart button")]
+      .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+    otherWaysOpen: document.getElementById("otherWays").open,
+    summary: document.querySelector("#otherWays summary").textContent.trim(),
+  }));
+  check("mobile FTUE two doors + collapsed Other ways",
+    JSON.stringify(mobile.visibleButtons) ===
+      JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+    !mobile.otherWaysOpen && mobile.summary === "Other ways in",
+    JSON.stringify(mobile));
+  await pM.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/chooser-mobile.png" });
+  await pM.click("#otherWays summary");
+  const other = await pM.evaluate(() => ({
+    open: document.getElementById("otherWays").open,
+    bring: document.getElementById("haveElsewhere").offsetParent !== null,
+    bringText: document.getElementById("haveElsewhere").textContent.trim(),
+    recovery: document.getElementById("recover").offsetParent !== null,
+    passphrase: document.getElementById("passUnlock").offsetParent !== null,
+    importBundle: document.getElementById("import").offsetParent !== null,
+    bringCount: [...document.querySelectorAll("button")]
+      .filter(b => /another device/.test(b.textContent) &&
+        b.offsetParent !== null).length,
+  }));
+  check("Other ways merges recover + another device once",
+    other.open && other.bring && other.recovery && other.passphrase &&
+    other.importBundle && other.bringCount === 1 &&
+    other.bringText === "Bring my ID from another device",
+    JSON.stringify(other));
+  await pM.click("#haveElsewhere");
+  await pM.waitForTimeout(700);
+  check("another-device path reaches pairing panel",
+    await pM.evaluate(() =>
+      document.getElementById("stranded").style.display === "block" &&
+      !document.getElementById("otherWays").open));
+  await ctxM.close();
+}
 
 // 2. Create account end to end (mocked relay, 4-bit PoW).
 await page.click("#create");
@@ -446,10 +506,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     src.includes("navigator.storage.persist()"));
 }
 
-// 3c. Chooser redesign: sign-in intent leads with Continue as
-// <name>, Create is a quiet row, recover visible, one signed-in
-// statement. Create intent leads with Create. Signed-out leads
-// with Create and shows no chooser rows.
+// 3c. Chooser subtraction: sign-in intent leads with Continue as
+// <name>, Create is a quiet row, account rows are the existing-ID
+// path, recover/another-device stay collapsed in Other ways, one
+// signed-in statement. Create intent leads with Create and Use
+// existing returns to the chooser. Signed-out leads with Create.
 {
   await page.evaluate(() => {
     const fid = session.fid;
@@ -470,8 +531,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     return { rows: rows.map(r => r.textContent.replace(/\s+/g, " ").trim()),
       firstPrimary: rows[0] && !rows[0].classList.contains("secondary"),
       createSecondary: document.getElementById("create").classList.contains("secondary"),
-      createVisible: vis("create"), unlockText: document.getElementById("unlock").textContent,
-      recoverVisible: vis("recoverRow"),
+      createVisible: vis("create"), unlockVisible: vis("unlock"),
+      visibleButtons: [...document.querySelectorAll("#stepStart button")]
+        .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+      otherWaysOpen: document.getElementById("otherWays").open,
+      duplicateDoors: ["recoverRow", "switchAccount", "bringRow"]
+        .filter(id => document.getElementById(id)),
       statusHidden: document.getElementById("statusLine").offsetParent === null,
       headline: document.getElementById("authHeadline").textContent };
   });
@@ -482,8 +547,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ch.rows.some(r => r.includes("Kevin") && r.includes("FID 4163")));
   check("chooser Create quiet secondary, never primary in sign-in",
     ch.createVisible && ch.createSecondary);
-  check("chooser Pick existing passkey + Recover rows visible",
-    ch.unlockText === "Pick existing passkey" && ch.recoverVisible);
+  check("chooser rows + Create only, Other ways collapsed",
+    !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
+    ch.visibleButtons.length === 3 &&
+    ch.visibleButtons[2] === "Create a new ID",
+    JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
     ch.statusHidden && ch.headline === "Choose an account");
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -494,16 +562,32 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const ci = await page.evaluate(() => ({
     createPrimary: !document.getElementById("create").classList.contains("secondary"),
     createText: document.getElementById("create").textContent,
+    unlockText: document.getElementById("unlock").textContent,
+    unlockSecondary: document.getElementById("unlock").classList.contains("secondary"),
+    visibleButtons: [...document.querySelectorAll("#stepStart button")]
+      .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+    otherWaysOpen: document.getElementById("otherWays").open,
     intro: document.getElementById("authIntro").textContent,
     rows: document.querySelectorAll("#accountSwitch .acctRow").length,
     statusHidden: document.getElementById("statusLine").offsetParent === null }));
   check("create intent leads with Create primary",
-    ci.createPrimary && ci.createText === "Create a new ID" && ci.rows === 0);
+    ci.createPrimary && ci.createText === "Create a new ID" && ci.rows === 0 &&
+    ci.unlockText === "Use existing ID" && ci.unlockSecondary &&
+    JSON.stringify(ci.visibleButtons) ===
+      JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+    !ci.otherWaysOpen, JSON.stringify(ci));
   check("create intent one existing-account line",
     ci.intro.includes("signed in as PublicProof") && ci.statusHidden, ci.intro);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-create.png" });
+  await page.click("#unlock");
+  await page.waitForTimeout(300);
+  check("create intent Use existing returns to account chooser",
+    await page.evaluate(() =>
+      document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
+      document.getElementById("authHeadline").textContent === "Choose an account"));
+  await page.evaluate(() => startCreateNew());
   const ctxS = await browser.newContext();
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
@@ -511,10 +595,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.waitForTimeout(600);
   const so = await pS.evaluate(() => ({
     createPrimary: !document.getElementById("create").classList.contains("secondary"),
-    recoverHidden: document.getElementById("recoverRow").offsetParent === null,
+    visibleButtons: [...document.querySelectorAll("#stepStart button")]
+      .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+    otherWaysOpen: document.getElementById("otherWays").open,
     rows: document.querySelectorAll("#accountSwitch .acctRow").length }));
   check("signed-out leads with Create, no chooser rows",
-    so.createPrimary && so.recoverHidden && so.rows === 0);
+    so.createPrimary && so.rows === 0 && !so.otherWaysOpen &&
+    JSON.stringify(so.visibleButtons) ===
+      JSON.stringify(["Create a new ID", "Use existing ID"]),
+    JSON.stringify(so));
   await ctxS.close();
 }
 
@@ -811,10 +900,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("create_account prompt never reuses existing passkey",
     auth.includes('sdkReq.prompt === "create_account"') &&
     auth.includes("wantsCreate() && !createdInFlow") &&
-    auth.includes('"Use existing ID instead"') &&
+    auth.includes('"Use existing ID"') &&
     !auth.includes("Replace it? The old keys are gone"));
   check("switcher offers Create a new ID beside existing accounts",
-    auth.includes('choosingAny ? "secondary" : ""') &&
+    auth.includes('(creating || !known) ? "" : "secondary"') &&
     auth.includes("function startCreateNew()") &&
     sdk.includes('connectPrompt("create_account")'));
   check("sdk request parsed before SDK_SILENT derived",
@@ -852,7 +941,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     pM.frames().map(f => f.url()).join(" | "));
   const frameText = frame ? await frame.textContent("body").catch(() => "") : "";
   check("modal provider shows create/sign-in UI",
-    /Continue to modal-regression|Create my Hyperpass ID|passkey/i.test(frameText),
+    /Continue to modal-regression|Create a new ID|passkey/i.test(frameText),
     frameText.slice(0, 160).replace(/\s+/g, " "));
   check("modal connect does not reject consent-required",
     await pM.evaluate(() => window.__modalResult) === "pending",
@@ -1223,7 +1312,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
     !sitePub.copyButton && sitePub.publish !== "none" &&
-    /Your site is live\. This starter page holds your address/.test(sitePub.note), JSON.stringify(sitePub));
+    !/verified on Hypersnap/.test(sitePub.note), JSON.stringify(sitePub));
   // Automatic profile link: existing external link is an explicit
   // choice, starter publish must not overwrite it.
   await pP.waitForFunction(() =>
@@ -1253,18 +1342,25 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   const submitsBeforeAuto = state.submits.length;
   await pP.click("#settingsPublishSite");
-  await pP.waitForFunction(() =>
-    /Profile link set to your site and verified/.test(
-      document.getElementById("settingsSiteNote").textContent),
-    null, { timeout: 15000 });
+  await pP.waitForFunction(href =>
+    document.getElementById("settingsProfileUrl").textContent === href &&
+    !document.getElementById("settingsSiteDetails").open,
+    sitePub.href, { timeout: 15000 });
   const autoLink = await pP.evaluate(() => ({
     profileUrlText: document.getElementById("settingsProfileUrl").textContent,
+    siteOpen: document.getElementById("settingsSiteDetails").open,
+    summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
+    note: document.getElementById("settingsSiteNote").textContent,
+    linkVisible: document.getElementById("settingsSiteLink").checkVisibility(),
     btnVisible: document.getElementById("settingsSetProfileUrl")
       .checkVisibility() }));
-  check("starter publish auto-sets empty profile link to site, readback verified",
+  check("starter publish auto-sets profile link, Site collapses quiet",
     autoLink.profileUrlText === sitePub.href &&
     state.profileUrl === sitePub.href &&
-    state.submits.length === submitsBeforeAuto + 1 && !autoLink.btnVisible,
+    state.submits.length === submitsBeforeAuto + 1 && !autoLink.btnVisible &&
+    !autoLink.siteOpen && !autoLink.linkVisible && !autoLink.note &&
+    autoLink.summaryMeta.includes("New Name") &&
+    autoLink.summaryMeta.includes("k51"),
     JSON.stringify(autoLink));
   // One tap known site into FID URL: external link replaced only on tap.
   state.profileUrl = "https://example.com/me";
@@ -1277,18 +1373,21 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   const submitsBeforeTap = state.submits.length;
   await pP.click("#settingsSetProfileUrl");
-  await pP.waitForFunction(() =>
-    /Profile link set to your site and verified/.test(
-      document.getElementById("settingsSiteNote").textContent),
-    null, { timeout: 15000 });
+  await pP.waitForFunction(href =>
+    document.getElementById("settingsProfileUrl").textContent === href &&
+    !document.getElementById("settingsSiteDetails").open,
+    sitePub.href, { timeout: 15000 });
   const tapLink = await pP.evaluate(() => ({
     profileUrlText: document.getElementById("settingsProfileUrl").textContent,
+    siteOpen: document.getElementById("settingsSiteDetails").open,
+    note: document.getElementById("settingsSiteNote").textContent,
     btnVisible: document.getElementById("settingsSetProfileUrl")
       .checkVisibility() }));
-  check("one-tap Use this site as profile link replaces external, verified",
+  check("one-tap Use this site as profile link replaces external, Site collapses",
     tapLink.profileUrlText === sitePub.href &&
     state.profileUrl === sitePub.href &&
-    state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible,
+    state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible &&
+    !tapLink.siteOpen && !tapLink.note,
     JSON.stringify(tapLink));
   const settingsOrder = await pP.evaluate(() => {
     const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
@@ -1305,7 +1404,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   check("settings progressive order profile site backup permissions custody",
     settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
-    settingsOrder.headings.slice(0, 2).join("|") === "Profile|Site" &&
+    settingsOrder.headings[0] === "Profile" &&
+    settingsOrder.headings[1].startsWith("Site") &&
     settingsOrder.headings.includes("Backup") &&
     settingsOrder.resealInCustody &&
     /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
@@ -1436,6 +1536,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       labelVis: document.getElementById("settingsSiteState").checkVisibility(),
       markVis: !!document.getElementById("settingsMarkAdopted"),
       linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
+      siteOpen: document.getElementById("settingsSiteDetails").open,
+      summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
       exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
         .parentElement.id === "settingsMoreBackup",
       backupInSite: document.getElementById("settingsSite")
@@ -1460,7 +1562,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const starter = await probeState();
     check("adopted state starter+no backup: Save site key primary, Backup open under Site",
       starter.save && starter.saveClass === "" && !starter.labelVis &&
-      !starter.markVis && starter.linkVis && !starter.exportInMore &&
+      !starter.markVis && !starter.siteOpen && !starter.linkVis &&
+      starter.summaryMeta.includes("New Name") && !starter.note &&
+      !starter.exportInMore &&
       starter.backupInSite && starter.backupOpen &&
       starter.backupIndent === "16px" && starter.setProfileUrl &&
       starter.profileUrlText === sitePub.href,
@@ -1476,7 +1580,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         .dataset.hidePrimary = ""; renderSettingsSite(); });
     const backedUp = await probeState();
     check("adopted state backup done: site primary, Backup collapsed under Site, no adopted claim",
-      !backedUp.save && backedUp.linkVis &&
+      !backedUp.save && !backedUp.siteOpen && !backedUp.linkVis && !backedUp.note &&
       backedUp.exportInMore && !backedUp.labelVis &&
       backedUp.backupInSite && !backedUp.backupOpen,
       JSON.stringify(backedUp));
@@ -1498,9 +1602,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         .dataset.hidePrimary = ""; renderSettingsSite(); });
     const advanced = await probeState();
     check("adopted state sequence advanced: Site updated since starter, never Adopted",
-      advanced.label === "Site updated since starter" && advanced.labelVis &&
-      !advanced.save && advanced.exportInMore && !advanced.backupOpen &&
-      /cannot tell/.test(advanced.note), JSON.stringify(advanced));
+      advanced.label === "Site updated since starter" && !advanced.labelVis &&
+      !advanced.siteOpen && !advanced.note &&
+      !advanced.save && advanced.exportInMore && !advanced.backupOpen,
+      JSON.stringify(advanced));
     // Legacy local mark only; no prominent adopt CTA in UI.
     await pP.evaluate(() => {
       const name = document.getElementById("settingsSiteLink").href
@@ -1516,6 +1621,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       JSON.parse(localStorage.getItem("hp-site-state") || "{}"));
     check("adopted state user marked: You marked adopted, persisted per site/FID",
       marked.label === "You marked adopted" && !marked.markVis &&
+      !marked.siteOpen && !marked.note &&
       !marked.save && !marked.backupOpen &&
       Object.keys(persisted).some(k =>
         k.startsWith("4294967999|k51") && persisted[k].markedAdoptedAt &&
@@ -1886,7 +1992,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("incognito modal stable visible sign-in, plain reason",
     s1.overlay && s1.visible && s2.overlay && s2.visible &&
     /Sign in to continue/.test(frameText) &&
-    /Create my Hyperpass ID|I already have/.test(frameText),
+    /Create a new ID|Use existing ID/.test(frameText),
     JSON.stringify({ s1, s2 }));
   await pI.keyboard.press("Escape");
   await pI.waitForTimeout(500);
@@ -2209,16 +2315,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     }
     return null;
   };
-  const startConnect = scopes => pL.evaluate(sc => {
+  const startConnect = (scopes, prompt) => pL.evaluate(({ sc, prompt }) => {
     window.__loop = { done: false, result: null };
-    Hyperpass.connect({ app: "permissions-loop-test", scopes: sc })
+    Hyperpass.connect({ app: "permissions-loop-test", scopes: sc, prompt })
       .then(id => { window.__loop.done = true;
         window.__loop.result = { fid: id.fid,
           pub: id.appSigner && id.appSigner.pub,
           scopes: id.appSigner && id.appSigner.scopes }; },
         e => { window.__loop.done = true;
           window.__loop.result = { error: e.message }; });
-  }, scopes);
+  }, { sc: scopes, prompt: prompt || null });
   const watchConnect = async ms => {
     let overlaySeen = false, rows = [], yesText = "";
     for (let i = 0; i < ms / 200; i++) {
@@ -2325,6 +2431,38 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     state.directSubmits.length === submitsLoop2,
     JSON.stringify(fourth));
   if (!fourth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  // Private-window prompt path (FID 459 report): chooser first,
+  // passkey unlock with no grants/session/device signer in the
+  // partitioned jar. Existing sealed permission must then finish
+  // with no consent, no device KEY_ADD, no app KEY_ADD, no wait.
+  await wipeAuthJar();
+  await pL.evaluate(() => {
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith("hp-device-signer:")) localStorage.removeItem(k);
+  });
+  const submitsLoop3 = state.directSubmits.length;
+  await startConnect(["cast.publish", "reaction.like"], "select_account");
+  let choseExisting = false;
+  for (let i = 0; i < 75 && !choseExisting; i++) {
+    const f = await loopFrame();
+    if (f) choseExisting = await f.evaluate(() => {
+      const b = [...document.querySelectorAll("#stepStart button")]
+        .find(x => x.offsetParent !== null &&
+          /Continue as|Use existing ID/.test(x.textContent.trim()));
+      if (!b) return false;
+      b.click(); return true;
+    }).catch(() => false);
+    if (!choseExisting) await pL.waitForTimeout(200);
+  }
+  const fifth = await watchConnect(15000);
+  check("private prompt: existing permission finishes, no KEY_ADD/wait",
+    choseExisting && fifth.done && fifth.result &&
+    String(fifth.result.fid) === "4294967999" &&
+    !fifth.rows.length &&
+    state.directSubmits.length === submitsLoop3,
+    "chose=" + choseExisting + " " + JSON.stringify(fifth) + " submits=" +
+      (state.directSubmits.length - submitsLoop3));
+  if (!fifth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
   await pL.evaluate(saved => {
     if (saved.session) localStorage.setItem("hs-session", saved.session);
     if (saved.grants) localStorage.setItem("hp-grants", saved.grants);
@@ -2332,6 +2470,99 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   }, savedAuth);
   state.signers = [];
   await pL.close();
+}
+
+{ // Private/partitioned device signer: SDK unlock defers the
+  // throwaway device KEY_ADD, pending seed resumes same pub when
+  // actually needed, bundle anchor never overwritten (relay signer
+  // mismatch), deferred upload skipped, live upload keeps anchor.
+  const pD = await ctx.newPage();
+  pD.on("pageerror", e => { console.log("PAGEERROR device", e.message); failures++; });
+  await pD.goto(base + "/auth", { waitUntil: "load" });
+  await pD.waitForTimeout(500);
+  state.signers = [{ key: "bb".repeat(32), scopes: [1],
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  state.submitPlan = ["rate"]; state.retryAfterSec = 50;
+  const submitsDevice0 = state.directSubmits.length;
+  const deferred = await pD.evaluate(async () => {
+    const priv = A.rand(32);
+    const custody = A.custodyAddress(priv);
+    localStorage.removeItem("hp-device-signer:" + custody);
+    sdkReq = { type: "identity.read", app: "private-test",
+      scopes: ["cast.publish"], prompt: "select_account" };
+    const plain = A.enc.encode(JSON.stringify({ v: 2,
+      custodyPriv: A.hex(priv), entropy: A.hex(A.rand(32)) }));
+    const s = await sessionFromBundle(plain,
+      { custody, fid: 4294967999, signerPub: "aa".repeat(32) });
+    session = s;
+    const pending = JSON.parse(
+      localStorage.getItem("hp-device-signer:" + custody) || "null");
+    const rec = { credentialId: "private-test", custody,
+      fid: 4294967999, signerPub: "aa".repeat(32),
+      recoverySealed: "sealed" };
+    window.__bundlePuts = [];
+    const origFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      window.__bundlePuts.push({ url: String(url), body: opts && opts.body });
+      return new Response(JSON.stringify({ stored: "private-test" }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await uploadBundle(rec);
+    const putsDeferred = window.__bundlePuts.length;
+    window.fetch = origFetch;
+    sdkReq = null;
+    return { deferred: s.deviceSignerDeferred, live: s.deviceSignerLive,
+      pub: A.hex(s.signerPub), pendingPub: pending && pending.pub,
+      pending: !!(pending && pending.pending),
+      recSignerPub: rec.signerPub, putsDeferred,
+      log: document.getElementById("log").textContent.slice(-300) };
+  });
+  check("private unlock: device KEY_ADD deferred, pending same pub",
+    deferred.deferred && deferred.live === false && deferred.pending &&
+    deferred.pub === deferred.pendingPub &&
+    state.directSubmits.length === submitsDevice0,
+    JSON.stringify(deferred));
+  check("private unlock: bundle anchor kept, deferred upload skipped",
+    deferred.recSignerPub === "aa".repeat(32) &&
+    deferred.putsDeferred === 0 &&
+    !/signer mismatch/.test(deferred.log), JSON.stringify(deferred));
+  state.submitPlan = [];
+  const resumed = await pD.evaluate(async () => {
+    await ensureDeviceSigner(session);
+    const local = JSON.parse(localStorage.getItem(
+      "hp-device-signer:" + session.custody) || "null");
+    const rec = { credentialId: "private-test", custody: session.custody,
+      fid: 4294967999, signerPub: "aa".repeat(32),
+      recoverySealed: "sealed" };
+    window.__bundlePuts = [];
+    const origFetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      window.__bundlePuts.push({ url: String(url), body: opts && opts.body });
+      return new Response(JSON.stringify({ stored: "private-test" }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await uploadBundle(rec);
+    window.fetch = origFetch;
+    const put = window.__bundlePuts[0];
+    const sent = put ? JSON.parse(put.body) : null;
+    return { live: session.deviceSignerLive,
+      deferred: session.deviceSignerDeferred,
+      pub: A.hex(session.signerPub), pending: !!(local && local.pending),
+      recSignerPub: rec.signerPub, puts: window.__bundlePuts.length,
+      sentSignerPub: sent && JSON.parse(sent.recJson).signerPub,
+      sentSig: !!(sent && sent.sig) };
+  });
+  check("pending device signer resumes same pub when needed",
+    resumed.live && !resumed.deferred && !resumed.pending &&
+    resumed.pub === deferred.pub &&
+    state.directSubmits.length === submitsDevice0 + 1,
+    JSON.stringify(resumed));
+  check("live device upload keeps bundle anchor, no signer mismatch",
+    resumed.recSignerPub === "aa".repeat(32) &&
+    resumed.sentSignerPub === "aa".repeat(32) &&
+    resumed.puts === 1 && resumed.sentSig, JSON.stringify(resumed));
+  state.signers = []; state.submitPlan = []; state.retryAfterSec = 1;
+  await pD.close();
 }
 
 { // Site composer hosted same-origin: page + modules load, sign-in

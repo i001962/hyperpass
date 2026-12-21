@@ -58,6 +58,10 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
  border:1px solid var(--hp-border);border-radius:16px;padding:20px;margin:16px 0}
 #confirmText{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hp-fg);font-size:15px;margin-top:0}
 summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
+details:not([open])>:not(summary){display:none!important}
+#settingsSiteDetails{margin:0}
+#settingsSiteDetails>summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;font-weight:500}
+#settingsSiteSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
  border-radius:14px;padding:10px 14px}
 .acctAvatar{width:36px;height:36px;border-radius:50%;flex:none;
@@ -121,11 +125,8 @@ label.field{display:block;font-weight:500;margin-top:14px}
 <p id="startTitle"><b>Get your Hyperpass ID</b></p>
 <p id="ftueNote">One ID for every app, protected by your passkey.</p>
 <div id="accountSwitch"></div>
-<button id="create">Create my Hyperpass ID</button>
-<button id="unlock" class="secondary">I already have a Hyperpass ID</button>
-<button id="recoverRow" class="secondary" style="display:none">Recover account</button>
-<button id="haveElsewhere" class="secondary">My Hyperpass ID is on another device</button>
-<button id="switchAccount" class="secondary">Use a different account</button>
+<button id="create">Create a new ID</button>
+<button id="unlock" class="secondary">Use existing ID</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -142,6 +143,7 @@ and unlock there, or use your recovery code below.</p>
 </div>
 <button id="approvePair" style="display:none">Approve pairing for my other device</button>
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Other ways in</summary>
+<button id="haveElsewhere" class="secondary">Bring my ID from another device</button>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
 <form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Passphrase (if you set one)" autocomplete="current-password"></form>
@@ -307,7 +309,7 @@ no server record, anyone can re-check it.</p>
 <p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 </div>
 <div id="settingsSite" class="settingsSection">
-<h2>Site</h2>
+<details id="settingsSiteDetails" open><summary><span>Site</span><span id="settingsSiteSummaryMeta"></span></summary>
 <a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
 <span id="settingsSiteAddrPlain" style="display:none"></span>
 <p id="settingsSiteNote">Checking your site…</p>
@@ -316,6 +318,7 @@ no server record, anyone can re-check it.</p>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
+</details>
 <div id="settingsBackupRow" style="margin-left:16px;padding-left:14px;border-left:2px solid var(--hp-border)">
 <details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
 <p id="settingsBackupIntro">Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
@@ -411,7 +414,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0845";
+const APP_VERSION = "v2026.12.21-0926";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1756,12 +1759,19 @@ async function handleSdkReqInner() {
     // signer live on node), heal grants from it and reuse its
     // signer: same scopes reconnect silently, one new scope asks
     // only that scope with granted rows locked Already allowed.
-    // Explicit chooser/create prompts never shortcut.
+    // Explicit chooser/create prompts never shortcut the choice.
+    // After the user picks that same FID, though, the leaf is the
+    // existing permission: heal from it instead of minting a fresh
+    // app signer and waiting out the network limit for nothing.
     let leafSigner = null;
-    if (sdkReq.sealedAppSigner && !sdkReq.prompt) {
+    if (sdkReq.sealedAppSigner && sdkReq.prompt !== "create_account" &&
+        !switchChooser && !selectChooser) {
       const leaf = await openSealedAppSigner(app, null);
-      if (leaf && leaf.scopes.length) {
-        session = { fid: leaf.fid, custody: leaf.custody };
+      if (leaf && leaf.scopes.length &&
+          (!sdkReq.prompt ||
+           (session && String(session.fid) === String(leaf.fid)))) {
+        session = { ...(session || {}), fid: leaf.fid,
+          custody: leaf.custody };
         leafSigner = { seed: A.hex(leaf.seed), pub: A.hex(leaf.pub),
           scopes: leaf.scopes, exp: leaf.exp };
         try {
@@ -1930,14 +1940,10 @@ async function handleSdkReqInner() {
       // Silent frame cannot run the countdown or passkey. Escalate
       // to the interactive frame, which resumes without consent.
       return sdkReply(null, "consent-required:signer-pending");
-    } else if (sdkReq.prompt === "select_account" && !pendingResume) {
-      // Account chooser only. Permissions for this FID are already
-      // granted and its app signer is live, so no scope checkboxes.
-      if (SDK_SILENT) return sdkReply(null, "consent-required");
-      const consent = await askScopeConsent(app, [], LABEL);
-      if (consent === "switch") { switchAccount(); return; }
-      if (consent === null) return sdkReply(null, "user rejected");
     }
+    // select_account already got its explicit account choice in
+    // the chooser. Valid grants + live signer finish here with no
+    // second Continue consent and no KEY_ADD wait.
     // Prepare the pending signer before writing grants, so consent
     // intent (scopes, days, grantedAt, seed/pub) lands in the same
     // synchronous storage write as the grants, before KEY_ADD. A
@@ -2281,39 +2287,41 @@ function showStep() {
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
                     "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepBackup"])
     $(id).style.display = id === stage ? "block" : "none";
-  const hasBundle = !!load();
-  const known = hasBundle || knownAccounts().length > 0;
+  const currentBundle = load();
+  const accounts = knownAccounts();
+  const hasBundle = !!currentBundle;
+  const known = hasBundle || accounts.length > 0;
+  const otherKnown = accounts.some(a =>
+    !currentBundle || a.custody !== currentBundle.custody);
   const creating = wantsCreate() && !createdInFlow;
   const choosing = selectChooser && !selectChooserDone;
   const choosingAny = choosing || switchChooser;
-  $("unlock").style.display = "block";
-  // Intent decides hierarchy. Sign-in intent: account rows lead,
-  // Create is a quiet row, never primary. Create intent: Create
-  // leads. Signed-out first run: Create leads.
-  $("create").style.display = (creating || choosingAny || !known) ? "" : "none";
-  $("create").className = choosingAny ? "secondary" : "";
-  $("recoverRow").style.display = choosingAny ? "" : "none";
+  // Two doors only. Intent decides hierarchy: create intent and
+  // first run lead with Create; sign-in leads with the existing
+  // account. Recovery and bringing an ID from another device are
+  // one collapsed Other ways path, never extra chooser buttons.
+  $("create").style.display = sdkStage === "passkey" ? "none" : "";
+  $("create").className = (creating || !known) ? "" : "secondary";
+  $("create").textContent = "Create a new ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
-  $("create").textContent = known
-    ? "Create a new ID" : "Create my Hyperpass ID";
   $("ftueNote").style.display = choosingAny ? "none" : "";
   $("ftueNote").textContent = creating
     ? "A separate ID with its own passkey. Your existing ID stays as it is."
     : known ? "Pick an account, or create a separate new ID."
     : "One ID for every app, protected by your passkey.";
-  $("unlock").textContent = creating
-    ? "Use existing ID instead"
-    : choosingAny ? "Pick existing passkey"
-    : known ? "Continue with passkey" : "I already have a Hyperpass ID";
-  $("unlock").className = (choosingAny || creating || !known) ? "secondary" : "";
-  $("haveElsewhere").style.display = (known || creating) ? "none" : "";
-  $("otherWays").style.display =
-    ((sdkReq && sdkStage !== "account-options" && !siteUnlockWait) ||
-     creating || choosingAny)
-    ? "none" : "";
-  $("otherWays").querySelector("summary").textContent =
-    choosingAny ? "Recover account" : "Other ways in";
+  // Known account rows are the Use existing path in the chooser;
+  // a separate Pick passkey button would duplicate them. With no
+  // known account, Use existing opens the passkey picker.
+  $("unlock").style.display =
+    choosingAny && accounts.length ? "none" : "block";
+  $("unlock").textContent = creating || !known || otherKnown
+    ? "Use existing ID" : "Continue with passkey";
+  $("unlock").className =
+    (known && !creating) || (choosingAny && !accounts.length)
+      ? "" : "secondary";
+  $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
+  $("otherWays").querySelector("summary").textContent = "Other ways in";
   $("startTitle").innerHTML = creating || choosingAny ? ""
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
@@ -2621,7 +2629,8 @@ async function saveProfileSettings() {
     // Sign with this device's signer (profile scope 11). If it has
     // expired or lost the scope, custody confirmation renews it;
     // the app that opened Settings never gets signing power.
-    let signerOk = !!(session.signerSeed && session.signerPub);
+    let signerOk = !!(session.signerSeed && session.signerPub &&
+      session.deviceSignerLive !== false);
     if (signerOk) {
       try {
         const live = (await readSigners(session.fid)).signers || [];
@@ -2635,9 +2644,11 @@ async function saveProfileSettings() {
         return fail("Profile not saved. Permission was not renewed.");
       if (!(await requireCustody()))
         return fail("Profile not saved. Passkey confirmation did not finish.");
-      await ensureDeviceSigner(session);
-      if (!session.signerSeed || !session.signerPub)
-        return fail("Profile not saved. This device could not renew its permission.");
+      await ensureDeviceSigner(session,
+        { say: text => { note.textContent = text; } });
+      if (!session.signerSeed || !session.signerPub ||
+          session.deviceSignerLive === false)
+        return fail("Profile not saved. This device could not renew its permission yet. Wait a minute and save again.");
     }
     note.textContent = "Saving your profile…";
     for (const [type, value, label] of fields) {
@@ -2700,7 +2711,8 @@ async function saveProfileSettings() {
 // the Profile editor accepts any https link later.
 async function writeProfileUrl(url, say) {
   if (!session || !session.fid) throw new Error("unlock your account first");
-  let signerOk = !!(session.signerSeed && session.signerPub);
+  let signerOk = !!(session.signerSeed && session.signerPub &&
+      session.deviceSignerLive !== false);
   if (signerOk) {
     try {
       const live = (await readSigners(session.fid)).signers || [];
@@ -2713,9 +2725,10 @@ async function writeProfileUrl(url, say) {
     if (!session.custodyPriv)
       throw new Error("this device's permission to edit your profile " +
         "has expired; save your profile once to renew it");
-    await ensureDeviceSigner(session);
-    if (!session.signerSeed || !session.signerPub)
-      throw new Error("this device could not renew its profile permission");
+    await ensureDeviceSigner(session, { say });
+    if (!session.signerSeed || !session.signerPub ||
+        session.deviceSignerLive === false)
+      throw new Error("this device could not renew its profile permission yet");
   }
   if (say) say("Setting your profile link to your site…");
   await submitWithRateWait((await H.buildUserData({ network: NETWORK,
@@ -2940,20 +2953,40 @@ function siteSignals(name) {
 }
 function renderSettingsSite() {
   const link = $("settingsSiteLink"), plain = $("settingsSiteAddrPlain"),
-    note = $("settingsSiteNote"), publish = $("settingsPublishSite");
+    note = $("settingsSiteNote"), publish = $("settingsPublishSite"),
+    details = $("settingsSiteDetails"),
+    summaryMeta = $("settingsSiteSummaryMeta");
   if (!link) return;
   const name = $("siteName").value;
   const derived = name && name.startsWith("k51");
+  // Completed setup disappears: published site + profile URL
+  // pointing at it collapses to a quiet Site summary. Anything
+  // still needing action stays open. Only auto-toggle on the
+  // state change, and never slam shut mid-interaction.
+  const setComplete = (complete, meta) => {
+    if (summaryMeta) summaryMeta.textContent = meta || "";
+    if (!details) return;
+    if (details.dataset.complete !== String(!!complete)) {
+      details.dataset.complete = String(!!complete);
+      details.open = !complete;
+    }
+  };
   link.style.display = "none"; plain.style.display = "none";
   publish.style.display = "none";
   $("settingsSiteState").style.display = "none";
   $("settingsSetProfileUrl").style.display = "none";
-  if (!session) { note.textContent = "Unlock your account to see your site."; return; }
+  note.style.display = "";
+  if (!session) {
+    setComplete(false, "");
+    note.textContent = "Unlock your account to see your site.";
+    return;
+  }
   $("settingsSiteSetup").style.display = "none";
   $("settingsSiteUnlock").style.display = "none";
   if (!derived) {
+    setComplete(false, "");
     if (session.entropyKnown && !session.entropy && !siteDerivation()) {
-      note.textContent = "This account was created before site keys. Set up your site key once; it is derived from your account key, so recovery restores the same address.";
+      note.textContent = "Set up your site key once. Recovery restores the same address.";
       $("settingsSiteSetup").style.display = "";
     } else {
       note.textContent = "Unlock with your passkey to see your site address.";
@@ -2964,15 +2997,17 @@ function renderSettingsSite() {
   }
   renderSettingsBackupRow();
   if (siteRecordError) {
+    setComplete(false, truncSiteName(name));
     plain.textContent = truncSiteName(name); plain.style.display = "block";
-    note.textContent = "Could not check whether your site is published. Try again in a moment.";
+    note.textContent = "Could not check whether your site is published.";
     return;
   }
   if (!siteRecord) {
+    setComplete(false, truncSiteName(name));
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = profileCompleteNow()
-      ? "Not published yet. This is your permanent address. Publish the starter page to make your link live."
-      : "Not published yet. Finish your profile first; your site will use that name.";
+      ? "Not published yet."
+      : "Not published yet. Finish your profile first.";
     publish.textContent = profileCompleteNow()
       ? "Publish starter page" : "Complete profile first";
     publish.style.display = "";
@@ -2994,18 +3029,21 @@ function renderSettingsSite() {
   const stateEl = $("settingsSiteState");
   stateEl.textContent = sig.marked ? "You marked adopted"
     : sig.updated ? "Site updated since starter" : "";
-  stateEl.style.display = stateEl.textContent ? "" : "none";
-  $("settingsSetProfileUrl").style.display =
-    (currentProfile()?.url || "") === siteLinkUrl(name) ? "none" : "";
-  note.textContent = sig.marked
-    ? "Your site is live."
-    : sig.updated
-    ? "Your site is live. It has changed since the starter page; " +
-      "we cannot tell from here whether Croptop adoption finished."
-    : isHelloRecord()
-    ? "Your site is live. This starter page holds your address until you publish your own site."
-    : "Your site is live.";
-  if (profileLinkNote) note.textContent += profileLinkNote;
+  const profileUrl = currentProfile()?.url || "";
+  const profileUrlSet = profileUrl === siteLinkUrl(name);
+  setComplete(profileUrlSet,
+    [display, truncSiteName(name)].filter(Boolean).join(" · "));
+  stateEl.style.display =
+    stateEl.textContent && !profileUrlSet ? "" : "none";
+  $("settingsSetProfileUrl").style.display = profileUrlSet ? "none" : "";
+  if (profileUrlSet) profileLinkNote = "";
+  note.textContent = profileUrlSet ? ""
+    : profileLinkNote ? profileLinkNote.trim()
+    : profileUrl ? "Your profile link points elsewhere."
+    : isHelloRecord() && !sig.updated && !sig.marked
+    ? "Starter page live."
+    : "";
+  note.style.display = note.textContent ? "" : "none";
   if (isHelloRecord() && !sig.updated && !sig.marked) {
     publish.textContent = profileCompleteNow()
       ? "Update starter page" : "Complete profile first";
@@ -3383,41 +3421,102 @@ async function bundleFromKeys(custodyPriv, entropy) {
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
 function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
-async function ensureDeviceSigner(s) {
+async function ensureDeviceSigner(s, opts) {
   if (!s || !s.custodyPriv) return s;
+  const deferMint = !!(opts && opts.deferMint);
   const key = deviceSignerKey(s.custody);
   let local = null;
   try { local = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
-  if (!local || !local.seed || !local.pub) {
+  const hadLocal = !!(local && local.seed && local.pub);
+  if (!hadLocal) {
     const seed = A.rand(32), kp = await A.signerKeys(seed);
     local = { seed: A.hex(seed), pub: A.hex(kp.pub), exp: 0,
+      pending: true,
       created: new Date().toISOString(), label: navigator.userAgent.slice(0, 80) };
     try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
   }
   const legacySeed = s.signerSeed, legacyPub = s.signerPub;
   s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
+  s.deviceSignerLive = false;
+  s.deviceSignerDeferred = false;
   if (!s.fid) return s;
+  // Private/partitioned unlock during an app connect must not burn
+  // the one KEY_ADD/minute slot on a throwaway device signer before
+  // the app signer (or an existing sealed permission) is checked.
+  // The pending seed is persisted, so a later action that truly
+  // needs this device signer resumes the same pub, never a new one.
+  if (deferMint && (!hadLocal ||
+      (local.pending && local.retryAt && local.retryAt > Date.now()))) {
+    s.deviceSignerDeferred = true;
+    log("device signer deferred until needed; app permission first");
+    return s;
+  }
   try {
-    const live = (await readSigners(s.fid)).signers || [];
-    const mine = live.find(x => x.key === local.pub);
+    let live = (await readSigners(s.fid)).signers || [];
+    let mine = live.find(x => x.key === local.pub);
     if (mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now() + 86400000)) {
       local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
+      delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
       try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      s.deviceSignerLive = true;
       log("device signer active " + local.pub.slice(0,10) + "…");
       return s;
     }
+    if (deferMint) {
+      local.pending = true;
+      try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      s.deviceSignerDeferred = true;
+      log("device signer deferred until needed; app permission first");
+      return s;
+    }
+    if (local.pending && local.retryAt && local.retryAt > Date.now()) {
+      // Resume the same pending signer after only the remaining
+      // network-limit window, with plain progress when a caller
+      // is waiting on it (profile save).
+      while (Date.now() < local.retryAt) {
+        const remain = Math.ceil((local.retryAt - Date.now()) / 1000);
+        if (opts && opts.say) opts.say(
+          "The network allows one update per minute. Waiting " +
+          remain + " seconds, then finishing setup… Keep this page open.");
+        await sleep(Math.min(500, Math.max(50, local.retryAt - Date.now())));
+      }
+      live = (await readSigners(s.fid)).signers || [];
+      mine = live.find(x => x.key === local.pub);
+      if (mine && (!mine.expiresAt || mine.expiresAt > Date.now() / 1000)) {
+        local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
+        delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
+        try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+        s.deviceSignerLive = true;
+        return s;
+      }
+    }
     log("minting device signer for this device and browser…");
+    local.pending = true;
+    local.lastAttemptAt = Date.now();
+    delete local.retryAt;
+    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
     await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: s.custodyPriv,
       signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
       scopes: DEVICE_SCOPES, ttl: 7 * 86400,
       nonce: Math.floor(Date.now() / 1000) })).message);
     local.exp = Date.now() + 30 * 86400000;
+    delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
     try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    s.deviceSignerLive = true;
     log("device signer minted " + local.pub.slice(0,10) + "…");
   } catch (e) {
+    if (/rate_limit|rate limited|429/i.test(String(e.message || e))) {
+      local.pending = true;
+      local.lastAttemptAt = local.lastAttemptAt || Date.now();
+      local.retryAt = local.lastAttemptAt +
+        (e.retryAfterMs || window.__hpRateWaitMs || 65000);
+      try { localStorage.setItem(key, JSON.stringify(local)); } catch (err) {}
+    }
+    s.deviceSignerDeferred = true;
     log("device signer deferred: " + e.message);
     if (legacySeed && legacyPub && A.hex(legacyPub) !== local.pub) {
       s.signerSeed = legacySeed; s.signerPub = legacyPub;
+      s.deviceSignerLive = null; // legacy signer liveness unknown here
       log("using legacy shared signer until device signer can be minted");
     }
   }
@@ -3471,7 +3570,10 @@ async function sessionFromBundle(plain, meta) {
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
            siteName: meta.siteName || null, siteDerivation: meta.siteDerivation || null };
-  return ensureDeviceSigner(s);
+  // App connect first: an existing sealed permission may need no
+  // KEY_ADD at all, and a new app signer gets the rate-limit slot.
+  return ensureDeviceSigner(s,
+    { deferMint: !!(sdkReq && sdkReq.type === "identity.read") });
 }
 
 $("create").onclick = async () => {
@@ -3594,7 +3696,7 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
     showPanel("stepStart"); showStep();
     if (typeof isInAppBrowser === "function" && isInAppBrowser()) {
       $("startHint").textContent =
-        "No passkey found here. Bring your account from another device, open this in your browser, or use recovery below. Creating a new account makes a second FID.";
+        "No passkey found here. Open this in your browser, or use Other ways in to bring your ID from another device or recover it. Creating a new account makes a second FID.";
       $("stranded").style.display = "block";
     } else {
       $("startHint").textContent = "";
@@ -3616,12 +3718,22 @@ $("unlock").onclick = () => {
   if (wantsCreate() && !createdInFlow) {
     localCreateIntent = false;
     if (sdkReq) sdkReq.prompt = "select_account";
+    if (knownAccounts().length) { switchAccount(); return; }
     showStep();
     if (session && session.fid) { handleSdkReq(); return; }
+  } else if (!switchChooser) {
+    // Use existing with more than the current account known opens
+    // the chooser; Continue with passkey unlocks the one account.
+    const current = load();
+    if (knownAccounts().some(a =>
+      !current || a.custody !== current.custody)) {
+      switchAccount(); return;
+    }
   }
   unlockWithPasskey();
 };
 $("haveElsewhere").onclick = () => {
+  $("otherWays").open = false;
   $("stranded").style.display = "block";
   $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
   $("bringAccount").click();
@@ -3658,22 +3770,12 @@ function fetchAccountProfiles(accounts) {
 function renderAccountSwitch() {
   const box = $("accountSwitch"); if (!box) return;
   rememberAccount(load());
-  const current = load();
   const choosingAny = switchChooser || selectChooser;
   box.innerHTML = "";
-  if (!choosingAny || (wantsCreate() && !createdInFlow)) {
-    const oldBring = $("bringRow"); if (oldBring) oldBring.remove();
-    const others = knownAccounts()
-      .filter(a => !current || a.custody !== current.custody);
-    $("switchAccount").style.display =
-      (wantsCreate() && !createdInFlow) ||
-      (!current && !knownAccounts().length) || !others.length ? "none" : "";
-    return;
-  }
-  $("switchAccount").style.display = "none";
+  if (!choosingAny || (wantsCreate() && !createdInFlow)) return;
   // Signed-in account first and primary: Continue as <name>.
-  // Other known accounts are selectable rows. Create, passkey
-  // picker, and recovery are quiet rows below (in showStep).
+  // Other known accounts are selectable rows. Create is the only
+  // other door; recovery and another device live in Other ways.
   const accounts = knownAccounts().slice().sort((x, y) =>
     ((session && y.custody === session.custody) ? 1 : 0) -
     ((session && x.custody === session.custody) ? 1 : 0));
@@ -3728,17 +3830,6 @@ function renderAccountSwitch() {
     };
     box.appendChild(b);
   });
-  const oldBring = $("bringRow"); if (oldBring) oldBring.remove();
-  const bring = document.createElement("button");
-  bring.id = "bringRow";
-  bring.className = "secondary";
-  bring.textContent = "Use an account from another device";
-  bring.onclick = () => {
-    $("stranded").style.display = "block";
-    $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
-    $("bringAccount").click();
-  };
-  $("recoverRow").insertAdjacentElement("afterend", bring);
 }
 function startCreateNew() {
   localCreateIntent = true; createdInFlow = false; switchChooser = false;
@@ -3756,13 +3847,6 @@ function switchAccount() {
   showPanel("stepStart"); showStep(); renderAccountSwitch();
   sdkReady();
 }
-$("recoverRow").onclick = () => {
-  $("otherWays").style.display = "";
-  $("otherWays").open = true;
-  $("otherWays").scrollIntoView({ behavior: "smooth", block: "center" });
-  $("code").focus();
-};
-$("switchAccount").onclick = switchAccount;
 $("menuSwitch").onclick = switchAccount;
 $("settingsSwitch").onclick = switchAccount;
 async function requireCustody(expectedCustody) {
@@ -3882,8 +3966,22 @@ async function relay(path, opts) {
 async function uploadBundle(rec) {
   try {
     if (!session || !session.signerSeed) throw new Error("no signer session to authorize bundle write");
+    // rec.signerPub is the bundle's authorization anchor, not this
+    // browser's device signer. Private/partitioned unlock mints or
+    // defers a fresh device signer; overwriting the anchor with it
+    // made the relay reject every upload as signer mismatch. Keep
+    // the anchor, sign with the live device signer (the relay
+    // verifies any live full-scope signer), and skip the upload
+    // entirely while this device signer is still deferred/unlive.
+    if (rec.signerPub && session.signerPub &&
+        A.hex(session.signerPub) !== rec.signerPub &&
+        session.deviceSignerLive === false) {
+      log("relay bundle unchanged; this browser's signer is not set up yet");
+      return;
+    }
     rec.updatedAt = Date.now();
-    if (session.signerPub) rec.signerPub = A.hex(session.signerPub);
+    if (!rec.signerPub && session.signerPub)
+      rec.signerPub = A.hex(session.signerPub);
     const recJson = JSON.stringify(rec);
     const digest = A.hex(new Uint8Array(await crypto.subtle.digest("SHA-256", A.enc.encode(recJson))));
     const statement = "hyperpass-bundle-v1 cid=" + rec.credentialId + " sha256=" + digest;
@@ -5425,7 +5523,8 @@ $("bringAccount").onclick = async () => {
     localStorage.removeItem("hs-session");
     setSession(await ensureDeviceSigner({ custodyPriv: A.unhex(data.keys.custodyPriv),
       signerSeed: null, entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
-      custody: data.rec.custody, signerPub: null, fid: data.rec.fid }), "pairing");
+      custody: data.rec.custody, signerPub: null, fid: data.rec.fid },
+      { deferMint: !!(sdkReq && sdkReq.type === "identity.read") }), "pairing");
     log("account added to this device as FID " + data.rec.fid);
     $("bringAccount").disabled = false;
     showPanel("stepPairDone");
@@ -5634,7 +5733,8 @@ if (location.hash.startsWith("#pair=")) {
         entropy: data.keys.entropy ? A.unhex(data.keys.entropy) : null,
         custody: data.rec.custody,
         signerPub: data.rec.signerPub ? A.unhex(data.rec.signerPub) : null,
-        fid: data.rec.fid }), "pairing");
+        fid: data.rec.fid },
+      { deferMint: !!(sdkReq && sdkReq.type === "identity.read") }), "pairing");
       log("paired as FID " + data.rec.fid);
       showPanel("stepPairDone");
     } catch (e) { log("pairing failed: " + e.message); }
