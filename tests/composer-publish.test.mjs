@@ -44,6 +44,52 @@ const existing = await loadExistingSite(async url => {
 assert.deepEqual(existing.assets.get(BINDING), bindingBytes,
   "binding preserved on load");
 
+// Kevin's ag4vz site: binding exists, succession does not, and
+// crop.top's 404 carries no CORS header, so the browser fetch
+// throws instead of returning 404. Succession is optional: load
+// must succeed with the binding preserved.
+const cors404 = await loadExistingSite(async url => {
+  if (url.endsWith("/planet.json")) return Response.json(planet);
+  if (url.endsWith(BINDING))
+    return new Response(bindingBytes, { status: 200 });
+  throw new TypeError("Failed to fetch");
+}, key.ipnsName);
+assert.deepEqual(cors404.assets.get(BINDING), bindingBytes,
+  "CORS-masked succession 404 does not refuse the load");
+assert.equal(cors404.assets.has(IDENTITY_FILES[1]), false,
+  "absent succession stays absent");
+
+// Transient succession failure retries and preserves the file.
+let successionTries = 0;
+const successionBytes = new TextEncoder().encode("succession-fixture");
+const retried = await loadExistingSite(async url => {
+  if (url.endsWith("/planet.json")) return Response.json(planet);
+  if (url.endsWith(BINDING))
+    return new Response(bindingBytes, { status: 200 });
+  if (++successionTries === 1)
+    return new Response("bad gateway", { status: 502 });
+  return new Response(successionBytes, { status: 200 });
+}, key.ipnsName);
+assert.deepEqual(retried.assets.get(IDENTITY_FILES[1]), successionBytes,
+  "transient succession failure retried and preserved");
+
+// Binding unreadable on a bound site refuses plainly; on an
+// unbound site it loads (the push is the only thing at risk, and
+// a refusal there keeps the draft).
+const bindingDown = bound => async url => {
+  if (url.endsWith("/planet.json")) return Response.json(planet);
+  if (url.includes("/api/host-keys/"))
+    return Response.json({ ipns: key.ipnsName, bound });
+  throw new TypeError("Failed to fetch");
+};
+await assert.rejects(
+  loadExistingSite(bindingDown(true), key.ipnsName),
+  /identity file.*could not be loaded.*draft is still saved/s,
+  "bound site with unreadable binding refuses");
+const unbound = await loadExistingSite(bindingDown(false), key.ipnsName);
+assert.equal(unbound.assets.has(BINDING), false,
+  "unbound site loads without a binding");
+
 // renderSite keeps it in the folder that gets hashed and pushed.
 const bundle = new Map([["planet.json",
   new TextEncoder().encode(JSON.stringify({ articles: [] }))]]);

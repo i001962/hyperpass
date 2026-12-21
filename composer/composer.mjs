@@ -322,7 +322,7 @@ export const IDENTITY_FILES = [
 
 // Read the live site back so edits start from what is published.
 // Returns null when nothing is published yet.
-export async function loadExistingSite(fetchFn, ipns) {
+export async function loadExistingSite(fetchFn, ipns, origin = ORIGIN) {
   let planet;
   try {
     const r = await fetchFn(siteUrl(ipns) + "planet.json",
@@ -332,21 +332,52 @@ export async function loadExistingSite(fetchFn, ipns) {
   } catch { return null; }
   if (!planet || !Array.isArray(planet.articles)) return null;
   const assets = new Map();
-  for (const path of IDENTITY_FILES) {
-    let r;
-    try {
-      r = await fetchFn(siteUrl(ipns) + path, { cache: "no-store" });
-    } catch {
-      throw new Error("Your published site identity file (" + path +
-        ") could not be loaded, so publishing now could be refused. " +
-        "Check your connection and sign in again.");
+  // Identity files: binding.cbor is the one the host enforces, and
+  // only on a bound site. succession.cbor is optional (most sites
+  // never rotate keys, so it simply does not exist). A missing file
+  // is hard to tell from a network failure in the browser: crop.top
+  // serves the file with CORS headers but its 404 has none, so the
+  // fetch throws instead of returning 404. So: retry once for a
+  // transient failure, treat succession as absent if it still will
+  // not load, and refuse only when the host says the site is bound
+  // and the binding itself cannot be read.
+  const fetchIdentity = async path => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = await fetchFn(siteUrl(ipns) + path,
+          { cache: "no-store" });
+        if (r.ok) return new Uint8Array(await r.arrayBuffer());
+        if (r.status === 404) return null;
+      } catch { /* CORS-masked 404 or transient; retry once */ }
     }
-    if (r.ok)
-      assets.set(path, new Uint8Array(await r.arrayBuffer()));
-    else if (r.status !== 404)
+    return undefined; // could not load; caller decides
+  };
+  for (const path of IDENTITY_FILES) {
+    const bytes = await fetchIdentity(path);
+    if (bytes) { assets.set(path, bytes); continue; }
+    if (bytes === null) continue; // absent, fine for both files
+    if (!path.endsWith("binding.cbor")) continue; // succession optional
+    // Binding unreadable: only a bound host will refuse the push.
+    let bound = false;
+    try {
+      const r = await fetchFn(origin + "/api/host-keys/" + ipns);
+      if (r.ok) bound = !!(await r.json()).bound;
+    } catch { /* unknown; push refusal keeps the draft safe */ }
+    if (bound) {
+      // One alternate-gateway try before refusing.
+      try {
+        const r = await fetchFn("https://" + ipns +
+          ".ipns.dweb.link/" + path, { cache: "no-store" });
+        if (r.ok) {
+          assets.set(path, new Uint8Array(await r.arrayBuffer()));
+          continue;
+        }
+      } catch { /* fall through to the plain refusal */ }
       throw new Error("Your published site identity file (" + path +
-        ") could not be loaded (" + r.status + "), so publishing " +
-        "now could be refused. Check your connection and sign in again.");
+        ") could not be loaded, so publishing now would be refused. " +
+        "Check your connection and sign in again. Your draft is " +
+        "still saved on this phone.");
+    }
   }
   for (const article of planet.articles) {
     for (const name of article.attachments || []) {
