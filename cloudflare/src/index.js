@@ -394,11 +394,16 @@ export default {
           }
           return json(200, { status: rec.status, app: rec.app, context: rec.context,
             postId: rec.postId, scopes: rec.scopes, pubkey: rec.pubkey,
-            ...(rec.status === "approved" ? { fid: rec.fid } : {}) });
+            ...(rec.status === "approved" || rec.status === "fresh-signer"
+              ? { fid: rec.fid } : {}) });
         }
         if (request.method === "POST") {
           const body = await readJson(request);
-          const status = body.status === "approved" ? "approved" : "denied";
+          // fresh-signer: approver's account switched and this
+          // signer key is claimed by another account; the app must
+          // mint a fresh signer and request again.
+          const status = ["approved", "fresh-signer"].includes(body.status)
+            ? body.status : "denied";
           const rec = await stub.pairingDecide(status, body.fid);
           return json(200, { status: rec ? rec.status : "expired" });
         }

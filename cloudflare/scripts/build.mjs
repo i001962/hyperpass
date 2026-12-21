@@ -26,6 +26,8 @@ for (const asset of assets) {
 }
 await cp(path.join(root, "brand"), path.join(publicDir, "brand"),
   { recursive: true });
+await cp(path.join(root, "composer"), path.join(publicDir, "composer"),
+  { recursive: true });
 await cp(path.join(root, "site-starter"), path.join(publicDir, "site-starter"),
   { recursive: true }).catch(() => {}); // binary assets may be absent in git; auth falls back to gateway source
 await mkdir(path.join(publicDir, ".well-known"), { recursive: true });

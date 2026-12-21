@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "352d27f63be924c450969651eb23cb959c832f8a13d01aa7f5f501e0804ec050";
+  let authHash = "a1bb30b711cceafa9b1bb277e01d5071eca968f169243e74d63181bdc5c303da";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -765,8 +765,18 @@
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
         prompt: (opts && opts.prompt) || null });
-      try { localStorage.setItem(SESSION_KEY,
-        JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
+      try {
+        // Account switch: drop the previous account's stored
+        // session (sealed signer leaf, site delegation) before
+        // storing the new one, so no request can ever carry a
+        // leaf minted for the old FID.
+        const prev = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+        if (prev && prev.identity && identity &&
+            String(prev.identity.fid) !== String(identity.fid))
+          localStorage.removeItem(SESSION_KEY);
+        localStorage.setItem(SESSION_KEY,
+          JSON.stringify({ origin, identity, at: Date.now() }));
+      } catch (e) {}
       emitChange();
       return identity;
     },

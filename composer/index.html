@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your site</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    margin: 0 auto; padding: 16px; max-width: 560px;
+    line-height: 1.45;
+  }
+  h1 { font-size: 1.5rem; margin: 8px 0 4px; }
+  h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+  p { margin: 6px 0; }
+  .quiet { opacity: .75; font-size: .92rem; }
+  button {
+    font: inherit; padding: 12px 18px; border-radius: 999px;
+    border: 1px solid currentColor; background: none; color: inherit;
+    cursor: pointer; min-height: 48px;
+  }
+  button.primary {
+    background: #1a73e8; border-color: #1a73e8; color: #fff;
+    width: 100%; font-weight: 600;
+  }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type="text"], textarea {
+    font: inherit; width: 100%; padding: 12px; border-radius: 12px;
+    border: 1px solid #8888; background: transparent; color: inherit;
+  }
+  textarea { min-height: 180px; resize: vertical; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  #articles li { margin: 6px 0; }
+  #articles button {
+    width: 100%; text-align: left; border-radius: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #articles button.current { border-color: #1a73e8; font-weight: 600; }
+  #attachments li {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 8px; padding: 6px 0;
+  }
+  #attachments button { min-height: 40px; padding: 6px 12px; }
+  #log li { padding: 4px 0; font-size: .95rem; }
+  #log li.bad { color: #c5221f; }
+  @media (prefers-color-scheme: dark) { #log li.bad { color: #f28b82; } }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row a { word-break: break-all; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Your site</h1>
+<p class="quiet">Write a post, add a photo, publish. Your site address
+stays yours, and people can comment and follow from the page.</p>
+
+<section id="signinBox">
+  <p><button id="signin" class="primary">Sign in with Hyperpass</button></p>
+  <p class="quiet">Signing in asks Hyperpass to let this app publish
+  your site. Your site key stays with your account; this app never
+  sees it. You can take the permission back in Hyperpass settings.</p>
+</section>
+
+<section id="editorBox" hidden>
+  <p id="who" class="quiet"></p>
+  <p class="row">Your site: <a id="siteLink" href="#" target="_blank"
+    rel="noopener"></a></p>
+
+  <label for="siteName">Site name</label>
+  <input id="siteName" type="text" autocomplete="off">
+
+  <h2>Posts</h2>
+  <ul id="articles"></ul>
+  <p><button id="newPost">New post</button></p>
+
+  <div id="postEditor" hidden>
+    <label for="title">Title</label>
+    <input id="title" type="text" autocomplete="off"
+      placeholder="Give it a title">
+    <label for="body">Post</label>
+    <textarea id="body"
+      placeholder="Write here. Blank line starts a new paragraph."></textarea>
+    <label for="image">Add an image (up to 2 MB)</label>
+    <input id="image" type="file" accept="image/*">
+    <ul id="attachments"></ul>
+  </div>
+
+  <p style="margin-top:24px">
+    <button id="publish" class="primary">Publish</button></p>
+  <p id="shareBox" class="row" hidden>
+    <span>Share your site:</span>
+    <a id="shareLink" href="#" target="_blank" rel="noopener"></a>
+    <button id="copyShare">Copy link</button>
+  </p>
+</section>
+
+<h2>What happened</h2>
+<ul id="log"></ul>
+
+<script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
+<script type="module">
+import {
+  ORIGIN, connectComposer, createArticle, loadExistingSite,
+  loadOrCreateIncrementor, loadStarterBundle, publishSite, renderSite,
+  safeAttachmentName, siteUrl, starterAssets, starterPlanet,
+  validateImage,
+} from "./composer.mjs";
+
+const $ = id => document.getElementById(id);
+const mock = window.__SITE_COMPOSER_MOCK__ || null;
+const sdk = () => (mock && mock.sdk) || window.Hyperpass;
+const fetchFn = (mock && mock.fetch) || ((...a) => fetch(...a));
+
+let identity = null, incrementor = null, starter = null, bundle = null;
+let planet = null, assets = new Map(), currentId = null;
+
+function log(text, bad = false) {
+  const li = document.createElement("li");
+  li.textContent = text;
+  if (bad) li.className = "bad";
+  $("log").appendChild(li);
+}
+
+const current = () =>
+  planet && planet.articles.find(a => a.id === currentId);
+
+function saveDraft() {
+  if (!identity || !planet) return;
+  try {
+    localStorage.setItem("site-composer-draft", JSON.stringify({
+      ipns: identity.sitePublish.ipns, planet, savedAt: Date.now(),
+    }));
+    const saved = {};
+    for (const [path, bytes] of assets) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      saved[path] = btoa(bin);
+    }
+    localStorage.setItem("site-composer-draft-assets", JSON.stringify(saved));
+  } catch {
+    log("This draft is too big to save on this phone. " +
+      "Publish before you close the page.");
+  }
+}
+
+function loadDraft(ipns) {
+  try {
+    const draft = JSON.parse(localStorage.getItem("site-composer-draft") || "null");
+    if (!draft || draft.ipns !== ipns || !draft.planet) return null;
+    const saved = JSON.parse(
+      localStorage.getItem("site-composer-draft-assets") || "{}");
+    const draftAssets = new Map();
+    for (const [path, b64] of Object.entries(saved)) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      draftAssets.set(path, bytes);
+    }
+    return { planet: draft.planet, assets: draftAssets };
+  } catch { return null; }
+}
+
+function renderArticles() {
+  const list = $("articles");
+  list.innerHTML = "";
+  for (const article of planet.articles) {
+    const li = document.createElement("li");
+    const btn = document.createElement("button");
+    btn.textContent = article.title || "(no title yet)";
+    if (article.id === currentId) btn.className = "current";
+    btn.onclick = () => { currentId = article.id; renderAll(); };
+    li.appendChild(btn);
+    list.appendChild(li);
+  }
+  const article = current();
+  $("postEditor").hidden = !article;
+  if (article) {
+    if ($("title").value !== (article.title || ""))
+      $("title").value = article.title || "";
+    if ($("body").value !== (article.content || ""))
+      $("body").value = article.content || "";
+    const list2 = $("attachments");
+    list2.innerHTML = "";
+    for (const name of article.attachments || []) {
+      const li = document.createElement("li");
+      const span = document.createElement("span");
+      span.textContent = name;
+      const rm = document.createElement("button");
+      rm.textContent = "Remove";
+      rm.onclick = () => {
+        article.attachments =
+          article.attachments.filter(n => n !== name);
+        assets.delete(article.id + "/" + name);
+        saveDraft(); renderAll();
+      };
+      li.append(span, rm);
+      list2.appendChild(li);
+    }
+  }
+}
+
+function renderAll() {
+  $("siteName").value = planet.name || "";
+  renderArticles();
+}
+
+$("siteName").addEventListener("input", e => {
+  if (planet) { planet.name = e.target.value; saveDraft(); }
+});
+$("title").addEventListener("input", e => {
+  const a = current();
+  if (a) { a.title = e.target.value; saveDraft(); renderArticles(); }
+});
+$("body").addEventListener("input", e => {
+  const a = current();
+  if (a) { a.content = e.target.value; saveDraft(); }
+});
+$("newPost").onclick = () => {
+  const article = createArticle({});
+  planet.articles.unshift(article);
+  currentId = article.id;
+  saveDraft(); renderAll();
+  $("title").focus();
+};
+$("image").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  const article = current();
+  if (!file || !article) return;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const name = safeAttachmentName(file.name);
+    validateImage(name, bytes);
+    assets.set(article.id + "/" + name, bytes);
+    article.attachments = [...new Set(
+      [...(article.attachments || []), name])];
+    saveDraft(); renderAll();
+    log("Added image " + name + ".");
+  } catch (err) {
+    log(err.message || String(err), true);
+  }
+});
+
+$("signin").onclick = async () => {
+  const btn = $("signin");
+  btn.disabled = true;
+  try {
+    if (!sdk()) throw new Error(
+      "Hyperpass did not load. Check your connection and reload.");
+    incrementor = await loadOrCreateIncrementor(localStorage);
+    log("Signing in…");
+    identity = await connectComposer(sdk(), incrementor);
+    const ipns = identity.sitePublish && identity.sitePublish.ipns;
+    if (!ipns) throw new Error(
+      "Hyperpass signed you in but did not name a site. " +
+      "Allow site publishing and try again.");
+    $("who").textContent = "Signed in. Your posts publish to your " +
+      "own site address.";
+    const link = $("siteLink");
+    link.href = siteUrl(ipns);
+    link.textContent = siteUrl(ipns);
+    $("signinBox").hidden = true;
+    $("editorBox").hidden = false;
+
+    log("Loading your site…");
+    starter = (mock && mock.starter) ||
+      await import(ORIGIN + "/site-starter.js");
+    bundle = await loadStarterBundle(fetchFn, ORIGIN, starter);
+
+    const draft = loadDraft(ipns);
+    const existing = await loadExistingSite(fetchFn, ipns);
+    if (draft) {
+      planet = draft.planet;
+      assets = new Map([...(existing ? existing.assets : []),
+        ...draft.assets]);
+      log("Picked up your saved draft on this phone.");
+    } else if (existing) {
+      planet = existing.planet;
+      assets = existing.assets;
+      log("Loaded your published site. Edit a post, or write a new one.");
+    } else {
+      planet = starterPlanet(bundle);
+      assets = starterAssets(bundle, planet);
+      log("Your site is ready to write. Publish when it looks right.");
+    }
+    if (!planet.articles.length)
+      planet.articles.push(createArticle({}));
+    currentId = planet.articles[0].id;
+    renderAll();
+  } catch (err) {
+    log(err.message || String(err), true);
+    btn.disabled = false;
+  }
+};
+
+$("publish").onclick = async () => {
+  const btn = $("publish");
+  btn.disabled = true;
+  try {
+    if (!identity || !planet || !bundle || !starter)
+      throw new Error("Sign in first, then publish.");
+    log("Building your site…");
+    const { files } = await renderSite({
+      starter, bundle, planet, assets,
+      ipns: identity.sitePublish.ipns, fid: identity.fid,
+    });
+    const { cid, root } = await starter.unixfsFolderCid(files);
+    const result = await publishSite({
+      sdk: sdk(), fetchFn, origin: ORIGIN, identity, incrementor,
+      files, cid, rootBlock: root && root.block, log,
+    });
+    localStorage.removeItem("site-composer-draft");
+    localStorage.removeItem("site-composer-draft-assets");
+    const share = $("shareLink");
+    share.href = result.shareUrl;
+    share.textContent = result.shareUrl;
+    $("shareBox").hidden = false;
+    log("Published. Your site is live at " + result.shareUrl +
+      " It can take a minute to show the new version.");
+  } catch (err) {
+    log(err.message || String(err), true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("copyShare").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("shareLink").href);
+    log("Link copied.");
+  } catch {
+    log("Copy did not work here. Long-press the link to copy it.", true);
+  }
+};
+</script>
+</body>
+</html>

@@ -357,7 +357,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1918";
+const APP_VERSION = "v2026.12.20-2055";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3728,12 +3728,16 @@ const BRIDGE_RESULT_TYPES = {
   "hyperpass:review": "hyperpass:result",
   "croptop:review": "croptop:result",
 };
-function bridgeResult(approved, fid) {
+function bridgeResult(approved, fid, reason) {
   if (!bridgeCtx) return;
   // Reply exact parent origin, stable account label = FID string.
+  // reason "fresh-signer": the requesting app's signer key is already
+  // claimed by a different account, so it must mint a fresh signer
+  // and ask again; approving the same key can never work.
   parent.postMessage({ type: bridgeCtx.resultType || "hyperpass:result",
     nonce: bridgeCtx.nonce,
-    approved: !!approved, account: fid ? String(fid) : "" },
+    approved: !!approved, account: fid ? String(fid) : "",
+    ...(reason ? { reason } : {}) },
     bridgeCtx.origin);
 }
 function validReturnUrl(raw) {
@@ -3776,14 +3780,33 @@ async function approvePairingSigner(id) {
   showPanel("stepPairing");
 }
 $("pairingApprove").onclick = async () => { try { await pairingApproveInner(); } catch (e) { log("pairing approve failed: " + e.message); $("pairingDone").style.display = "block"; $("pairingDone").textContent = "Approve failed: " + e.message; } };
+async function pairingFreshSigner(why) {
+  // The requesting app's signer key is already claimed by a
+  // different account (it approved under one FID, then the user
+  // switched). KEY_ADD of the same key for this FID can never
+  // land, so do not try: tell the app, through the relay status
+  // and the bridge result, to mint a fresh signer and ask again.
+  log("pairing signer " + String(pairingReq.pubkey).slice(0, 8) +
+    "… claimed by another account (" + why + "), fresh signer needed");
+  try {
+    await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
+      body: JSON.stringify({ status: "fresh-signer", fid: session.fid }) });
+  } catch (e) {}
+  $("pairingDone").style.display = "block";
+  $("pairingDone").textContent =
+    "That app's signer belongs to your other account. Go back and " +
+    "connect again; it will make a fresh signer for this account.";
+  if (bridgeCtx) bridgeResult(false, session.fid, "fresh-signer");
+  else pairingRedirect("fresh-signer", session.fid);
+}
 async function pairingApproveInner() {
   if (!pairingReq) return;
   if (!session || !session.fid) { log("unlock your account first"); showPanel("stepStart"); return; }
-  if (bridgeCtx && bridgeCtx.account &&
-      String(session.fid) !== String(bridgeCtx.account)) {
+  const priorAccount = bridgeCtx && bridgeCtx.account;
+  if (priorAccount && String(session.fid) !== String(priorAccount)) {
     // User switched account in this dialog: that is the point of
     // Use a different account. Adopt the new account for the result.
-    log("account switched in dialog: " + bridgeCtx.account + " -> " + session.fid);
+    log("account switched in dialog: " + priorAccount + " -> " + session.fid);
     bridgeCtx.account = session.fid;
   }
   // Reuse: if this signer key is already live for the account, skip
@@ -3796,13 +3819,45 @@ async function pairingApproveInner() {
       String(x.key).toLowerCase() === pairingReq.pubkey.toLowerCase() &&
       x.expiresAt * 1000 > Date.now());
   } catch (e) {}
+  if (!alreadyLive) {
+    // Claimed-by-other check before KEY_ADD: every other account
+    // this browser knows, plus the account the dialog started as.
+    // A signer key claimed by any of them can never be re-claimed
+    // for this FID; signal fresh-signer instead of failing onchain.
+    const others = new Set();
+    for (const a of knownAccounts()) if (a.fid) others.add(String(a.fid));
+    try {
+      const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
+      for (const v of Object.values(all)) if (v && v.fid) others.add(String(v.fid));
+    } catch (e) {}
+    if (priorAccount) others.add(String(priorAccount));
+    others.delete(String(session.fid));
+    for (const fid of others) {
+      try {
+        const live = await readSigners(fid);
+        if ((live.signers || []).some(x =>
+            String(x.key).toLowerCase() ===
+              pairingReq.pubkey.toLowerCase()))
+          return pairingFreshSigner("FID " + fid);
+      } catch (e) {}
+    }
+  }
   if (!alreadyLive && !(await requireCustody())) return;
   const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
-  if (!alreadyLive) await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
-    signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
-    scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
-    nonce: Math.floor(Date.now() / 1000),
-    envelopeSeed: session.signerSeed, envelopePub: session.signerPub })).message);
+  if (!alreadyLive) {
+    try {
+      await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
+        signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
+        scopes: pairingReq.scopes.map(x => typeMap[x]), ttl: 7 * 86400,
+        nonce: Math.floor(Date.now() / 1000),
+        envelopeSeed: session.signerSeed, envelopePub: session.signerPub })).message);
+    } catch (e) {
+      // Unknown other account claimed it first: same signal.
+      if (/claimed|different fid/i.test(e.message || ""))
+        return pairingFreshSigner("node said claimed");
+      throw e;
+    }
+  }
   const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
   labels[pairingReq.pubkey] = pairingReq.app + " pairing signer · " + new Date().toLocaleDateString();
   localStorage.setItem("hp-signer-labels", JSON.stringify(labels));

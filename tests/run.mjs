@@ -7,7 +7,8 @@ import { chromium } from "playwright-core";
 import crypto from "node:crypto";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml",
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
+  ".svg": "image/svg+xml",
   ".jpg": "image/jpeg", ".png": "image/png", ".css": "text/css" };
 const state = { submits: [], directSubmits: [], bundles: {}, signers: [], fid: 4294967999, submitMode: "ok", submitPlan: [], retryAfterSec: 1 };
 let failures = 0;
@@ -78,12 +79,22 @@ const server = http.createServer((req, res) => {
     return json({ active: true, anchorBlockHash: "11".repeat(32),
       anchorBlockHeight: 100, anchorWindow: 1024, minDifficultyBits: 4 });
   if (u.pathname === "/v1/nativeAccount") return json({ fid: String(state.fid) });
+  if (u.pathname.startsWith("/api/pairing-signer/")) {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      state.pairingDecision = b ? JSON.parse(b) : null;
+      json({ status: state.pairingDecision &&
+        state.pairingDecision.status || "pending" });
+    });
+  }
   if (u.pathname === "/v1/signersByFid") {
     const names = {1:"MESSAGE_TYPE_CAST_ADD",2:"MESSAGE_TYPE_CAST_REMOVE",
       3:"MESSAGE_TYPE_REACTION_ADD",4:"MESSAGE_TYPE_REACTION_REMOVE",
       5:"MESSAGE_TYPE_LINK_ADD",6:"MESSAGE_TYPE_LINK_REMOVE",
       11:"MESSAGE_TYPE_USER_DATA_ADD"};
-    return json({ signers: state.signers.map(x => ({ ...x,
+    const fidSigners = (state.signersByFid &&
+      state.signersByFid[u.searchParams.get("fid")]) || state.signers;
+    return json({ signers: fidSigners.map(x => ({ ...x,
       key: "0x" + String(x.key).replace(/^0x/, ""),
       scopes: (x.scopes || []).map(sc => names[sc] || sc) })) });
   }
@@ -116,7 +127,9 @@ const server = http.createServer((req, res) => {
       { type: "USER_DATA_TYPE_DISPLAY", value: "Old Name" } } }] });
   if (u.pathname.startsWith("/v1/")) return json({ messages: [] });
   let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
-  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) f += ".html";
+  if (fs.existsSync(f) && fs.statSync(f).isDirectory())
+    f = path.join(f, "index.html");
+  if (!fs.existsSync(f)) f += ".html";
   if (!fs.existsSync(f)) { res.writeHead(404); return res.end("nf"); }
   res.writeHead(200, { "content-type": MIME[path.extname(f)] || "text/plain" });
   res.end(fs.readFileSync(f));
@@ -1947,6 +1960,55 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.submitPlan = []; state.retryAfterSec = 1; state.signers = [];
   stopSampler = true; await samplerLoop;
   await pDC.close();
+}
+
+{ // Site composer hosted same-origin: page + modules load, sign-in
+  // button present, no pageerror (pageerror counts as failure).
+  const pC = await ctx.newPage();
+  pC.on("pageerror", e => { console.log("PAGEERROR composer", e.message); failures++; });
+  await pC.goto(base + "/composer/", { waitUntil: "load" });
+  await pC.waitForTimeout(800);
+  const composerOk = await pC.evaluate(() =>
+    Boolean(document.getElementById("signin")) &&
+    document.title === "Your site");
+  check("composer page loads at /composer/", composerOk);
+  await pC.close();
+}
+{ // FID-switch pairing: signer claimed by the other known account
+  // must signal fresh-signer, never KEY_ADD for the switched FID.
+  const pub = "cd".repeat(32);
+  state.signers = [];
+  state.signersByFid = {
+    "4294967457": [{ key: pub, scopes: [1],
+      expiresAt: Math.floor(Date.now() / 1000) + 86400 }],
+    "4294967451": [],
+  };
+  state.pairingDecision = null;
+  const submitsBefore = state.submits.length;
+  const pP = await ctx.newPage();
+  pP.on("pageerror", e => { console.log("PAGEERROR pairing", e.message); failures++; });
+  await pP.goto(base + "/auth", { waitUntil: "load" });
+  await pP.waitForTimeout(500);
+  const doneText = await pP.evaluate(async pubkey => {
+    localStorage.setItem("hp-accounts", JSON.stringify([
+      { fid: 4294967457, custody: "0x" + "22".repeat(20),
+        credentialId: "other" }]));
+    session = { fid: 4294967451, custody: "0x" + "11".repeat(20) };
+    pairingReq = { id: "ab".repeat(24), pubkey, app: "test-ext",
+      scopes: ["cast.publish"] };
+    bridgeCtx = null;
+    await pairingApproveInner();
+    return document.getElementById("pairingDone").textContent;
+  }, pub);
+  check("pairing switch: fresh-signer signal, no KEY_ADD submit",
+    state.pairingDecision &&
+    state.pairingDecision.status === "fresh-signer" &&
+    String(state.pairingDecision.fid) === "4294967451" &&
+    state.submits.length === submitsBefore &&
+    /fresh signer/.test(doneText),
+    JSON.stringify(state.pairingDecision) + " " + doneText);
+  state.signersByFid = null;
+  await pP.close();
 }
 
 await browser.close();
