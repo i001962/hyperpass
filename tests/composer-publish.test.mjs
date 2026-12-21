@@ -16,7 +16,7 @@ import * as SK from "../site-key.js";
 import * as starter from "../site-starter.js";
 
 const BINDING = IDENTITY_FILES[0];
-const bindingBytes = new TextEncoder().encode("binding-fixture-bytes");
+const bindingBytes = new Uint8Array(5406).fill(7);
 
 const entropy = crypto.getRandomValues(new Uint8Array(32));
 const key = await SK.deriveSiteKey(entropy, 0, {});
@@ -122,12 +122,26 @@ const sdk = { async request(req) {
   const record = await SK.signIpnsRecord(key, {
     value: "/ipfs/" + req.cid, validity, sequence: req.sequence,
     ttlNs: 300_000_000_000 });
-  const pushSig = new Uint8Array(await crypto.subtle.sign(
-    { name: "Ed25519" }, key.privateKey,
-    D.croptopPushMessage(cert.ipns, req.cid, req.sequence, time)));
+  // Bound: oracle co-signs the authorization payload and returns
+  // the ML-DSA half + binding for the push headers.
+  let pushSig, extra = {};
+  if (req.bindingB64) {
+    const B = await import("../site-bound.js");
+    const binding = D.unb64(req.bindingB64);
+    const payload = await B.authorizationPayload(binding,
+      D.croptopPushMessage(cert.ipns, req.cid, req.sequence, time));
+    pushSig = new Uint8Array(await crypto.subtle.sign(
+      { name: "Ed25519" }, key.privateKey, payload));
+    extra = { mldsaSigB64: D.b64std(new Uint8Array(3309)),
+      bindingB64: D.b64std(binding) };
+  } else {
+    pushSig = new Uint8Array(await crypto.subtle.sign(
+      { name: "Ed25519" }, key.privateKey,
+      D.croptopPushMessage(cert.ipns, req.cid, req.sequence, time)));
+  }
   return { ipns: cert.ipns, cid: req.cid, sequence: req.sequence, time,
     recordB64: D.b64std(SK.ipnsRecordEnvelope(record)),
-    pushSigB64: D.b64std(pushSig), delegationId: cert.id };
+    pushSigB64: D.b64std(pushSig), delegationId: cert.id, ...extra };
 } };
 
 // Bound host: verifies the push signature like host.go, then
@@ -136,7 +150,8 @@ const hostFetch = async (url, opts) => {
   const h = opts.headers;
   const err = await verifyPushSignature({ ipns: h["X-Croptop-Ipns"],
     cid: h["X-Croptop-Cid"], seq: Number(h["X-Croptop-Seq"]),
-    time: Number(h["X-Croptop-Time"]), sigB64: h["X-Croptop-Sig"] });
+    time: Number(h["X-Croptop-Time"]), sigB64: h["X-Croptop-Sig"],
+    bindingB64: h["X-Croptop-Binding"] });
   if (err) return Response.json({ error: err }, { status: 403 });
   const form = opts.body;
   if (!form.has("file:" + BINDING))

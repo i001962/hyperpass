@@ -78,14 +78,18 @@ export function canonicalCert(cert) {
   ].join("\n");
 }
 export function canonicalIntent(intent) {
-  return [
+  const lines = [
     "hyperpass-site-publish-intent-v1",
     "certId=" + intent.certId,
     "ipns=" + intent.ipns,
     "cid=" + intent.cid,
     "sequence=" + intent.sequence,
     "time=" + intent.time,
-  ].join("\n");
+  ];
+  // Bound sites name the binding the oracle must co-sign for, so a
+  // compromised app tab cannot swap bindings under a signed intent.
+  if (intent.bindingHash) lines.push("binding=" + intent.bindingHash);
+  return lines.join("\n");
 }
 export function canonicalRevoke(revoke) {
   return [
@@ -162,6 +166,9 @@ export async function verifyIntent(cert, intent, intentSig, now = Date.now()) {
   if (!/^(bafy|Qm)[a-zA-Z0-9]+$/.test(intent.cid || "")) return "bad site content id";
   if (!Number.isSafeInteger(intent.sequence) || intent.sequence < 1)
     return "bad publish sequence";
+  if (intent.bindingHash !== undefined &&
+      !/^[0-9a-f]{64}$/.test(intent.bindingHash))
+    return "bad site binding in publish intent";
   if (!Number.isSafeInteger(intent.time) ||
       Math.abs(Math.floor(now / 1000) - intent.time) > INTENT_FRESH_SEC)
     return "publish intent is stale, try again";

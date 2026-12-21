@@ -8,7 +8,8 @@ import { publicKeyFromIpnsName } from "./site-record.js";
 const HOST = "https://crop.top";
 const MAX_PUSH = 8 * 1024 * 1024;
 
-export async function verifyPushSignature({ ipns, cid, seq, time, sigB64 }) {
+export async function verifyPushSignature(
+  { ipns, cid, seq, time, sigB64, bindingB64 }) {
   const publicKey = publicKeyFromIpnsName(ipns || "");
   if (!publicKey || !/^(bafy|Qm)[a-zA-Z0-9]+$/.test(cid || ""))
     return "bad ipns name or cid";
@@ -18,8 +19,27 @@ export async function verifyPushSignature({ ipns, cid, seq, time, sigB64 }) {
   try { sig = Uint8Array.from(atob(sigB64 || ""), c => c.charCodeAt(0)); }
   catch { return "bad signature encoding"; }
   if (sig.length !== 64) return "bad signature length";
-  const msg = new TextEncoder().encode(
+  const tuple = new TextEncoder().encode(
     `croptop-push\ncrop.top\n${ipns}\n${cid}\n${seq}\n${time}`);
+  // Bound sites sign the authorization payload instead of the bare
+  // tuple: "croptop-site-auth-v1\0" || sha256(binding) || tuple.
+  // The host verifies the ML-DSA co-signature; we verify the
+  // Ed25519 half so the relay is not an open upload proxy.
+  let msg = tuple;
+  if (bindingB64) {
+    let binding;
+    try {
+      binding = Uint8Array.from(atob(bindingB64), c => c.charCodeAt(0));
+    } catch { return "bad binding encoding"; }
+    if (binding.length < 100 || binding.length > 16384)
+      return "bad binding";
+    const digest = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", binding));
+    const head = new TextEncoder().encode("croptop-site-auth-v1\0");
+    msg = new Uint8Array(head.length + digest.length + tuple.length);
+    msg.set(head); msg.set(digest, head.length);
+    msg.set(tuple, head.length + digest.length);
+  }
   try {
     const key = await crypto.subtle.importKey("raw", publicKey,
       { name: "Ed25519" }, false, ["verify"]);
@@ -33,7 +53,8 @@ export async function relaySitePush(request, fetchImpl = fetch) {
   const ipns = h("Ipns"), cid = h("Cid");
   const seq = Number(h("Seq")), time = Number(h("Time"));
   const error = await verifyPushSignature(
-    { ipns, cid, seq, time, sigB64: h("Sig") });
+    { ipns, cid, seq, time, sigB64: h("Sig"),
+      bindingB64: h("Binding") || undefined });
   if (error) return { status: 403, body: { error } };
   if (Number(request.headers.get("content-length") || 0) > MAX_PUSH)
     return { status: 413, body: { error: "push too large" } };
@@ -51,6 +72,10 @@ export async function relaySitePush(request, fetchImpl = fetch) {
     "X-Croptop-Seq": String(seq), "X-Croptop-Time": String(time),
     "X-Croptop-Sig": h("Sig") };
   if (h("Record")) headers["X-Croptop-Record"] = h("Record");
+  // Bound-site co-signature headers ride along untouched; the host
+  // is the verifier for the ML-DSA half.
+  for (const k of ["Binding", "Sig-MLDSA", "Succession"])
+    if (h(k)) headers["X-Croptop-" + k] = h(k);
   const r = await fetchImpl(HOST + "/v0/host/push",
     { method: "POST", headers, body: out });
   const text = await r.text();

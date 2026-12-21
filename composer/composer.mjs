@@ -543,16 +543,35 @@ export async function publishSite({
   // the same sequence is refused as already reserved; bump past
   // the reserved number and sign again instead of stranding the
   // draft on a sequence that can never publish.
+  // A bound site (published from Croptop) needs the ML-DSA
+  // co-signature too. Name the binding in the signed intent and
+  // send its bytes to the oracle; it co-signs only if it holds the
+  // matching ML-DSA key (imported full backup, or derived).
+  const binding = files.get(IDENTITY_FILES[0]) || null;
+  let bindingHash = null, bindingB64 = null;
+  if (binding) {
+    const digest = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", binding));
+    bindingHash = [...digest]
+      .map(b => b.toString(16).padStart(2, "0")).join("");
+    let bin = "";
+    for (let i = 0; i < binding.length; i += 0x8000)
+      bin += String.fromCharCode(...binding.subarray(i, i + 0x8000));
+    bindingB64 = btoa(bin);
+  }
+
   let sequence = await nextSequence(fetchFn, origin, ipns);
   let signed = null, time = Math.floor(now / 1000);
   for (let attempt = 0; attempt < 4 && !signed; attempt++) {
     time = Math.floor(Date.now() / 1000);
-    const intent = { certId, ipns, cid, sequence, time };
+    const intent = { certId, ipns, cid, sequence, time,
+      ...(bindingHash ? { bindingHash } : {}) };
     const intentSig = await signIntent(incrementor.privateKey, intent);
     log("Asking Hyperpass to sign this publish…");
     try {
       signed = await sdk.request({
         type: "site.publish", app: APP, cid, sequence, intent, intentSig,
+        ...(bindingB64 ? { bindingB64 } : {}),
       });
     } catch (e) {
       const m = /sequence must increase, last reserved is (\d+)/
@@ -575,6 +594,12 @@ export async function publishSite({
   const outCid = signed.cid || cid;
   const outIpns = signed.ipns || ipns;
 
+  if (binding && (!signed.mldsaSigB64 || !signed.bindingB64))
+    throw new Error("This site was published from Croptop and is " +
+      "bound to a second key Hyperpass does not hold yet. Import " +
+      "your full site key backup in Hyperpass Settings, More " +
+      "backup options, then publish again. Your draft is still here.");
+
   log("Sending your site files…");
   const form = new FormData();
   for (const [path, bytes] of files)
@@ -592,6 +617,10 @@ export async function publishSite({
       "X-Croptop-Time": String(outTime),
       "X-Croptop-Sig": toStandardB64(signed.pushSigB64),
       "X-Croptop-Record": toStandardB64(signed.recordB64),
+      ...(signed.bindingB64
+        ? { "X-Croptop-Binding": toStandardB64(signed.bindingB64),
+            "X-Croptop-Sig-MLDSA": toStandardB64(signed.mldsaSigB64) }
+        : {}),
     },
   });
   if (!pushRes.ok) {

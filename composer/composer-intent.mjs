@@ -33,25 +33,29 @@ const enc = new TextEncoder();
 
 // Pick exactly the contract fields, in case callers pass extras.
 export function intentFields(intent) {
-  return {
+  const out = {
     certId: intent.certId,
     ipns: intent.ipns,
     cid: intent.cid,
     sequence: intent.sequence,
     time: intent.time,
   };
+  if (intent.bindingHash) out.bindingHash = intent.bindingHash;
+  return out;
 }
 
 // Byte-identical to slice 1 canonicalIntent() in site-delegation.js.
 export function canonicalIntent(intent) {
-  return [
+  const lines = [
     "hyperpass-site-publish-intent-v1",
     "certId=" + intent.certId,
     "ipns=" + intent.ipns,
     "cid=" + intent.cid,
     "sequence=" + intent.sequence,
     "time=" + intent.time,
-  ].join("\n");
+  ];
+  if (intent.bindingHash) lines.push("binding=" + intent.bindingHash);
+  return lines.join("\n");
 }
 
 export function intentBytes(intent) {

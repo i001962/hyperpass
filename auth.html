@@ -287,6 +287,13 @@ no server record, anyone can re-check it.</p>
 </div>
 <details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
+<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
+<div id="settingsImportFull" style="display:none">
+<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. It stays on this device, sealed to your account.</p>
+<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off"></textarea>
+<button id="settingsImportFullGo">Import full backup</button>
+<p id="settingsImportFullNote" aria-live="polite"></p>
+</div>
 <button id="settingsBackupOpen" class="secondary">Back up this account</button>
 <button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
 <button id="settingsSwitch" class="secondary">Switch account</button>
@@ -357,7 +364,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-2130";
+const APP_VERSION = "v2026.12.20-2143";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1052,7 +1059,54 @@ function saveSiteDelegationRegistry(list) {
   try { localStorage.setItem("hp-site-delegations", JSON.stringify(list)); }
   catch (e) {}
 }
-async function sealSiteLeaf(seed, cert, certSig, app, vaultPubB64) {
+// Bound-site material: the ML-DSA-65 seed + binding for a site
+// Croptop bound to its co-signer. Imported from the full site key
+// backup, stored sealed under a custody-derived key on this device,
+// and sealed into the delegation leaf so the silent oracle can
+// co-sign. Never returned to any app.
+function boundStorageKey(custody) { return "hp-site-bound:" + custody; }
+async function boundSealKey() {
+  return A.aesKeyFromSecret(session.custodyPriv, new Uint8Array(16),
+    "hyperpass-site-bound-v1");
+}
+async function storeBoundMaterial(mlDsaSeed, binding) {
+  const D = await import("./site-delegation.js");
+  const plain = A.enc.encode(JSON.stringify({
+    mlDsaSeed: D.b64url(mlDsaSeed), binding: D.b64std(binding) }));
+  const sealed = await A.seal(await boundSealKey(), plain,
+    "site-bound:" + session.custody);
+  plain.fill(0);
+  localStorage.setItem(boundStorageKey(session.custody),
+    JSON.stringify(sealed));
+}
+async function loadBoundMaterial() {
+  if (!session || !session.custodyPriv || !session.custody) return null;
+  try {
+    const raw = localStorage.getItem(boundStorageKey(session.custody));
+    if (!raw) return null;
+    const D = await import("./site-delegation.js");
+    const plain = await A.open(await boundSealKey(), JSON.parse(raw),
+      "site-bound:" + session.custody);
+    const j = JSON.parse(A.dec.decode(plain));
+    plain.fill(0);
+    return { mlDsaSeed: D.unb64(j.mlDsaSeed),
+      binding: D.unb64(j.binding) };
+  } catch (e) { return null; }
+}
+// ML-DSA seed for co-signing: imported backup first, else the
+// entropy-derived branch (matches only bindings Hyperpass created).
+async function boundMlDsaSeed() {
+  const imported = await loadBoundMaterial();
+  if (imported) return imported;
+  const mat = siteMaterial();
+  if (mat && !mat.label) {
+    const M = await import("./site-mldsa.js");
+    return { mlDsaSeed: await M.deriveMlDsaSeed(mat.material, 0),
+      binding: null };
+  }
+  return null;
+}
+async function sealSiteLeaf(seed, cert, certSig, app, vaultPubB64, bound) {
   if (!vaultPubB64) return null;
   const D = await import("./site-delegation.js");
   const kp = await ecdhKeyPair();
@@ -1062,7 +1116,9 @@ async function sealSiteLeaf(seed, cert, certSig, app, vaultPubB64) {
   const plain = A.enc.encode(JSON.stringify({ v: 1, type: "site.publish",
     seed: D.b64url(seed), ipns: cert.ipns, app, origin,
     exp: cert.expiresAt, incrementorPub: cert.incrementorPub,
-    cert, certSig, custody: session.custody, fid: session.fid }));
+    cert, certSig, custody: session.custody, fid: session.fid,
+    ...(bound && bound.mlDsaSeed
+      ? { mlDsaSeed: D.b64url(bound.mlDsaSeed) } : {}) }));
   return { sealed: await A.seal(key, plain, "vault:site:v1:" + app + "|" + origin),
     pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
 }
@@ -1100,8 +1156,10 @@ async function issueSiteDelegation(app, incrementorPub, expiresAt) {
     x.incrementorPub === incrementorPub && x.cert &&
     x.cert.expiresAt > Date.now() + 60000 &&
     (!x.custody || !session.custody || x.custody === session.custody));
+  const boundNow = await boundMlDsaSeed();
   if (existing && existing.sealedLeaf && sdkReq.vaultPub &&
-      existing.vaultPub === sdkReq.vaultPub) {
+      existing.vaultPub === sdkReq.vaultPub &&
+      (!boundNow || existing.bound)) {
     log("reusing site publishing delegation for " + app);
     return { ipns: existing.ipns,
       delegation: { cert: existing.cert, sig: existing.sig },
@@ -1125,10 +1183,12 @@ async function issueSiteDelegation(app, incrementorPub, expiresAt) {
         issuedAt: Date.now(), expiresAt };
       sig = await D.signCert(key.privateKey, cert);
     }
-    const sealedLeaf = await sealSiteLeaf(seed, cert, sig, app, sdkReq.vaultPub);
+    const sealedLeaf = await sealSiteLeaf(seed, cert, sig, app,
+      sdkReq.vaultPub, boundNow);
     const entry = { id: cert.id, app, origin, ipns: cert.ipns,
       expiresAt: cert.expiresAt, incrementorPub, cert, sig,
       sealedLeaf, vaultPub: sdkReq.vaultPub || null,
+      bound: !!boundNow,
       custody: session.custody, fid: session.fid };
     saveSiteDelegationRegistry(
       registry.filter(x => !(x.app === app && x.origin === origin)).concat(entry));
@@ -1144,7 +1204,8 @@ async function issueSiteDelegation(app, incrementorPub, expiresAt) {
     log("site publishing delegation issued for " + app + " site " + truncSiteName(cert.ipns));
     return { ipns: cert.ipns, delegation: { cert, sig },
       expiresAt: cert.expiresAt, sealedLeaf };
-  } finally { seed.fill(0); }
+  } finally { seed.fill(0);
+    if (boundNow && boundNow.mlDsaSeed) boundNow.mlDsaSeed.fill(0); }
 }
 // Oracle: verify cert + incrementor intent, reserve the sequence
 // with the Worker (revocation + monotonic guard), then sign the
@@ -1209,6 +1270,61 @@ async function handleSitePublish(app) {
     const time = Math.floor(Date.now() / 1000);
     const validity = new Date(Date.now() + 30 * 86400e3)
       .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
+    // Bound site: the intent names the binding hash and the app
+    // sends the binding bytes. Co-sign push + record with the
+    // ML-DSA key from the leaf (imported full backup) or, in the
+    // interactive frame, imported/derived material. A binding
+    // whose ML-DSA key we do not hold is a plain stop, not a 403
+    // from the host after the sequence is reserved.
+    if (intent.bindingHash || sdkReq.bindingB64) {
+      const B = await import("./site-bound.js");
+      const { ml_dsa65 } = await import("./ml-dsa65.js");
+      const binding = sdkReq.bindingB64 ? D.unb64(sdkReq.bindingB64) : null;
+      if (!binding || !intent.bindingHash ||
+          B.bytesToHex(await B.sha256(binding)) !== intent.bindingHash)
+        throw new Error("publish intent does not match the site binding");
+      const parsed = await B.verifyBinding(binding, ml_dsa65);
+      if (!parsed)
+        throw new Error("that site binding does not verify");
+      if (B.bytesToHex(parsed.edPublicKey) !==
+          B.bytesToHex(key.publicKey))
+        throw new Error("that site binding is for a different site");
+      let mlSeed = leaf.data && leaf.data.mlDsaSeed
+        ? D.unb64(leaf.data.mlDsaSeed) : null;
+      if (!mlSeed && !SDK_SILENT) {
+        const bound = await boundMlDsaSeed();
+        mlSeed = bound && bound.mlDsaSeed;
+      }
+      if (!mlSeed)
+        throw new Error("This site was published from Croptop and " +
+          "is bound to a second key Hyperpass does not hold yet. " +
+          "Import your full site key backup in Hyperpass Settings, " +
+          "More backup options, then publish again.");
+      try {
+        const mlKey = ml_dsa65.keygen(mlSeed);
+        if (B.bytesToHex(mlKey.publicKey) !==
+            B.bytesToHex(parsed.mlDsaPublicKey))
+          throw new Error("This site was published from Croptop and " +
+            "is bound to a second key Hyperpass does not hold yet. " +
+            "Import your full site key backup in Hyperpass Settings, " +
+            "More backup options, then publish again.");
+        const { edSig, mlSig } = await B.signBoundPush({
+          siteKey: key, mlDsa65: ml_dsa65,
+          mlDsaSecretKey: mlKey.secretKey, binding,
+          ipns: cert.ipns, cid, sequence, time });
+        const envelope = await B.signBoundRecord({
+          siteKey: key, mlDsa65: ml_dsa65,
+          mlDsaSecretKey: mlKey.secretKey, ipns: cert.ipns, cid,
+          sequence, validity });
+        log("bound site publish co-signed for " + app +
+          " sequence " + sequence);
+        return { ipns: cert.ipns, cid, sequence, time,
+          recordB64: D.b64std(envelope),
+          pushSigB64: D.b64std(edSig),
+          mldsaSigB64: D.b64std(mlSig),
+          bindingB64: D.b64std(binding), delegationId: cert.id };
+      } finally { mlSeed.fill(0); }
+    }
     const record = await SK.signIpnsRecord(key, {
       value: "/ipfs/" + cid, validity, sequence, ttlNs: 300_000_000_000 });
     const pushSig = new Uint8Array(await crypto.subtle.sign(
@@ -2632,10 +2748,59 @@ async function publishHelloSite() {
     if (host && host.sequence >= sequence) sequence = host.sequence + 1;
     const validity = new Date(Date.now() + 30 * 86400e3)
       .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
-    const record = await signIpnsRecord(key, {
-      value: "/ipfs/" + cid, validity, sequence, ttlNs: 300_000_000_000 });
-    const envelope = ipnsRecordEnvelope(record);
-    const recordB64 = btoa(String.fromCharCode(...envelope));
+    // Bound host: Ed25519 alone is refused 403. Co-sign with the
+    // ML-DSA key when we hold the matching one; otherwise stop
+    // plainly before the record moves.
+    const binding = rendered.files.get(
+      ".well-known/croptop/binding.cbor") || null;
+    let boundHeaders = {}, envelope = null;
+    if (host && host.bound) {
+      if (!binding) throw new Error("your site is bound in Croptop " +
+        "and its identity file could not be loaded, so the starter " +
+        "page was not published over it.");
+      const B = await import("./site-bound.js");
+      const { ml_dsa65 } = await import("./ml-dsa65.js");
+      const parsed = await B.verifyBinding(binding, ml_dsa65);
+      const bound = await boundMlDsaSeed();
+      const mlKey = bound && ml_dsa65.keygen(bound.mlDsaSeed);
+      if (!parsed || !mlKey || B.bytesToHex(mlKey.publicKey) !==
+          B.bytesToHex(parsed.mlDsaPublicKey)) {
+        if (bound && bound.mlDsaSeed) bound.mlDsaSeed.fill(0);
+        throw new Error("This site was published from Croptop and " +
+          "is bound to a second key Hyperpass does not hold yet. " +
+          "Import your full site key backup in Settings, More " +
+          "backup options, or publish from Croptop or the composer.");
+      }
+      try {
+        const time = Math.floor(Date.now() / 1000);
+        const { edSig, mlSig } = await B.signBoundPush({
+          siteKey: key, mlDsa65: ml_dsa65,
+          mlDsaSecretKey: mlKey.secretKey, binding,
+          ipns: key.ipnsName, cid, sequence, time });
+        envelope = await B.signBoundRecord({
+          siteKey: key, mlDsa65: ml_dsa65,
+          mlDsaSecretKey: mlKey.secretKey, ipns: key.ipnsName, cid,
+          sequence, validity });
+        const b64 = b => { let bin = "";
+          for (let i = 0; i < b.length; i += 0x8000)
+            bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+          return btoa(bin); };
+        boundHeaders = { "X-Croptop-Time": String(time),
+          "X-Croptop-Sig": b64(edSig),
+          "X-Croptop-Binding": b64(binding),
+          "X-Croptop-Sig-MLDSA": b64(mlSig) };
+      } finally { bound.mlDsaSeed.fill(0); }
+    }
+    if (!envelope) {
+      const record = await signIpnsRecord(key, {
+        value: "/ipfs/" + cid, validity, sequence,
+        ttlNs: 300_000_000_000 });
+      envelope = ipnsRecordEnvelope(record);
+    }
+    let recordBin = "";
+    for (let i = 0; i < envelope.length; i += 0x8000)
+      recordBin += String.fromCharCode(...envelope.subarray(i, i + 0x8000));
+    const recordB64 = btoa(recordBin);
     // Host push signed for crop.top (the host verifies against its
     // own hostname; signing another domain is the old 403). Relayed
     // through our Worker because crop.top sends no CORS headers.
@@ -2653,7 +2818,7 @@ async function publishHelloSite() {
         "X-Croptop-Ipns": key.ipnsName, "X-Croptop-Cid": cid,
         "X-Croptop-Seq": String(sequence), "X-Croptop-Time": String(time),
         "X-Croptop-Sig": btoa(String.fromCharCode(...sig)),
-        "X-Croptop-Record": recordB64 } });
+        "X-Croptop-Record": recordB64, ...boundHeaders } });
     } catch (e) {
       hostNote = " Host storage refused (" + e.message + "); the link " +
         "is published but may be slow until you adopt the site in Croptop.";
@@ -4254,6 +4419,53 @@ $("settingsMarkAdopted").onclick = () => {
 $("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
 $("settingsExportTxt").onclick = () => settingsSiteKey("txt");
 $("settingsExportPem").onclick = () => settingsSiteKey("pem");
+$("settingsImportFullOpen").onclick = () => {
+  const box = $("settingsImportFull");
+  const open = box.style.display === "none";
+  box.style.display = open ? "" : "none";
+  $("settingsImportFullOpen").setAttribute("aria-expanded", String(open));
+};
+$("settingsImportFullGo").onclick = async () => {
+  const note = $("settingsImportFullNote");
+  try {
+    if (!(await requireCustody()))
+      return note.textContent = "Unlock your account first.";
+    const B = await import("./site-bound.js");
+    const { ml_dsa65 } = await import("./ml-dsa65.js");
+    const SK = await import("./site-key.js");
+    const parsed = B.parseFullSiteKeyBackup(
+      $("settingsImportFullText").value);
+    try {
+      const edKey = await SK.siteKeyFromSeed(parsed.edSeed);
+      const mat = siteMaterial();
+      if (!mat) throw new Error("set up your site key first");
+      const mine = await SK.deriveSiteKey(mat.material, 0,
+        { label: mat.label });
+      if (edKey.ipnsName !== mine.ipnsName)
+        throw new Error("that backup is for a different site (" +
+          edKey.ipnsName.slice(0, 18) + "…), not this account's site");
+      const binding = await B.verifyBinding(parsed.binding, ml_dsa65);
+      if (!binding) throw new Error("that binding does not verify");
+      const mlKey = ml_dsa65.keygen(parsed.mlDsaSeed);
+      if (B.bytesToHex(mlKey.publicKey) !==
+          B.bytesToHex(binding.mlDsaPublicKey))
+        throw new Error("the second key in that backup does not " +
+          "match its binding");
+      await storeBoundMaterial(parsed.mlDsaSeed, parsed.binding);
+      // Existing delegations reseal with the bound material on
+      // their next connect; mark them stale for that check.
+      saveSiteDelegationRegistry(siteDelegationRegistry()
+        .map(x => ({ ...x, bound: false })));
+      $("settingsImportFullText").value = "";
+      note.textContent = "Imported. The site composer can now " +
+        "publish this bound site. Sign in there again so the " +
+        "permission picks up the second key, then Publish.";
+      log("full site key backup imported for " + mine.ipnsName);
+    } finally {
+      parsed.edSeed.fill(0); parsed.mlDsaSeed.fill(0);
+    }
+  } catch (e) { note.textContent = e.message; }
+};
 $("settingsRecoveryCheckOpen").onclick = () => {
   const box = $("recoveryCheckBox"); box.open = true;
   const parent = box.parentElement.closest("details");
