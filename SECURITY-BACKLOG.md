@@ -39,7 +39,22 @@ DONE v1100 Dec 17: 21. Encrypted-seed vault for silent signing under storage par
 23. Pfp proxy exit (Dec 18): GET /api/pfp?fid= on the Hyperpass Worker is a temporary bridge, not identity. Added only because sandboxed extension frames cannot load pfp images (data-only CSP, fetch limited to declared origins, pfp hosts send no CORS). Hyperpass stays id, authenticate, authorize. Exit condition: delete the endpoint when either the Hypersnap node serves a pfp image proxy beside its REST API, or the host platform proxies declared-origin images for extensions generically. Until then: no new non-identity endpoints without the same justification (blocked embed, generic, small), and split to its own Worker/subdomain before external apps depend on it or image traffic shows in metrics, so proxy abuse surface and bandwidth stay off the signer origin.
 24. Legacy bridge pair tear-out (Dec 18, Kevin): auth.html dual-accepts hyperpass:review/result (preferred) and legacy croptop:review/result, reply mirrors pair sent, live v2026.12.18-2039. Remove the croptop:review/result legacy pair from auth.html once upstream Croptop template supports provider-declared bridgeReviewType/bridgeResultType in the extension package AND the extension declares hyperpass:*; then regen authHash pin, manifest, SRI and redeploy. Do not remove before both conditions hold or stock-template bridge breaks.
 
-25. DONE v2026.12.20-0919: Bundle plaintext lifetime. Custody key + root entropy zeroed on lock/switch/pagehide and after a 5-minute TTL from unlock; custody actions re-confirm with passkey. Plaintext bundle buffers and PRF output zeroed after seal/parse; seed-phrase export auto-clears after 2 minutes. Custody plaintext never in web storage (harness-checked). Known remaining plaintext on the auth origin, by design: device/app signer seeds in localStorage (scoped, expiring) and the 7-day session signer cache.
+25. DONE v2026.12.20-0919: Bundle plaintext lifetime. Custody key + root entropy zeroed on lock/switch/pagehide and after a 5-minute TTL from unlock; custody actions re-confirm with passkey. Plaintext bundle buffers and PRF output zeroed after seal/parse; seed-phrase export auto-clears after 2 minutes. Custody plaintext never in web storage (harness-checked). Signer-seed plaintext remainder closed v2026.12.21-1415 (item 29).
 26. DONE v2026.12.20-0919: Recovery verification UX. Fresh recovery code gets a type-it-back check; Settings, Custody and recovery, gets Check your recovery works (code or passphrase). Opens the sealed bundle in place, compares custody address, zeroes plaintext, stamps recoveryVerifiedAt/gen in the bundle record, completed state shows as a status line. New code generation clears the stamp. Also navigator.storage.persist() requested after account connect, denial silent.
 27. DECIDED Dec 20, 2026: Passphrase KDF stays PBKDF2-HMAC-SHA256 600k, 16+ chars; Argon2id deferred. Numbers and revisit triggers in docs/passphrase-kdf-decision.md. KDF params versioned, legacy bundles keep unlocking either way.
 28. DONE v2026.12.20-0919: Chooser panel state-driven redesign. Sign-in intent: Continue as <name> primary account row (avatar/initials, FID small), other accounts selectable rows, Pick existing passkey / Recover account / Create a new ID / other-device as quiet rows, Create never primary. Create intent leads with Create, one existing-account line. Names/avatars from profile reads cached in hp-profiles, fallback initials. Duplicate signed-in lines removed.
+
+29. DONE v2026.12.21-1415: Signer storage hardening. Device/app signer
+private keys are non-extractable Ed25519 CryptoKeys in IndexedDB with
+pub/scopes/expiry metadata; plaintext localStorage seeds and the
+session-cache seed are imported once and deleted, sealed signer leaves
+v3 carry a signer reference only (legacy v2 leaves migrate on open and
+re-seal v3), composer incrementor JWK migrates the same way, and
+revoke deletes local signer records. Unsupported/missing IndexedDB
+fails closed to memory-only + reissue on consent, never plaintext.
+CSP script-src drops 'unsafe-inline' for build-computed SHA-256 hashes
+of inline scripts; style attributes remain style-src-attr
+'unsafe-inline'; frame-ancestors * is deliberate for SDK modal embeds.
+Pairing custody transfer remains the separate known issue: pairing
+still seals custody+entropy to the receiver, so a phished approval is
+whole-account compromise until the typed custody-approver lands.

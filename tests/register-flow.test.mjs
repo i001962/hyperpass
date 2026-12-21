@@ -123,12 +123,8 @@ async function freshCreate() {
     !document.getElementById("register").disabled &&
     document.getElementById("stepRegister").style.display !== "none",
     null, { timeout: 15000 });
-  state.signerPub = await page.evaluate(() => {
-    for (const k of Object.keys(localStorage))
-      if (k.startsWith("hp-device-signer:"))
-        return JSON.parse(localStorage.getItem(k)).pub;
-    return null;
-  });
+  state.signerPub = await page.evaluate(() =>
+    session && session.signerPub ? A.hex(session.signerPub) : null);
   return { ctx, page };
 }
 const regUi = page => page.evaluate(() => ({

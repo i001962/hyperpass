@@ -39,9 +39,11 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    the bundle with a passphrase instead (PBKDF2, domain-separated from
    recovery codes; neither passphrase nor recovery code ever reaches
    the server). The server stores
-   ciphertext only. Plaintext keys never leave the popup,
-   except a signer-only browser session (7 days, localStorage; custody
-   is never persisted, custody actions need a fresh passkey).
+   ciphertext only. Plaintext custody never leaves the popup.
+   Device/app signer private keys are non-extractable CryptoKeys in
+   IndexedDB on the Hyperpass origin; the 7-day session cache in
+   localStorage holds only a signer reference and public metadata.
+   Custody actions need a fresh passkey after the custody TTL.
 3. **Cast** — the card itself is the composer once signed in. Post cast
    opens the popup, which signs, submits, read-back verifies, reports
    hash/text/FID to the card, and closes.
@@ -268,9 +270,11 @@ Notes for agents integrating this:
 - Request only the scopes the app needs at connect. Asking later for a
   new scope triggers a consent popup, and popups outside a user
   gesture may be blocked.
-- The app signer seed in localStorage can act within its scopes until
-  expiry or revocation. Treat app origin XSS as signer compromise
-  within those scopes. Custody is never exposed to the app.
+- The app signer is a non-extractable CryptoKey in IndexedDB on the
+  Hyperpass origin; the app holds only a sealed reference leaf. App
+  origin XSS can still invoke silent signing within granted scopes
+  while the page is open, until expiry or revocation, but cannot
+  read the signer key out. Custody is never exposed to the app.
   Compute leaderboards.
 
 ### Example

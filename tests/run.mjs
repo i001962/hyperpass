@@ -1148,7 +1148,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       await crypto.subtle.exportKey("raw", kp.publicKey)));
     const seed = A.rand(32);
     const { pub } = await A.signerKeys(seed);
-    const signer = { seed: A.hex(seed), pub: A.hex(pub),
+    const key = await A.signerKeyFromSeed(seed);
+    const signer = { key, pub: A.hex(pub),
       scopes: ["cast.publish"], exp: Date.now() + 86400000 };
     const sealed = await sealAppSigner(signer, "app-a", vaultPub);
     return { sealed, pub: signer.pub };
@@ -1179,6 +1180,55 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       sealedBytes: sealed.sealed.ct.length };
   }, leaf.sealed);
   check("stolen localStorage holds no vault private key", !stolen.hasPrivateJwk);
+  // Signer storage migration: plaintext device/app/session seeds
+  // import to non-extractable IDB CryptoKeys and disappear.
+  const migrated = await pH.evaluate(async (origin) => {
+    const custody = "0x00000000000000000000000000000000000000cd";
+    const devSeed = A.rand(32), devPub = (await A.signerKeys(devSeed)).pub;
+    const appSeed = A.rand(32), appPub = (await A.signerKeys(appSeed)).pub;
+    localStorage.setItem("hp-device-signer:" + custody, JSON.stringify({
+      seed: A.hex(devSeed), pub: A.hex(devPub), exp: Date.now() + 86400000 }));
+    localStorage.setItem("hp-app-signer:" + custody + ":" + origin +
+      ":mig-app:1", JSON.stringify({ seed: A.hex(appSeed),
+        pub: A.hex(appPub), scopes: ["cast.publish"],
+        exp: Date.now() + 86400000, issuedAt: Date.now() }));
+    localStorage.setItem("hs-session", JSON.stringify({
+      signerSeed: A.hex(devSeed), custody, signerPub: A.hex(devPub),
+      fid: 4294967999, exp: Date.now() + 86400000 }));
+    signerMigrationPromise = null;
+    await migratePlaintextSigners();
+    const dev = await loadSignerRecord(deviceSignerRef(custody));
+    const apps = (await listSignerRecords()).filter(r =>
+      r.kind === "app" && r.app === "mig-app");
+    let exportRejected = false;
+    try { await crypto.subtle.exportKey("pkcs8", dev.privateKey); }
+    catch (e) { exportRejected = true; }
+    const msg = A.enc.encode("migration-signing");
+    const sig = await A.signerSign(dev.privateKey, msg);
+    const verified = await crypto.subtle.verify({ name: "Ed25519" },
+      dev.publicKey, sig, msg);
+    const dump = JSON.stringify({ ...localStorage });
+    const sess = JSON.parse(localStorage.getItem("hs-session"));
+    await deleteSignerRecordsByPub(A.hex(appPub));
+    const afterRevoke = (await listSignerRecords()).filter(r =>
+      r.pub === A.hex(appPub));
+    return { devOk: !!(dev && !dev.privateKey.extractable),
+      appOk: apps.length === 1 && !apps[0].privateKey.extractable &&
+        apps[0].scopes.includes("cast.publish"),
+      exportRejected, verified,
+      plaintextGone: !dump.includes(A.hex(devSeed)) &&
+        !dump.includes(A.hex(appSeed)) && !dump.includes("signerSeed"),
+      sessionRef: sess.signerRef === deviceSignerRef(custody),
+      revokeDeletes: afterRevoke.length === 0 };
+  }, base);
+  check("signer migration: device+app IDB non-extractable",
+    migrated.devOk && migrated.appOk, JSON.stringify(migrated));
+  check("signer migration: export rejects, signing verifies",
+    migrated.exportRejected && migrated.verified);
+  check("signer migration: plaintext absent, session ref only",
+    migrated.plaintextGone && migrated.sessionRef);
+  check("revoke cleanup deletes local signer record",
+    migrated.revokeDeletes);
 
   // Passphrase floor: legacy 210k seal still opens with legacy
   // params; new floor is 600k and derives a different key.
@@ -1256,7 +1306,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const seeded = await pP.evaluate(async () => {
     const seed = A.rand(32), kp = await A.signerKeys(seed);
     session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000ab",
-      signerSeed: seed, signerPub: kp.pub };
+      signerSeed: await A.signerKeyFromSeed(seed), signerPub: kp.pub };
     showPanel("stepKeys");
     renderProfileSettings({ display: "Old Name", pfp: "" });
     window.__profileMsgs = [];
@@ -2227,13 +2277,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const armCustody = async f => { if (f) await f.evaluate(() => {
     if (session && !session.custodyPriv) session.custodyPriv = A.rand(32);
   }).catch(() => {}); };
-  const readPending = async f => f.evaluate(() => {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.endsWith(":pending") && k.includes("double-consent"))
-        return { key: k, ...JSON.parse(localStorage.getItem(k)) };
-    }
-    return null;
+  const readPending = async f => f.evaluate(async () => {
+    const rec = (await listSignerRecords()).find(r =>
+      r.pending && r.app && r.app.includes("double-consent"));
+    if (!rec) return null;
+    const { privateKey, publicKey, ...meta } = rec;
+    return { ...meta, keyNonExtractable: privateKey.extractable === false,
+      plaintextAbsent: !JSON.stringify({ ...localStorage })
+        .includes(rec.pub.slice(0, 16)) ||
+        !Object.keys(localStorage).some(k =>
+          k.startsWith("hp-app-signer:")) };
   });
 
   // Phase A: parallel connect + request during the wait.
@@ -2273,7 +2326,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     cdA && cdA.t);
   const pendA = cdA && await readPending(cdA.f);
   check("double-consent: consent intent persisted before KEY_ADD retry",
-    Boolean(pendA && pendA.seed && pendA.pub && pendA.grantedAt &&
+    Boolean(pendA && pendA.keyNonExtractable && pendA.pub && pendA.grantedAt &&
       pendA.scopes.includes("cast.publish") && pendA.days &&
       pendA.lastAttemptAt && pendA.retryAt &&
       Math.abs((pendA.retryAt - pendA.lastAttemptAt) - 5000) < 1500),
@@ -2453,7 +2506,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       result: window.__loop.result }));
     return { ...st, overlaySeen, rows, yesText };
   };
-  const wipeAuthJar = () => pL.evaluate(() => {
+  const wipeAuthJar = () => pL.evaluate(async () => {
     localStorage.removeItem("hp-grants");
     localStorage.removeItem("hs-session");
     for (const k of Object.keys(localStorage))
@@ -2626,7 +2679,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const deferred = await pD.evaluate(async () => {
     const priv = A.rand(32);
     const custody = A.custodyAddress(priv);
-    localStorage.removeItem("hp-device-signer:" + custody);
+    await deleteSignerRecord(deviceSignerRef(custody));
     sdkReq = { type: "identity.read", app: "private-test",
       scopes: ["cast.publish"], prompt: "select_account" };
     const plain = A.enc.encode(JSON.stringify({ v: 2,
@@ -2634,8 +2687,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const s = await sessionFromBundle(plain,
       { custody, fid: 4294967999, signerPub: "aa".repeat(32) });
     session = s;
-    const pending = JSON.parse(
-      localStorage.getItem("hp-device-signer:" + custody) || "null");
+    const pending = await loadSignerRecord(deviceSignerRef(custody));
     const rec = { credentialId: "private-test", custody,
       fid: 4294967999, signerPub: "aa".repeat(32),
       recoverySealed: "sealed" };
@@ -2668,8 +2720,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.submitPlan = [];
   const resumed = await pD.evaluate(async () => {
     await ensureDeviceSigner(session);
-    const local = JSON.parse(localStorage.getItem(
-      "hp-device-signer:" + session.custody) || "null");
+    const local = await loadSignerRecord(deviceSignerRef(session.custody));
     const rec = { credentialId: "private-test", custody: session.custody,
       fid: 4294967999, signerPub: "aa".repeat(32),
       recoverySealed: "sealed" };

@@ -4,7 +4,8 @@
 // UI, test.mjs drives this module in node with a mock SDK and relay.
 //
 // The composer never sees the site key. It holds one Ed25519
-// "incrementor" key of its own (JWK in localStorage) and asks
+// "incrementor" key of its own (non-extractable IndexedDB CryptoKey)
+// and asks
 // Hyperpass, under a scoped delegation, to sign each publish intent.
 
 import { signIntent, bytesToB64url } from "./composer-intent.mjs";
@@ -33,37 +34,86 @@ function mb(bytes) {
 }
 
 // --- incrementor key -------------------------------------------------
-// Generated in the composer, stored as JWK. This key can only ask
-// Hyperpass to publish under the delegation the user granted; it is
-// not the site key and cannot publish on its own.
+// Generated in the composer, stored as a non-extractable CryptoKey
+// in IndexedDB. This key can only ask Hyperpass to publish under
+// the delegation the user granted; it is not the site key and
+// cannot publish on its own. Legacy plaintext JWK in localStorage
+// is imported non-extractable once and deleted. Node tests have no
+// IndexedDB, so the key is memory-only there; browsers never fall
+// back to plaintext storage.
 
+let incrementorMemory = null;
+function incrementorDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("hyperpass-composer", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("keys");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function incrementorDbGet() {
+  const db = await incrementorDb();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction("keys").objectStore("keys")
+      .get(INCREMENTOR_STORAGE_KEY);
+    r.onsuccess = () => resolve(r.result || null);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function incrementorDbPut(rec) {
+  const db = await incrementorDb();
+  await new Promise((resolve, reject) => {
+    const r = db.transaction("keys", "readwrite").objectStore("keys")
+      .put(rec, INCREMENTOR_STORAGE_KEY);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+  });
+  const back = await incrementorDbGet();
+  if (!back || !back.privateKey || back.privateKey.extractable)
+    throw new Error("incrementor key did not persist non-extractable");
+}
 async function importJwk(jwk, usages) {
   return crypto.subtle.importKey(
-    "jwk", jwk, { name: "Ed25519" }, true, usages);
+    "jwk", jwk, { name: "Ed25519" }, false, usages);
+}
+async function saveIncrementor(rec) {
+  incrementorMemory = rec;
+  try { await incrementorDbPut(rec); } catch { /* memory-only */ }
+  return rec;
 }
 
 export async function loadOrCreateIncrementor(storage) {
+  if (incrementorMemory) return incrementorMemory;
+  try {
+    const saved = await incrementorDbGet();
+    if (saved && saved.privateKey && !saved.privateKey.extractable) {
+      incrementorMemory = saved;
+      try { storage.removeItem(INCREMENTOR_STORAGE_KEY); } catch {}
+      return saved;
+    }
+  } catch { /* IndexedDB unavailable: migrate/generate memory-only */ }
   const raw = storage.getItem(INCREMENTOR_STORAGE_KEY);
   if (raw) {
     try {
       const j = JSON.parse(raw);
       const privateKey = await importJwk(j.privateJwk, ["sign"]);
-      const publicKey = await importJwk(j.publicJwk, ["verify"]);
-      return { privateKey, publicKey, pubB64url: j.pubB64url };
-    } catch { /* fall through and make a fresh key */ }
+      const publicKey = await crypto.subtle.importKey(
+        "jwk", j.publicJwk, { name: "Ed25519" }, true, ["verify"]);
+      const rec = { privateKey, publicKey, pubB64url: j.pubB64url };
+      await saveIncrementor(rec);
+      storage.removeItem(INCREMENTOR_STORAGE_KEY);
+      return rec;
+    } catch {
+      try { storage.removeItem(INCREMENTOR_STORAGE_KEY); } catch {}
+      /* fall through and make a fresh key; delegation re-consents */
+    }
   }
   const pair = await crypto.subtle.generateKey(
-    { name: "Ed25519" }, true, ["sign", "verify"]);
+    { name: "Ed25519" }, false, ["sign", "verify"]);
   const pubRaw = new Uint8Array(
     await crypto.subtle.exportKey("raw", pair.publicKey));
-  const rec = {
-    privateJwk: await crypto.subtle.exportKey("jwk", pair.privateKey),
-    publicJwk: await crypto.subtle.exportKey("jwk", pair.publicKey),
-    pubB64url: bytesToB64url(pubRaw),
-  };
-  storage.setItem(INCREMENTOR_STORAGE_KEY, JSON.stringify(rec));
-  return { privateKey: pair.privateKey, publicKey: pair.publicKey,
-    pubB64url: rec.pubB64url };
+  return saveIncrementor({ privateKey: pair.privateKey,
+    publicKey: pair.publicKey, pubB64url: bytesToB64url(pubRaw) });
 }
 
 export async function connectComposer(sdk, incrementor) {

@@ -146,7 +146,7 @@ and unlock there, or use your recovery code below.</p>
 <button id="haveElsewhere" class="secondary">Bring my ID from another device</button>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover" class="secondary">Unlock with recovery code</button>
-<form autocomplete="off" onsubmit="return false"><input id="passphrase" type="password" placeholder="Backup password (if you set one)" autocomplete="current-password"></form>
+<form autocomplete="off"><input id="passphrase" type="password" placeholder="Backup password (if you set one)" autocomplete="current-password"></form>
 <button id="passUnlock" class="secondary">Unlock with backup password</button>
 <input id="importJson" placeholder="Paste your encrypted backup to import">
 <button id="import" class="secondary">Import encrypted backup</button>
@@ -156,7 +156,7 @@ and unlock there, or use your recovery code below.</p>
 <p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey, recovery code, and backup password.</p>
 <p>Importing does not cancel copies of this phrase anywhere else. Anyone who still has it controls this account. Your site gets a separate site key sealed in the encrypted backup: this seed phrase alone will not restore your site.</p>
 <p>Import adopts a Hypersnap native FID only. An old Farcaster account whose FID lives on Optimism cannot be adopted here; that phrase can still register a new Hypersnap ID.</p>
-<form autocomplete="off" onsubmit="return false"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
+<form autocomplete="off"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
 <button id="seedImportPreview">Check phrase and show account</button>
 <div id="seedImportConfirmBox" style="display:none">
 <p id="seedImportPreviewText" aria-live="polite"></p>
@@ -175,7 +175,7 @@ One FID for this account; tapping Register starts it.</p>
 <div id="registerUnlock" style="display:none">
 <p>Enter the recovery code you just saved. It unlocks this pending
 account once, then registration continues.</p>
-<form autocomplete="off" onsubmit="return false"><input id="registerCode" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="registerCode" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="registerUnlockBtn">Unlock and register</button>
 </div>
 <div id="mineBox" style="display:none;margin-top:14px">
@@ -225,14 +225,14 @@ account once, then registration continues.</p>
 <p>One step at a time. Your account keys live in an encrypted backup. Hyperpass holds a copy for convenience and cannot open it. Store each secret below in a place you trust, not only on this device. There is no reset if you lose these.</p>
 <div id="backupPass">
 <p><b>1. Set a backup password</b><br>You choose this password: 16+ characters or 4 random words. With your encrypted backup, it opens this account without your passkey. It is never sent to Hyperpass.</p>
-<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<form autocomplete="off" onsubmit="return false"><input id="backupPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="backupPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="backupPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
 <button id="backupPassSet">Set backup password</button><p id="backupPassNote"></p></div>
 <div id="backupCode" style="display:none">
 <p><b>2. Save your recovery code</b><br>With your encrypted backup, this code opens this account without your passkey or backup password.</p>
 <b id="backupCodeOut"></b>
 <p>Type it back to prove you saved it right:</p>
-<form autocomplete="off" onsubmit="return false"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
 <div id="backupPem" style="display:none">
 <p><b>3. Save your site key</b><br>This plain text controls your site address only, not your FID. Anyone with it can publish as your site. We verify it matches your site address before copy or download. Paste the whole text, first line to last line, into Croptop adopt, or save site-key.txt and open it in TextEdit. Keychain cannot import this raw Ed25519 key; a Keychain Secure Note is optional.</p>
@@ -377,12 +377,12 @@ no server record, anyone can re-check it.</p>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
 <details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
 <p>Type your recovery code or backup password. This only checks it opens this account. Nothing is sent anywhere.</p>
-<form autocomplete="off" onsubmit="return false"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or backup password" autocomplete="off"></form>
+<form autocomplete="off"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or backup password" autocomplete="off"></form>
 <button id="recoveryCheck" class="secondary">Check recovery</button>
 <p id="recoveryCheckNote"></p></details>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<form autocomplete="off" onsubmit="return false"><input id="settingsPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="settingsPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="settingsPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change backup password</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another wallet or client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
@@ -397,12 +397,12 @@ no server record, anyone can re-check it.</p>
 <p><b>This passkey cannot unlock your encrypted backup by itself.</b>
 Set a backup password now, or rely on the recovery code below.
 The backup password is never sent to Hyperpass.</p>
-<form autocomplete="off" onsubmit="return false"><input id="newPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="newPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <button id="setPassphrase">Save with backup password</button>
 <p id="passNote"></p></div>
 <div id="recovery"><p>Save this recovery code in a place you trust. It opens your encrypted backup without your passkey. Hyperpass holds an encrypted copy for convenience and cannot open it. Lose your passkey and this code, and nobody can reset it: the account is lost.</p><b id="codeOut"></b>
 <p>Type it back to check you saved it right:</p>
-<form autocomplete="off" onsubmit="return false"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="codeCheck" class="secondary">Check I saved it</button>
 <p id="codeCheckNote"></p></div>
 <div id="confirmBox" style="display:none">
@@ -426,7 +426,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1304";
+const APP_VERSION = "v2026.12.21-1415";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -442,7 +442,7 @@ function originGuard() {
   log("Not file://, not 127.0.0.1, not an in-app preview. Or use HTTPS.");
   return false;
 }
-let session = null; // {custodyPriv, signerSeed, custody, signerPub, fid}
+let session = null; // signerSeed is a non-extractable CryptoKey (legacy bytes only in memory if import unsupported)
 // Bundle plaintext lifetime: custody key + root entropy live in
 // memory only while needed. They are zeroed on lock/switch/pagehide
 // and after a 5-minute TTL from unlock; custody actions after that
@@ -472,6 +472,7 @@ function armCustodyTimer() {
   custodyTimer = setTimeout(() => wipeCustody("5 minutes after unlock"),
     CUSTODY_TTL_MS);
 }
+document.addEventListener("submit", e => e.preventDefault());
 window.addEventListener("pagehide", () => wipeCustodyBuffers(session));
 const $ = id => document.getElementById(id);
 try { $("version").textContent = APP_VERSION; } catch (e) {}
@@ -968,7 +969,8 @@ async function signerLiveOnNode(fid, pub, issuedAt) {
   }
 }
 // Signer vault: resolve the scoped app signer for this app+origin from
-// Hyperpass-origin storage. The seed never leaves this origin. Returns
+// Hyperpass-origin storage. The non-extractable key never leaves
+// this origin and cannot be read out of IndexedDB. Returns
 // null when no grant, no live scoped signer, or signer revoked, so the
 // caller escalates to consent instead of signing with the device signer.
 async function vaultSigner(app, scope) {
@@ -988,16 +990,11 @@ async function vaultSigner(app, scope) {
     return sealed;
   }
   if (!session || !session.custody || !sdkGranted(app, scope)) return null;
-  const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
-  let found = null;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || !k.startsWith(prefix)) continue;
-      const v = JSON.parse(localStorage.getItem(k) || "null");
-      if (v && v.seed && v.exp > Date.now() && (v.scopes || []).includes(scope)) found = v;
-    }
-  } catch (e) {}
+  await migratePlaintextSigners();
+  const found = (await listSignerRecords()).find(v =>
+    v.kind === "app" && !v.pending && v.custody === session.custody &&
+    v.origin === callerOrigin() && v.app === app &&
+    v.exp > Date.now() && (v.scopes || []).includes(scope));
   if (!found) return null;
   try {
     if (!(await signerLiveOnNode(session.fid, found.pub, found.issuedAt)))
@@ -1007,7 +1004,9 @@ async function vaultSigner(app, scope) {
     // consent-required, which mounted a flashing modal fallback.
     log("vault: signer liveness check failed, reusing cached signer");
   }
-  return { seed: A.unhex(found.seed), pub: A.unhex(found.pub) };
+  return { key: found.privateKey, signerRef: found.ref,
+    pub: A.unhex(found.pub), scopes: found.scopes, exp: found.exp,
+    issuedAt: found.issuedAt || null };
 }
 // Vault keypair: non-extractable CryptoKey in IndexedDB. The private
 // key can derive shared secrets in this origin but exportKey rejects,
@@ -1041,6 +1040,202 @@ async function vaultDbPut(key, value) {
     r.onsuccess = () => resolve();
     r.onerror = () => reject(r.error);
   });
+}
+// Signer key store: device/app Ed25519 private keys are
+// non-extractable CryptoKeys in the same IndexedDB as the vault
+// keypair, with pub/scopes/expiry metadata beside them. Plaintext
+// seeds in localStorage (pre-hardening records, session cache) are
+// imported once and deleted; sealed leaves v3 name a signerRef
+// only. If IndexedDB is unavailable the record is memory-only for
+// this frame and silent signing fails closed to consent next load,
+// never back to plaintext storage. Pairing still transfers custody
+// (separate known issue); signer seeds are never exported.
+const signerMemoryCache = new Map();
+let signerMigrationPromise = null;
+function signerRecordMeta(rec) {
+  const { privateKey, publicKey, seed, ...meta } = rec || {};
+  return meta;
+}
+async function saveSignerRecord(ref, rec) {
+  const stored = { ...rec, ref, v: 1 };
+  delete stored.seed;
+  signerMemoryCache.set(ref, stored);
+  try {
+    await vaultDbPut(ref, stored);
+    const back = await vaultDbGet(ref);
+    if (!back || !back.privateKey || back.privateKey.extractable)
+      throw new Error("signer key did not persist non-extractable");
+  } catch (e) { /* memory-only this frame */ }
+  return stored;
+}
+async function loadSignerRecord(ref) {
+  if (!ref) return null;
+  if (signerMemoryCache.has(ref)) return signerMemoryCache.get(ref);
+  try {
+    const rec = await vaultDbGet(ref);
+    if (rec && rec.privateKey && !rec.privateKey.extractable) {
+      signerMemoryCache.set(ref, rec);
+      return rec;
+    }
+  } catch (e) {}
+  return null;
+}
+async function listSignerRecords() {
+  const byRef = new Map(signerMemoryCache);
+  try {
+    const db = await vaultDb();
+    const [keys, vals] = await Promise.all([
+      new Promise((resolve, reject) => {
+        const r = db.transaction("keys").objectStore("keys").getAllKeys();
+        r.onsuccess = () => resolve(r.result || []);
+        r.onerror = () => reject(r.error);
+      }),
+      new Promise((resolve, reject) => {
+        const r = db.transaction("keys").objectStore("keys").getAll();
+        r.onsuccess = () => resolve(r.result || []);
+        r.onerror = () => reject(r.error);
+      })]);
+    keys.forEach((k, i) => {
+      const v = vals[i];
+      if (typeof k === "string" && k.startsWith("signer:") && v &&
+          v.privateKey && !v.privateKey.extractable) byRef.set(k, v);
+    });
+  } catch (e) {}
+  return [...byRef.values()];
+}
+async function deleteSignerRecord(ref) {
+  signerMemoryCache.delete(ref);
+  try {
+    const db = await vaultDb();
+    await new Promise((resolve, reject) => {
+      const r = db.transaction("keys", "readwrite")
+        .objectStore("keys").delete(ref);
+      r.onsuccess = () => resolve();
+      r.onerror = () => reject(r.error);
+    });
+  } catch (e) {}
+}
+async function deleteSignerRecordsByPub(pub) {
+  for (const rec of await listSignerRecords())
+    if (rec.pub === pub) await deleteSignerRecord(rec.ref);
+}
+async function importSignerSeedRecord(ref, seed, meta) {
+  const existing = await loadSignerRecord(ref);
+  if (existing && (!meta.pub || existing.pub === meta.pub)) return existing;
+  const seedBytes = typeof seed === "string" ? A.unhex(seed) : seed.slice();
+  try {
+    const derivedPub = A.hex((await A.signerKeys(seedBytes)).pub);
+    if (meta.pub && meta.pub !== derivedPub)
+      throw new Error("signer seed does not match its public key");
+    const privateKey = await A.signerKeyFromSeed(seedBytes);
+    const publicKey = await crypto.subtle.importKey("raw",
+      A.unhex(derivedPub), { name: "Ed25519" }, true, ["verify"]);
+    return saveSignerRecord(ref, { ...meta, privateKey, publicKey,
+      pub: derivedPub });
+  } finally { seedBytes.fill(0); }
+}
+async function generateSignerRecord(ref, meta) {
+  const existing = await loadSignerRecord(ref);
+  if (existing) return existing;
+  const pair = await A.generateSignerKeyPair();
+  return saveSignerRecord(ref, { ...meta,
+    privateKey: pair.privateKey, publicKey: pair.publicKey,
+    pub: A.hex(pair.pub) });
+}
+function appSignerRef(custody, origin, app, types, pending) {
+  return "signer:app:" + custody + ":" + encodeURIComponent(origin) +
+    ":" + encodeURIComponent(app) + ":" + types.join(",") +
+    (pending ? ":pending" : "");
+}
+function deviceSignerRef(custody) { return "signer:device:" + custody; }
+async function migratePlaintextSigners() {
+  if (signerMigrationPromise) return signerMigrationPromise;
+  signerMigrationPromise = (async () => {
+    const keys = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    } catch (e) {}
+    for (const k of keys) {
+      if (!k) continue;
+      try {
+        if (k.startsWith("hp-device-signer:")) {
+          const custody = k.slice("hp-device-signer:".length);
+          const v = JSON.parse(localStorage.getItem(k) || "null");
+          if (v && v.seed && v.pub)
+            await importSignerSeedRecord(deviceSignerRef(custody), v.seed,
+              { kind: "device", custody, pub: v.pub, scopes: [1,2,3,4,5,6,11],
+                exp: v.exp || 0, pending: !!v.pending,
+                lastAttemptAt: v.lastAttemptAt || null,
+                retryAt: v.retryAt || null, created: v.created || null,
+                label: v.label || null });
+          localStorage.removeItem(k);
+        } else if (k.startsWith("hp-app-signer:")) {
+          const m = k.match(/^hp-app-signer:(0x[0-9a-fA-F]+):(.+):([^:]+):([0-9,]+)(:pending)?$/);
+          const v = JSON.parse(localStorage.getItem(k) || "null");
+          if (m && v && v.seed && v.pub) {
+            const types = m[4].split(",").map(Number).filter(Boolean);
+            await importSignerSeedRecord(
+              appSignerRef(m[1], m[2], m[3], types, !!m[5]), v.seed,
+              { kind: "app", custody: m[1], origin: m[2], app: m[3],
+                pub: v.pub, scopes: v.scopes || [], exp: v.exp || 0,
+                issuedAt: v.issuedAt || null, pending: !!m[5],
+                days: v.days || null, grantedAt: v.grantedAt || null,
+                fid: v.fid || null,
+                lastAttemptAt: v.lastAttemptAt || null,
+                retryAt: v.retryAt || null,
+                retryAfterMs: v.retryAfterMs || null });
+          }
+          localStorage.removeItem(k);
+        }
+      } catch (e) {
+        // Unsupported Ed25519/IndexedDB or corrupt record: never keep
+        // plaintext. The signer is treated as absent and reissued on
+        // next consent; its pub stays labeled for manual revoke.
+        try {
+          const v = JSON.parse(localStorage.getItem(k) || "null");
+          if (v && v.pub) {
+            const labels = JSON.parse(
+              localStorage.getItem("hp-signer-labels") || "{}");
+            if (!labels[v.pub]) labels[v.pub] =
+              "Signer turned off by storage upgrade · revoke or reconnect";
+            localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
+          }
+          localStorage.removeItem(k);
+        } catch (err) {}
+        log("plaintext signer record removed; reconnect to reissue");
+      }
+    }
+    // Session cache: replace seed with a signerRef.
+    for (const storeKey of ["hs-session", "hs-sessions"]) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(storeKey) || "null");
+        if (!raw) continue;
+        const recs = storeKey === "hs-session" ? [raw] : Object.values(raw);
+        let changed = false;
+        for (const rec of recs) {
+          if (!rec || !rec.signerSeed) continue;
+          changed = true;
+          const ref = deviceSignerRef(rec.custody);
+          const existing = await loadSignerRecord(ref);
+          if (existing && existing.pub === rec.signerPub) rec.signerRef = ref;
+          else {
+            const legacyRef = "signer:legacy:" + rec.custody + ":" +
+              rec.signerPub;
+            await importSignerSeedRecord(legacyRef, rec.signerSeed,
+              { kind: "legacy", custody: rec.custody, pub: rec.signerPub,
+                scopes: [1,2,3,4,5,6,11], exp: rec.exp || 0,
+                fid: rec.fid || null });
+            rec.signerRef = legacyRef;
+          }
+          delete rec.signerSeed;
+        }
+        if (changed) localStorage.setItem(storeKey, JSON.stringify(raw));
+      } catch (e) {
+        try { localStorage.removeItem(storeKey); } catch (err) {}
+      }
+    }
+  })();
+  return signerMigrationPromise;
 }
 let vaultKpCache = null;
 let vaultPersistent = false;
@@ -1093,8 +1288,19 @@ async function sealAppSigner(signer, app, vaultPubB64) {
     const shared = await ecdhShared(kp.privateKey, vaultPubB64);
     const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
     const origin = callerOrigin();
-    const plain = A.enc.encode(JSON.stringify({ v: 2, seed: signer.seed, pub: signer.pub,
-      scopes: signer.scopes, exp: signer.exp,
+    let signerRef = signer.signerRef || signer.ref;
+    if (!signerRef && signer.key) {
+      signerRef = "signer:app:" + session.custody + ":" +
+        encodeURIComponent(origin) + ":" + encodeURIComponent(app) +
+        ":" + signer.pub;
+      await saveSignerRecord(signerRef, { kind: "app",
+        privateKey: signer.key, pub: signer.pub, scopes: signer.scopes,
+        exp: signer.exp, issuedAt: signer.issuedAt || Date.now(),
+        app, origin, custody: session.custody, fid: session.fid });
+    }
+    if (!signerRef) return null;
+    const plain = A.enc.encode(JSON.stringify({ v: 3, signerRef,
+      pub: signer.pub, scopes: signer.scopes, exp: signer.exp,
       issuedAt: signer.issuedAt || Date.now(), app, custody: session.custody,
       fid: session.fid, origin }));
     return { sealed: await A.seal(key, plain, "vault:v2:" + app + "|" + origin),
@@ -1146,7 +1352,28 @@ async function openSealedAppSigner(app, scope) {
       // authoritative at submit time.
       log("vault: signer liveness check failed, trusting sealed signer");
     }
-    return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid,
+    let record = data.signerRef
+      ? await loadSignerRecord(data.signerRef) : null;
+    if (!record && data.seed) {
+      // Legacy v2 leaf carried the seed ciphertext. Import it
+      // non-extractable now; the next connect re-seals as v3
+      // reference-only and the app copy is replaced.
+      const ref = "signer:app:" + data.custody + ":" +
+        encodeURIComponent(data.origin) + ":" +
+        encodeURIComponent(data.app) + ":" + data.pub;
+      record = await importSignerSeedRecord(ref, data.seed,
+        { kind: "app", custody: data.custody, origin: data.origin,
+          app: data.app, pub: data.pub, scopes: data.scopes || [],
+          exp: data.exp, issuedAt: data.issuedAt || null,
+          fid: data.fid });
+      data.signerRef = ref;
+    }
+    if (!record || record.pub !== data.pub) {
+      vaultReason = "signer-key-missing";
+      return null;
+    }
+    return { key: record.privateKey, signerRef: record.ref,
+      pub: A.unhex(data.pub), fid: data.fid,
       custody: data.custody, scopes: data.scopes || [], exp: data.exp,
       issuedAt: data.issuedAt || null };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
@@ -1714,26 +1941,29 @@ async function handleSdkReq() {
 // modal wrote the new session to shared partitioned storage.
 // Reload it per request so grant -> comment in the same page sees
 // the new account without a hard refresh recreating the frame.
-function refreshPersistedSession() {
+async function refreshPersistedSession() {
   if (!SDK_SILENT) return;
+  await migratePlaintextSigners();
   try {
     const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
     if (saved && saved.exp > Date.now() && saved.custody &&
         (!session || session.custody !== saved.custody ||
-         String(session.fid) !== String(saved.fid)))
+         String(session.fid) !== String(saved.fid))) {
+      const rec = await loadSignerRecord(saved.signerRef);
       session = { custodyPriv: null,
-        signerSeed: saved.signerSeed ? A.unhex(saved.signerSeed) : null,
+        signerSeed: rec ? rec.privateKey : null,
+        signerRef: saved.signerRef || null,
         custody: saved.custody,
         signerPub: saved.signerPub ? A.unhex(saved.signerPub) : null,
         fid: saved.fid };
-    else if (!saved && session && !session.custodyPriv &&
+    } else if (!saved && session && !session.custodyPriv &&
         !session.signerSeed)
       session = null;
   } catch (e) {}
 }
 async function handleSdkReqInner() {
   if (!sdkReq) return;
-  refreshPersistedSession();
+  await refreshPersistedSession();
   if (sdkReq.type === "vault.pubkey") {
     const kp = await vaultKeyPair();
     return sdkReply({ vaultPub: A.b64(new Uint8Array(
@@ -1854,7 +2084,8 @@ async function handleSdkReqInner() {
            (session && String(session.fid) === String(leaf.fid)))) {
         session = { ...(session || {}), fid: leaf.fid,
           custody: leaf.custody };
-        leafSigner = { seed: A.hex(leaf.seed), pub: A.hex(leaf.pub),
+        leafSigner = { key: leaf.key, signerRef: leaf.signerRef,
+          pub: A.hex(leaf.pub),
           scopes: leaf.scopes, exp: leaf.exp,
           issuedAt: leaf.issuedAt || null };
         try {
@@ -1869,7 +2100,8 @@ async function handleSdkReqInner() {
           " scopes " + leaf.scopes.join(","));
       }
     }
-    let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
+    let cacheKey = appSignerRef(session.custody, callerOrigin(), app,
+      typeScopes, false);
     // Leaf signer already proved live in openSealedAppSigner.
     let cachedSigner = leafSigner &&
       hsScopesReq.every(x => leafSigner.scopes.includes(x))
@@ -1877,17 +2109,20 @@ async function handleSdkReqInner() {
     // Reuse any cached signer whose scopes cover the request. A connect
     // asking only cast.publish must not re-consent because the live
     // signer was issued for cast+like+follow.
-    if (!cachedSigner) try {
-      const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || !k.startsWith(prefix)) continue;
-        const v = JSON.parse(localStorage.getItem(k) || "null");
-        if (v && v.exp > Date.now() && hsScopesReq.every(x => (v.scopes || []).includes(x))) {
-          cachedSigner = v; cacheKey = k; break;
-        }
+    if (!cachedSigner) {
+      await migratePlaintextSigners();
+      const rec = (await listSignerRecords()).find(v =>
+        v.kind === "app" && !v.pending &&
+        v.custody === session.custody && v.origin === callerOrigin() &&
+        v.app === app && v.exp > Date.now() &&
+        hsScopesReq.every(x => (v.scopes || []).includes(x)));
+      if (rec) {
+        cachedSigner = { key: rec.privateKey, signerRef: rec.ref,
+          pub: rec.pub, scopes: rec.scopes, exp: rec.exp,
+          issuedAt: rec.issuedAt || null };
+        cacheKey = rec.ref;
       }
-    } catch (e) {}
+    }
     let cachedLive = cachedSigner === leafSigner && !!leafSigner;
     let signerState = cachedLive ? "live"
       : cachedSigner ? "expiring" : "none";
@@ -1898,7 +2133,7 @@ async function handleSdkReqInner() {
           cachedSigner.pub, cachedSigner.issuedAt);
         signerState = cachedLive ? "live" : "revoked";
         if (!cachedLive) {
-          try { localStorage.removeItem(cacheKey); } catch (e) {}
+          await deleteSignerRecord(cacheKey);
           cachedSigner = null;
         }
       } catch (e) {
@@ -1933,27 +2168,15 @@ async function handleSdkReqInner() {
     // when a parallel connect landed during the rate-limit wait.
     let pendingResume = null;
     if (hsScopesReq.length && !pendingScopes.length && !cachedLive) {
-      try {
-        const prefix = "hp-app-signer:" + session.custody + ":" +
-          callerOrigin() + ":" + app + ":";
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (!k || !k.startsWith(prefix) || !k.endsWith(":pending")) continue;
-          const v = JSON.parse(localStorage.getItem(k) || "null");
-          if (!v || !v.seed || !v.pub) continue;
-          // Legacy pending records carry no scope list; the key
-          // suffix holds the KEY_ADD types. Types covering the
-          // request are enough to resume under the valid grants.
-          const keyTypes = k.slice(prefix.length, -":pending".length)
-            .split(",").map(Number).filter(Boolean);
-          const pendScopes = Array.isArray(v.scopes) && v.scopes.length
-            ? v.scopes.filter(x => TYPE[x])
-            : (typeScopes.every(t => keyTypes.includes(t)) ? hsScopesReq : []);
-          if (!hsScopesReq.every(x => pendScopes.includes(x))) continue;
-          pendingResume = { ...v, key: k, scopes: pendScopes };
-          break;
-        }
-      } catch (e) {}
+      await migratePlaintextSigners();
+      const rec = (await listSignerRecords()).find(v =>
+        v.kind === "app" && v.pending &&
+        v.custody === session.custody && v.origin === callerOrigin() &&
+        v.app === app && hsScopesReq.every(x =>
+          (v.scopes || []).includes(x)));
+      if (rec) pendingResume = { ...signerRecordMeta(rec),
+        privateKey: rec.privateKey, publicKey: rec.publicKey,
+        key: rec.ref, signerRef: rec.ref };
     }
     if (pendingResume) {
       chosen = [...new Set([...pendingResume.scopes,
@@ -2030,35 +2253,30 @@ async function handleSdkReqInner() {
     // the chooser. Valid grants + live signer finish here with no
     // second Continue consent and no KEY_ADD wait.
     // Prepare the pending signer before writing grants, so consent
-    // intent (scopes, days, grantedAt, seed/pub) lands in the same
-    // synchronous storage write as the grants, before KEY_ADD. A
-    // parallel connect or a reopened modal then sees valid grants
-    // plus this record and resumes instead of re-asking consent.
+    // intent (scopes, days, grantedAt, non-extractable key/pub) is
+    // in IndexedDB before KEY_ADD. A parallel connect or reopened
+    // modal then sees valid grants plus this record and resumes
+    // instead of re-asking consent.
     const hsChosen = chosen.filter(x => TYPE[x]);
     let pendingSigner = null, pendingKey = null;
     if (hsChosen.length &&
         !(cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x)))) {
       const chosenTypes0 = [...new Set(hsChosen.map(x => TYPE[x]))];
       pendingKey = (pendingResume && pendingResume.key) ||
-        "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" +
-        app + ":" + chosenTypes0.join(",") + ":pending";
-      let existing = pendingResume;
-      if (!existing) {
-        try { existing = JSON.parse(localStorage.getItem(pendingKey) || "null"); }
-        catch (e) { existing = null; }
-        if (existing && (!existing.seed || !existing.pub)) existing = null;
-      }
-      const seedHex = (existing && existing.seed) || A.hex(A.rand(32));
-      const pubHex = (existing && existing.pub) ||
-        A.hex((await A.signerKeys(A.unhex(seedHex))).pub);
-      pendingSigner = { seed: seedHex, pub: pubHex, scopes: hsChosen,
-        days: chosenDays,
+        appSignerRef(session.custody, callerOrigin(), app,
+          chosenTypes0, true);
+      let existing = pendingResume ||
+        await loadSignerRecord(pendingKey);
+      const meta = { kind: "app", scopes: hsChosen, days: chosenDays,
         grantedAt: (existing && existing.grantedAt) || Date.now(),
         app, origin: callerOrigin(), custody: session.custody,
-        fid: session.fid,
+        fid: session.fid, pending: true,
         lastAttemptAt: (existing && existing.lastAttemptAt) || null,
         retryAt: (existing && existing.retryAt) || null,
         retryAfterMs: (existing && existing.retryAfterMs) || null };
+      pendingSigner = existing
+        ? await saveSignerRecord(pendingKey, { ...existing, ...meta })
+        : await generateSignerRecord(pendingKey, meta);
     }
     try {
       const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
@@ -2075,8 +2293,6 @@ async function handleSdkReqInner() {
         if (!sdkGranted(app, scope))
           grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
       localStorage.setItem("hp-grants", JSON.stringify(grants));
-      if (pendingSigner)
-        localStorage.setItem(pendingKey, JSON.stringify(pendingSigner));
     } catch (e) {}
     let profile = {};
     try { profile = (await nodeProfile(session.fid)).profile || {}; } catch (e) {}
@@ -2090,8 +2306,8 @@ async function handleSdkReqInner() {
     // execution completes the action the user just approved.
     const runPending = async signer => {
       const pa = sdkReq.pendingAction;
-      if (!pa || !signer || !signer.seed) return null;
-      const seed = A.unhex(signer.seed), pub = A.unhex(signer.pub);
+      if (!pa || !signer || !signer.key) return null;
+      const seed = signer.key, pub = A.unhex(signer.pub);
       // Wait for the new signer to be visible before first use.
       for (let i = 0; i < 10; i++) {
         try { const live = (await readSigners(session.fid)).signers || [];
@@ -2127,22 +2343,22 @@ async function handleSdkReqInner() {
     };
     if (hsChosen.length) {
       const chosenTypes = [...new Set(hsChosen.map(x => TYPE[x]))];
-      const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
+      const chosenKey = appSignerRef(session.custody, callerOrigin(),
+        app, chosenTypes, false);
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
       if (cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x))) {
         log("reusing app signer for " + app);
         appSigner = cachedSigner;
       } else {
-      // Pending signer was prepared and persisted with the grants
-      // above, before KEY_ADD. Same seed/pub across every attempt
-      // and reopen; consent is never re-asked for it.
-      const seed = A.unhex(pendingSigner.seed);
+      // Pending signer was prepared and persisted before KEY_ADD.
+      // Same non-extractable key/pub across every attempt and
+      // reopen; consent is never re-asked for it.
+      const seed = pendingSigner.privateKey;
       const pub = A.unhex(pendingSigner.pub);
       const persistPending = patch => {
         Object.assign(pendingSigner, patch);
-        try { localStorage.setItem(pendingKey, JSON.stringify(pendingSigner)); }
-        catch (e) {}
+        saveSignerRecord(pendingKey, pendingSigner).catch(() => {});
       };
       const signerLive = async () => {
         try { const live = (await readSigners(session.fid)).signers || [];
@@ -2219,13 +2435,18 @@ async function handleSdkReqInner() {
           }
         }
       }
-      try { localStorage.removeItem(pendingKey); } catch (e) {}
       $("statusLine").textContent = "";
       const signerExp = Math.min(...hsChosen.map(x =>
         sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
-      appSigner = { seed: pendingSigner.seed, pub: pendingSigner.pub,
-        scopes: hsChosen, exp: signerExp, issuedAt: Date.now() };
-      try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
+      const issuedAt = Date.now();
+      await saveSignerRecord(chosenKey, { ...pendingSigner,
+        pending: false, scopes: hsChosen, exp: signerExp, issuedAt,
+        lastAttemptAt: null, retryAt: null, retryAfterMs: null });
+      if (pendingKey !== chosenKey) await deleteSignerRecord(pendingKey);
+      appSigner = { key: pendingSigner.privateKey,
+        signerRef: chosenKey, pub: pendingSigner.pub,
+        scopes: hsChosen, exp: signerExp, issuedAt };
+      try {
         const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
         labels[appSigner.pub] = app + " app signer \u00b7 " + new Date().toLocaleDateString();
         localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
@@ -2278,7 +2499,7 @@ async function handleSdkReqInner() {
     {
       const vault = await vaultSigner(app, "cast.publish");
       if (!vault) return sdkReply(null, "consent-required:" + (vaultReason || "no-vault-signer"));
-      const built = await H.buildCast({ network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
+      const built = await H.buildCast({ network: NETWORK, signerSeed: vault.key, signerPub: vault.pub,
         fid: BigInt(session.fid), text,
         ...(sdkReq.parentFid && sdkReq.parentHash
           ? { parentFid: BigInt(sdkReq.parentFid), parentHash: sdkReq.parentHash } : {}),
@@ -2312,7 +2533,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, "profile.update");
     if (!vault) return sdkReply(null, "consent-required");
     for (const [type,,value] of fields) {
-      await submit((await H.buildUserData({ network: NETWORK, signerSeed: vault.seed,
+      await submit((await H.buildUserData({ network: NETWORK, signerSeed: vault.key,
         signerPub: vault.pub, fid: BigInt(session.fid),
         userDataType: type, value: String(value).slice(0, 256) })).message);
       await sleep(1100);
@@ -2330,7 +2551,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildReaction({
-      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.key, signerPub: vault.pub,
       fid: BigInt(session.fid),
       reactionType: sdkReq.type === "cast.recast" ? 2 : 1,
       targetFid: BigInt(sdkReq.targetFid), targetHash: sdkReq.targetHash,
@@ -2341,7 +2562,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, sdkReq.type);
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildLink({
-      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.key, signerPub: vault.pub,
       fid: BigInt(session.fid), targetFid: BigInt(sdkReq.targetFid),
       remove: sdkReq.type === "link.unfollow" })));
   }
@@ -2349,7 +2570,7 @@ async function handleSdkReqInner() {
     const vault = await vaultSigner(app, "cast.remove");
     if (!vault) return sdkReply(null, "consent-required");
     return sdkReply(await submitSdk(await H.buildCastRemove({
-      network: NETWORK, signerSeed: vault.seed, signerPub: vault.pub,
+      network: NETWORK, signerSeed: vault.key, signerPub: vault.pub,
       fid: BigInt(session.fid), targetHash: sdkReq.targetHash })));
   }
   return sdkReply(null, "unknown request type");
@@ -3469,8 +3690,10 @@ function setSession(s, how) {
     navigator.storage.persist().catch(() => {});
   try {
     if (s) {
-      const rec = { signerSeed: A.hex(s.signerSeed),
-        custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null,
+      const rec = { signerRef: s.signerRef || null,
+        custody: s.custody,
+        signerPub: s.signerPub ? A.hex(s.signerPub) : null,
+        fid: s.fid || null,
         exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
       localStorage.setItem("hs-session", JSON.stringify(rec));
       // Per-account session cache so switching back does not strand
@@ -3498,10 +3721,10 @@ function setSession(s, how) {
   if (s) {
     log("unlocked via " + how);
     log("custody " + s.custody);
-    log("signer  " + A.hex(s.signerPub));
+    log("signer  " + (s.signerPub ? A.hex(s.signerPub) : "none"));
     log("fid     " + (s.fid || "pending registration"));
     if (window.opener) window.opener.postMessage(
-      { type: "hs-auth-session", custody: s.custody, signerPub: A.hex(s.signerPub), fid: s.fid || null },
+      { type: "hs-auth-session", custody: s.custody, signerPub: s.signerPub ? A.hex(s.signerPub) : null, fid: s.fid || null },
       ALLOWED_ORIGINS[0]);
   }
 }
@@ -3551,30 +3774,42 @@ function bundleFromSession() {
     derivationPath: session.derivationPath });
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
-function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
 async function ensureDeviceSigner(s, opts) {
   if (!s || !s.custodyPriv) return s;
   const deferMint = !!(opts && opts.deferMint);
-  const key = deviceSignerKey(s.custody);
-  let local = null;
-  try { local = JSON.parse(localStorage.getItem(key) || "null"); } catch (e) {}
-  const hadLocal = !!(local && local.seed && local.pub);
+  await migratePlaintextSigners();
+  if (s.signerSeed instanceof Uint8Array && s.signerPub) {
+    try {
+      const ref = "signer:legacy:" + s.custody + ":" + A.hex(s.signerPub);
+      const rec = await importSignerSeedRecord(ref, s.signerSeed,
+        { kind: "legacy", custody: s.custody, pub: A.hex(s.signerPub),
+          scopes: DEVICE_SCOPES, exp: 0, fid: s.fid || null });
+      s.signerSeed.fill(0);
+      s.signerSeed = rec.privateKey;
+      s.signerRef = ref;
+    } catch (e) { /* memory-only legacy signer this unlock */ }
+  }
+  const key = deviceSignerRef(s.custody);
+  let local = await loadSignerRecord(key);
+  const hadLocal = !!(local && local.privateKey && local.pub);
   if (!hadLocal) {
-    const seed = A.rand(32), kp = await A.signerKeys(seed);
-    local = { seed: A.hex(seed), pub: A.hex(kp.pub), exp: 0,
-      pending: true,
-      created: new Date().toISOString(), label: navigator.userAgent.slice(0, 80) };
-    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    local = await generateSignerRecord(key, { kind: "device",
+      custody: s.custody, scopes: DEVICE_SCOPES, exp: 0,
+      pending: true, fid: s.fid || null,
+      created: new Date().toISOString(),
+      label: navigator.userAgent.slice(0, 80) });
   }
   const legacySeed = s.signerSeed, legacyPub = s.signerPub;
-  s.signerSeed = A.unhex(local.seed); s.signerPub = A.unhex(local.pub);
+  const legacyRef = s.signerRef || null;
+  s.signerSeed = local.privateKey; s.signerPub = A.unhex(local.pub);
+  s.signerRef = key;
   s.deviceSignerLive = false;
   s.deviceSignerDeferred = false;
   if (!s.fid) return s;
   // Private/partitioned unlock during an app connect must not burn
   // the one KEY_ADD/minute slot on a throwaway device signer before
   // the app signer (or an existing sealed permission) is checked.
-  // The pending seed is persisted, so a later action that truly
+  // The pending key is persisted, so a later action that truly
   // needs this device signer resumes the same pub, never a new one.
   if (deferMint && (!hadLocal ||
       (local.pending && local.retryAt && local.retryAt > Date.now()))) {
@@ -3588,14 +3823,14 @@ async function ensureDeviceSigner(s, opts) {
     if (mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now() + 86400000)) {
       local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
       delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
-      try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      await saveSignerRecord(key, local);
       s.deviceSignerLive = true;
       log("device signer active " + local.pub.slice(0,10) + "…");
       return s;
     }
     if (deferMint) {
       local.pending = true;
-      try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+      await saveSignerRecord(key, local);
       s.deviceSignerDeferred = true;
       log("device signer deferred until needed; app permission first");
       return s;
@@ -3616,7 +3851,7 @@ async function ensureDeviceSigner(s, opts) {
       if (mine && (!mine.expiresAt || mine.expiresAt > Date.now() / 1000)) {
         local.exp = mine.expiresAt ? mine.expiresAt * 1000 : 0;
         delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
-        try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+        await saveSignerRecord(key, local);
         s.deviceSignerLive = true;
         return s;
       }
@@ -3625,14 +3860,14 @@ async function ensureDeviceSigner(s, opts) {
     local.pending = true;
     local.lastAttemptAt = Date.now();
     delete local.retryAt;
-    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    await saveSignerRecord(key, local);
     await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: s.custodyPriv,
       signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
       scopes: DEVICE_SCOPES, ttl: 7 * 86400,
       nonce: Math.floor(Date.now() / 1000) })).message);
     local.exp = Date.now() + 30 * 86400000;
     delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
-    try { localStorage.setItem(key, JSON.stringify(local)); } catch (e) {}
+    await saveSignerRecord(key, local);
     s.deviceSignerLive = true;
     log("device signer minted " + local.pub.slice(0,10) + "…");
   } catch (e) {
@@ -3641,12 +3876,13 @@ async function ensureDeviceSigner(s, opts) {
       local.lastAttemptAt = local.lastAttemptAt || Date.now();
       local.retryAt = local.lastAttemptAt +
         (e.retryAfterMs || window.__hpRateWaitMs || 65000);
-      try { localStorage.setItem(key, JSON.stringify(local)); } catch (err) {}
+      await saveSignerRecord(key, local);
     }
     s.deviceSignerDeferred = true;
     log("device signer deferred: " + e.message);
     if (legacySeed && legacyPub && A.hex(legacyPub) !== local.pub) {
       s.signerSeed = legacySeed; s.signerPub = legacyPub;
+      s.signerRef = legacyRef;
       s.deviceSignerLive = null; // legacy signer liveness unknown here
       log("using legacy shared signer until device signer can be minted");
     }
@@ -3731,8 +3967,25 @@ async function entropyFromMnemonic(raw) {
 async function sessionFromBundle(plain, meta) {
   const j = JSON.parse(A.dec.decode(plain));
   plain.fill(0); // plaintext bundle buffer does not outlive parsing
+  let legacySigner = null, legacyRef = null;
+  if (j.signerSeed) {
+    try {
+      legacyRef = "signer:legacy:" + meta.custody + ":" +
+        (meta.signerPub || "unknown");
+      const rec = await importSignerSeedRecord(legacyRef, j.signerSeed,
+        { kind: "legacy", custody: meta.custody,
+          pub: meta.signerPub || null, scopes: DEVICE_SCOPES,
+          exp: 0, fid: meta.fid || null });
+      legacySigner = rec.privateKey;
+      if (!meta.signerPub) meta = { ...meta, signerPub: rec.pub };
+    } catch (e) {
+      // Memory-only fallback for this unlock; never web storage.
+      legacySigner = A.unhex(j.signerSeed);
+      legacyRef = null;
+    }
+  }
   const s = { custodyPriv: A.unhex(j.custodyPriv),
-           signerSeed: j.signerSeed ? A.unhex(j.signerSeed) : null,
+           signerSeed: legacySigner, signerRef: legacyRef,
            entropy: j.entropy ? A.unhex(j.entropy) : null,
            siteSeed: j.siteSeed ? A.unhex(j.siteSeed) : null,
            custodySource: j.custodySource || null,
@@ -3772,6 +4025,7 @@ $("create").onclick = async () => {
     const { custody, plain } = await bundleFromKeys(custodyPriv, entropy);
     const device = await ensureDeviceSigner({ custodyPriv, entropy, custody, fid: null });
     const signerSeed = device.signerSeed, signerPub = device.signerPub;
+    const signerRef = device.signerRef;
     const salt = A.rand(16), code = A.recoveryCode();
     const rec = { v: 2, credentialId, salt: A.b64(salt), custody,
                   signerPub: A.hex(signerPub), fid: null,
@@ -3796,7 +4050,7 @@ $("create").onclick = async () => {
     $("recovery").style.display = "block";
     createdInFlow = true; switchChooser = false;
     selectChooser = false; selectChooserDone = true;
-    setSession({ custodyPriv, signerSeed, custody, signerPub, entropy, entropyKnown: true }, "create");
+    setSession({ custodyPriv, signerSeed, signerRef, custody, signerPub, entropy, entropyKnown: true }, "create");
     await uploadBundle(rec);
   } catch (e) {
     log("create failed: " + e.message);
@@ -3981,17 +4235,23 @@ function renderAccountSwitch() {
       }
       try {
         const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
-        const cached = all[a.custody];
-        if (cached && cached.exp > Date.now()) {
-          if (!load() || load().custody !== a.custody) {
-            try { save(await relay("/api/bundle/" + a.credentialId)); }
-            catch (e) {}
+        await migratePlaintextSigners();
+        const cached = JSON.parse(
+          localStorage.getItem("hs-sessions") || "{}")[a.custody];
+        if (cached && cached.exp > Date.now() && cached.signerRef) {
+          const rec = await loadSignerRecord(cached.signerRef);
+          if (rec) {
+            if (!load() || load().custody !== a.custody) {
+              try { save(await relay("/api/bundle/" + a.credentialId)); }
+              catch (e) {}
+            }
+            setSession({ custodyPriv: null,
+              signerSeed: rec.privateKey, signerRef: cached.signerRef,
+              custody: cached.custody,
+              signerPub: A.unhex(cached.signerPub), fid: cached.fid },
+              "account switch");
+            return;
           }
-          setSession({ custodyPriv: null,
-            signerSeed: A.unhex(cached.signerSeed), custody: cached.custody,
-            signerPub: A.unhex(cached.signerPub), fid: cached.fid },
-            "account switch");
-          return;
         }
       } catch (e) {}
       session = null; setSession(null);
@@ -4916,6 +5176,7 @@ async function loadSigners() {
             await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
               signerSeed: session.signerSeed, signerPub: session.signerPub,
               fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+            await deleteSignerRecordsByPub(sg.key);
             done++; log("revoked " + sg.key.slice(0,10) + "… (" + done + ")");
           } catch (e) { log("revoke failed " + sg.key.slice(0,10) + "…: " + e.message); break; }
           await sleep(1100);
@@ -4940,6 +5201,11 @@ async function loadSigners() {
         await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
           signerSeed: session.signerSeed, signerPub: session.signerPub,
           fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+        await deleteSignerRecordsByPub(sg.key);
+        if (sg.key === mine) {
+          session.signerSeed = null; session.signerRef = null;
+          session.deviceSignerLive = false;
+        }
         log("revoked " + sg.key.slice(0,10) + "…"); row.remove(); loadSigners();
       };
       row.appendChild(b); el.appendChild(row);
@@ -6158,18 +6424,24 @@ if (location.hash.startsWith("#pair=")) {
     } catch (e) { log("pairing failed: " + e.message); }
   })();
 }
-try {
-  const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
-  const bundleRec = load();
-  if (saved && saved.exp > Date.now() &&
-      (!bundleRec || bundleRec.custody === saved.custody)) {
-    setSession({ custodyPriv: null,
-      signerSeed: A.unhex(saved.signerSeed), custody: saved.custody,
-      signerPub: A.unhex(saved.signerPub), fid: saved.fid }, "restore");
-    log("session restored, no passkey needed");
-  } else if (saved) localStorage.removeItem("hs-session");
-} catch (e) {}
-handleSdkReq();
+(async () => {
+  await migratePlaintextSigners();
+  try {
+    const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
+    const bundleRec = load();
+    if (saved && saved.exp > Date.now() &&
+        (!bundleRec || bundleRec.custody === saved.custody)) {
+      const rec = await loadSignerRecord(saved.signerRef);
+      setSession({ custodyPriv: null,
+        signerSeed: rec ? rec.privateKey : null,
+        signerRef: saved.signerRef || null, custody: saved.custody,
+        signerPub: saved.signerPub ? A.unhex(saved.signerPub) : null,
+        fid: saved.fid }, "restore");
+      log("session restored, no passkey needed");
+    } else if (saved) localStorage.removeItem("hs-session");
+  } catch (e) {}
+  handleSdkReq();
+})();
 if (location.hash.startsWith("#pair-approve=")) {
   const token = location.hash.slice(14);
   history.replaceState(null, "", location.pathname);

@@ -17,7 +17,7 @@
 //   time=<time>
 //
 // The composer signs those bytes with its own Ed25519 incrementor key
-// (generated in the composer, stored as JWK in localStorage). The
+// (generated in the composer, non-extractable in IndexedDB). The
 // signature is base64url without padding. Hyperpass verifies the
 // signature against the incrementor public key named in the delegation
 // certificate before it signs the IPNS record with the site key, which

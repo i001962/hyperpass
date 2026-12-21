@@ -139,7 +139,33 @@
     const a = leInt(aBytes);
     return { a, prefix: h.slice(32), pub: eencode(emul(a, [BX, BY])) };
   }
-  async function signerSign(seed, msg) {
+  // Non-extractable signer keys: import an existing 32-byte seed as
+  // PKCS#8 Ed25519 with extractable=false, or generate a fresh pair.
+  // The private CryptoKey can sign in this origin but exportKey
+  // rejects, so copied storage cannot exfiltrate the signer. The
+  // seed bytes exist only transiently during import/migration.
+  const ED25519_PKCS8_PREFIX = unhex("302e020100300506032b657004220420");
+  async function signerKeyFromSeed(seed) {
+    if (!crypto.subtle) throw new Error("WebCrypto unavailable");
+    const pkcs8 = concat(ED25519_PKCS8_PREFIX, seed);
+    try {
+      return await crypto.subtle.importKey("pkcs8", pkcs8,
+        { name: "Ed25519" }, false, ["sign"]);
+    } finally { pkcs8.fill(0); }
+  }
+  async function generateSignerKeyPair() {
+    if (!crypto.subtle) throw new Error("WebCrypto unavailable");
+    const pair = await crypto.subtle.generateKey(
+      { name: "Ed25519" }, false, ["sign", "verify"]);
+    const pub = new Uint8Array(
+      await crypto.subtle.exportKey("raw", pair.publicKey));
+    return { privateKey: pair.privateKey, publicKey: pair.publicKey, pub };
+  }
+  async function signerSign(seedOrKey, msg) {
+    if (typeof CryptoKey !== "undefined" && seedOrKey instanceof CryptoKey)
+      return new Uint8Array(await crypto.subtle.sign(
+        { name: "Ed25519" }, seedOrKey, msg));
+    const seed = seedOrKey;
     const { a, prefix, pub } = await signerKeys(seed);
     const r = mod(leInt(await sha512(concat(prefix, msg))), EL);
     const R = eencode(emul(r, [BX, BY]));
@@ -230,6 +256,7 @@
 
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
            custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
+           signerKeyFromSeed, generateSignerKeyPair,
            aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode,
            PASSPHRASE_ITERATIONS, LEGACY_PASSPHRASE_ITERATIONS, PASSPHRASE_DOMAIN,
            passphraseKdfHeader, passphraseQuality };
