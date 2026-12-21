@@ -696,8 +696,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     sdk.includes('String(e.message).startsWith("consent-required")'));
   // Parse order: SDK_SILENT is derived from sdkReq, so readSdkReq must
   // run before that const. String checks alone missed this once.
-  check("fid-label passkey confirm suppressed during SDK consent",
-    auth.includes('if (!sdkReq && await askConfirm("Create a passkey labeled fid-"'));
+  check("fid-label passkey confirm never blocks registration",
+    !auth.includes('askConfirm("Create a passkey labeled fid-"'));
   check("consent shows already-granted scopes locked",
     auth.includes('"Already allowed"') && auth.includes("cb.disabled = granted") &&
     auth.includes("cb.dataset.granted"));

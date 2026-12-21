@@ -132,8 +132,16 @@ and unlock there, or use your recovery code below.</p>
 </div>
 <div id="stepRegister" style="display:none">
 <p><b>Step 2 of 4: register</b> (one time)<br>
-Mines a small proof of work and mints your FID. About a minute.</p>
+Mines a small proof of work and mints your FID. About a minute.
+One FID for this account; tapping Register starts it.</p>
 <button id="register" disabled>Register my new FID</button>
+<p id="registerNote" aria-live="polite"></p>
+<div id="registerUnlock" style="display:none">
+<p>Enter the recovery code you just saved. It unlocks this pending
+account once, then registration continues.</p>
+<form autocomplete="off" onsubmit="return false"><input id="registerCode" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<button id="registerUnlockBtn">Unlock and register</button>
+</div>
 <div id="mineBox" style="display:none;margin-top:14px">
 <p id="mineNote">Solving the anti-bot puzzle that mints your FID. Usually under a minute, occasionally longer. Keep this page open.</p>
 <div style="background:var(--hp-border);border-radius:8px;height:8px;overflow:hidden">
@@ -364,7 +372,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-2143";
+const APP_VERSION = "v2026.12.20-2215";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -712,7 +720,9 @@ async function nodeFetch(path, opts) {
   let last = null;
   for (const n of NODES) {
     try {
-      const r = await fetch(n + path, opts);
+      const r = await fetch(n + path, { ...(opts || {}),
+        signal: (opts && opts.signal) ||
+          (AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined) });
       if (r.ok || r.status < 500) return r;
       last = new Error("node " + r.status);
     } catch (e) { last = e; }
@@ -735,21 +745,29 @@ async function readSigners(fid) {
   try { return adaptSigners(await nodeJson("/v1/signersByFid?fid=" +
     encodeURIComponent(fid))); }
   catch (e) { if (!RELAY_FALLBACK) throw e;
-    return readSigners(fid); }
+    return adaptSigners(await relay("/api/signers?fid=" +
+      encodeURIComponent(fid))); }
+}
+function nativeFid(j) {
+  const fid = j && Number(j.fid);
+  return fid > 0 ? String(fid) : null;
 }
 async function readNativeAccount(custody) {
-  try { return await nodeJson("/v1/nativeAccount?custody=" +
-    encodeURIComponent(custody)); }
-  catch (e) { if (!RELAY_FALLBACK || /not found/i.test(e.message)) throw e;
-    return readNativeAccount(custody); }
+  try { return { fid: nativeFid(await nodeJson(
+    "/v1/nativeAccount?custody=" + encodeURIComponent(custody))) }; }
+  catch (e) {
+    if (/not found/i.test(e.message)) return { fid: null };
+    if (!RELAY_FALLBACK) throw e;
+    return { fid: nativeFid(await relay("/api/native-account?custody=" +
+      encodeURIComponent(custody))) };
+  }
 }
 async function readRegistration() {
   try { const j = await nodeJson("/v1/nativeRegistration");
     return { ...j, minDifficultyBits: j.minDifficultyBits }; }
   catch (e) { if (!RELAY_FALLBACK) throw e;
-    const j = await readRegistration();
-    return { active: true, anchorBlockHash: j.anchorBlockHash,
-      anchorBlockHeight: j.anchorBlockHeight,
+    const j = await relay("/api/registration-info");
+    return { ...j, active: j.active !== false,
       minDifficultyBits: j.minDifficultyBits || j.bits }; }
 }
 async function nodeProfile(fid) {
@@ -2880,16 +2898,21 @@ function setSession(s, how) {
   }
 }
 
+let confirmPending = null;
 function askConfirm(message) {
+  if (confirmPending) confirmPending(false);
   return new Promise(resolve => {
+    confirmPending = resolve;
     $("confirmText").textContent = message;
     $("confirmScopes").innerHTML = "";
     $("confirmYes").textContent = "Continue";
     $("confirmBox").style.display = "block";
     $("confirmBox").scrollIntoView({ behavior: "smooth", block: "center" });
     sdkReady();
-    $("confirmYes").onclick = () => { $("confirmBox").style.display = "none"; resolve(true); };
-    $("confirmNo").onclick = () => { $("confirmBox").style.display = "none"; resolve(false); };
+    $("confirmYes").onclick = () => { $("confirmBox").style.display = "none";
+      confirmPending = null; resolve(true); };
+    $("confirmNo").onclick = () => { $("confirmBox").style.display = "none";
+      confirmPending = null; resolve(false); };
   });
 }
 async function prfOutput(credentialId) {
@@ -3071,7 +3094,7 @@ async function resolveFid(rec) {
   } catch (e) {}
   return rec;
 }
-async function unlockWithPasskey(onlyCredentialId) {
+async function unlockWithPasskey(onlyCredentialId, strict) {
   if (!originGuard()) return;
   try {
     let rec = load();
@@ -3079,14 +3102,18 @@ async function unlockWithPasskey(onlyCredentialId) {
     // discoverable passkey assertion, then fetch the encrypted bundle the
     // relay stores under that credential ID. Ciphertext only, PRF decrypts.
     let { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
-    if (!prf && onlyCredentialId) {
+    if (!prf && onlyCredentialId && !strict) {
       // Some authenticators return no PRF output for a named
       // credential assertion. Retry discoverable: the picker
       // chooses the account and PRF comes back with it.
       log("no PRF for named credential, retrying with passkey picker");
       ({ credentialId, prf } = await prfOutput());
     }
-    if (!prf) return log("no PRF output from this passkey provider.");
+    if (!prf) { log("no PRF output from this passkey provider."); return false; }
+    if (strict && onlyCredentialId && credentialId !== onlyCredentialId) {
+      log("passkey confirmation was for a different account; pending account preserved");
+      return false;
+    }
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
       save(rec);
@@ -3290,13 +3317,26 @@ $("recoverRow").onclick = () => {
 $("switchAccount").onclick = switchAccount;
 $("menuSwitch").onclick = switchAccount;
 $("settingsSwitch").onclick = switchAccount;
-async function requireCustody() {
-  if (session && session.custodyPriv) return true;
+async function requireCustody(expectedCustody) {
+  const want = expectedCustody || (session && session.custody) ||
+    (load() && load().custody);
+  if (session && session.custodyPriv &&
+      (!want || session.custody === want)) return true;
+  const rec = load();
+  if (want && rec && rec.custody !== want) {
+    log("custody confirmation skipped: local bundle is a different account");
+    return false;
+  }
+  if (rec && !rec.prfSealed) {
+    log("this bundle has no passkey PRF seal; passkey cannot unlock custody");
+    return false;
+  }
   log("confirm with your passkey to continue");
   if (sdkReq) { sdkStage = "passkey"; showStep(); }
-  const ok = await unlockWithPasskey();
+  const ok = await unlockWithPasskey(rec && rec.credentialId, true);
   if (ok && sdkReq) sdkStage = null;
-  return ok;
+  return !!(ok && session && session.custodyPriv &&
+    (!want || session.custody === want));
 }
 
 // Derive the passphrase key exactly as the stored header says.
@@ -3384,7 +3424,9 @@ $("recover").onclick = async () => {
 
 
 async function relay(path, opts) {
-  const r = await fetch(path, opts);
+  const r = await fetch(path, { ...(opts || {}),
+    signal: (opts && opts.signal) ||
+      (AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ("relay " + r.status));
   return j;
@@ -3465,6 +3507,10 @@ function mineInWorker(custody, anchorHash, bits) {
     catch (e) { return reject(e); }
     const started = Date.now();
     $("mineBox").style.display = "block";
+    $("mineStats").textContent = "Starting the puzzle…";
+    const mineTimer = setTimeout(() => { w.terminate();
+      reject(new Error("puzzle timed out after 5 minutes; tap Register to try again")); },
+      5 * 60 * 1000);
     w.onmessage = e => {
       if (e.data.progress) {
         const n = e.data.progress;
@@ -3474,51 +3520,98 @@ function mineInWorker(custody, anchorHash, bits) {
         $("mineStats").textContent = n.toLocaleString() + " tries · " +
           Math.round((Date.now() - started) / 1000) + "s · " + pct + "% of the way there on average";
       } else {
-        w.terminate();
+        clearTimeout(mineTimer); w.terminate();
         $("mineBar").style.width = "100%";
         $("mineStats").textContent = "Puzzle solved. Minting your FID…";
         resolve(e.data);
       }
     };
-    w.onerror = e => { w.terminate(); reject(new Error(e.message || "worker failed")); };
+    w.onerror = e => { clearTimeout(mineTimer); w.terminate();
+      reject(new Error(e.message || "puzzle worker failed; tap Register to try again")); };
     w.postMessage({ custody, anchor: anchorHash, bits });
   });
 }
+let registerInFlight = false;
 $("register").onclick = async () => {
-  if (!session || session.fid) return;
-  if (!(await requireCustody())) return;
-  showStep();
-  if (!(await askConfirm("Register a real Hypersnap FID for custody " + session.custody +
-      "?\n\nOne FID per custody address, no rotation in the current release. " +
-      "This is the identity your passkey bundle controls."))) return;
-  $("register").disabled = true;
+  if (registerInFlight || !session || session.fid) return;
+  registerInFlight = true;
+  const btn = $("register"), note = $("registerNote");
+  const startedAt = Date.now();
+  btn.disabled = true;
+  btn.textContent = "Registering…";
+  $("mineBox").style.display = "block";
+  $("mineBar").style.width = "2%";
+  const phase = (text, stats) => {
+    note.textContent = text;
+    if (stats !== undefined) $("mineStats").textContent = stats;
+  };
+  const ticker = setInterval(() => {
+    if (registerInFlight)
+      btn.textContent = "Registering… " +
+        Math.round((Date.now() - startedAt) / 1000) + "s";
+  }, 1000);
   try {
+    phase("Confirming it's you…", "Keep this page open.");
+    const pendingCustody = session.custody;
+    if (!(await requireCustody(pendingCustody)) || !session ||
+        session.custody !== pendingCustody || session.fid ||
+        !session.custodyPriv) {
+      // Do not loop the passkey prompt: this pending account may
+      // have no PRF seal, or the assertion may not decrypt it.
+      // The recovery code saved in this flow unlocks it once.
+      $("mineBox").style.display = "none";
+      $("registerUnlock").style.display = "block";
+      phase("Passkey confirmation did not unlock this pending " +
+        "account, so registration has not started. Enter the " +
+        "recovery code you saved for this account to continue.", "");
+      btn.textContent = "Register my new FID";
+      btn.disabled = false;
+      $("registerCode").focus();
+      return;
+    }
+    $("registerUnlock").style.display = "none";
+    showStep();
+    phase("Checking whether this account already has an FID…");
     let fid = null;
     try { fid = (await readNativeAccount(session.custody)).fid; }
-    catch (e) { /* not registered yet */ }
+    catch (e) { log("native account check failed, continuing: " + e.message); }
     if (!fid) {
+      phase("Getting the registration puzzle from the network…");
       const info = await readRegistration();
-      if (!info.active) throw new Error("native registration not active on relay node");
+      if (!info.active)
+        throw new Error("registration is not active on the network right now");
       log("anchor height " + info.anchorBlockHeight + ", mining " +
           info.minDifficultyBits + "-bit proof of work...");
+      phase("Solving the anti-bot puzzle that mints your FID. " +
+        "Usually under a minute, occasionally longer. Keep this page open.",
+        "Starting the puzzle…");
       const { nonce, ms } = await mineInWorker(session.custody.slice(2),
         info.anchorBlockHash, info.minDifficultyBits);
       log("PoW mined: nonce " + nonce + " in " + (ms / 1000).toFixed(1) + "s");
+      phase("Puzzle solved. Minting your FID…");
       const onboard = H.buildNativeOnboard({ network: NETWORK, custodyPriv: session.custodyPriv,
         anchorHeight: info.anchorBlockHeight, anchorHash: A.unhex(info.anchorBlockHash),
         bits: info.minDifficultyBits, nonce });
       const r = await submit(onboard.message);
       log("NativeOnboard submitted, hash " + r.hash + "; polling for FID...");
       for (let i = 0; i < 90 && !fid; i++) {
+        phase("Mint submitted. Waiting for the network to assign " +
+          "your FID… " + (90 - i) + "s left before you can retry.");
         await sleep(1000);
         try { fid = (await readNativeAccount(session.custody)).fid; }
         catch (e) { /* not yet */ }
       }
-      if (!fid) throw new Error("FID not assigned within 90s; press Register again to resume");
+      if (!fid) throw new Error(
+        "FID not assigned within 90 seconds. It may still land; " +
+        "tap Register again to check before minting another.");
     }
     log("*** FID " + fid + " ***");
     session.fid = fid;
-    const rec = load(); if (rec) { rec.fid = fid; save(rec); await uploadBundle(rec); }
+    phase("FID " + fid + " is yours. Adding this device's signer…");
+    const rec = load();
+    if (rec && rec.custody === session.custody) {
+      rec.fid = fid; save(rec); await uploadBundle(rec);
+    }
     // In an SDK connect flow the app signer KEY_ADD comes next and
     // KEY_ADD is 1/min/FID: minting the device signer here would
     // guarantee the app signer hits the limit. Defer device signer
@@ -3529,30 +3622,95 @@ $("register").onclick = async () => {
     if (deferDevice) {
       log("device signer deferred; app signer gets the first KEY_ADD slot");
     } else {
-      log("adding signer via gasless KEY_ADD...");
-      const ka = await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
-        signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
-        scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
-      await submit(ka.message);
-      let active = false;
-      for (let i = 0; i < 90 && !active; i++) {
-        await sleep(1000);
-        const r = await readSigners(fid).catch(() => ({ signers: [] }));
-        active = r.signers.some(x => x.key === A.hex(session.signerPub));
+      // A signer failure must never strand a minted FID on this
+      // step: rate limit waits and retries the same signer, other
+      // failures finish registration and defer to next unlock.
+      let signerDone = false;
+      for (let attempt = 0; attempt < 3 && !signerDone; attempt++) {
+        try {
+          log("adding signer via gasless KEY_ADD...");
+          const ka = await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
+            signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
+            scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
+          await submit(ka.message);
+          signerDone = true;
+        } catch (e) {
+          if (!/rate_limit|rate limit/i.test(e.message) || attempt === 2) {
+            log("device signer deferred: " + e.message);
+            break;
+          }
+          const waitMs = e.retryAfterMs || 65000;
+          const until = Date.now() + waitMs;
+          while (Date.now() < until) {
+            phase("Your FID is minted. The network allows one signer " +
+              "per minute, so we wait " +
+              Math.ceil((until - Date.now()) / 1000) +
+              " seconds, then add this device's signer. Keep this page open.");
+            await sleep(Math.min(1000, until - Date.now()));
+          }
+        }
       }
-      log(active ? "signer active on FID " + fid : "signer not visible yet; check again shortly");
+      if (signerDone) {
+        let active = false;
+        for (let i = 0; i < 30 && !active; i++) {
+          phase("Signer submitted. Waiting for the network to show it… " +
+            (30 - i) + "s");
+          await sleep(1000);
+          const r = await readSigners(fid).catch(() => ({ signers: [] }));
+          active = r.signers.some(x => x.key === A.hex(session.signerPub));
+        }
+        log(active ? "signer active on FID " + fid
+          : "signer not visible yet; it can finish on next unlock");
+      }
     }
+    phase("Registered. FID " + fid + ".");
     setSession(session, "registration");
-    // Never compete with a pending SDK consent for the shared confirm
-    // box: registering inside a connect flow must hand straight to
-    // scope consent. The fid-labeled passkey can be made in Settings.
-    if (!sdkReq && await askConfirm("Create a passkey labeled fid-" + fid + " now?\n\nYour first passkey was made before the FID existed, so it has a generic label. This one shows the FID in your passkey picker.")) {
-      await $("reseal").onclick();
-    }
   } catch (e) {
     log("register failed: " + e.message);
-    $("register").disabled = !(session && !session.fid);
+    if (session && session.fid) {
+      // FID exists; never leave the user on a dead Register step.
+      setSession(session, "registration");
+    } else {
+      phase("Registration did not finish: " + e.message +
+        ". Your recovery code and keys are saved. Tap Try Register again to resume.",
+        "");
+      $("mineBox").style.display = "none";
+      btn.textContent = "Try Register again";
+      btn.disabled = !(session && !session.fid);
+    }
+  } finally {
+    clearInterval(ticker);
+    registerInFlight = false;
+    if (session && !session.fid && btn.textContent.startsWith("Registering"))
+      btn.textContent = "Register my new FID";
   }
+};
+$("registerUnlockBtn").onclick = async () => {
+  const btn = $("registerUnlockBtn"), note = $("registerNote");
+  const pendingCustody = session && session.custody;
+  const rec = load();
+  if (!pendingCustody || !rec || rec.custody !== pendingCustody)
+    return note.textContent =
+      "Pending account not found on this device. Your keys are not lost; unlock the pending account first.";
+  btn.disabled = true;
+  note.textContent = "Checking your recovery code…";
+  try {
+    const code = $("registerCode").value.trim().toUpperCase();
+    const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
+    const plain = await A.open(key, rec.recoverySealed,
+      "custody:" + rec.custody);
+    const unlocked = await sessionFromBundle(plain, rec);
+    if (unlocked.custody !== pendingCustody || unlocked.fid)
+      throw new Error("that code unlocks a different account");
+    $("registerCode").value = "";
+    $("registerUnlock").style.display = "none";
+    setSession(unlocked, "recovery code for registration");
+    note.textContent = "Unlocked. Registering now…";
+    $("register").click();
+  } catch (e) {
+    note.textContent = "That recovery code did not unlock this " +
+      "pending account. Check it and try again; registration has not started.";
+  } finally { btn.disabled = false; }
 };
 $("cast").onclick = async () => {
   if (!session || !session.fid) return;
@@ -4562,9 +4720,16 @@ $("codeCheck").onclick = async () => {
   const ok = await verifyRecovery(input.value).catch(() => false);
   input.value = "";
   if (ok) {
-    // Checked: the code no longer needs to sit on screen.
+    // Checked: the code no longer needs to sit on screen. Collapse
+    // the box so Register is the obvious next step, not below it.
     $("codeOut").textContent = "";
     note.textContent = "Saved right. Recovery works for this account.";
+    if (session && !session.fid) {
+      $("recovery").style.display = "none";
+      $("registerNote").textContent =
+        "Recovery saved. Now tap Register my new FID.";
+      $("stepRegister").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
   } else {
     note.textContent = "That does not match. Copy the code above exactly, then check again.";
   }
