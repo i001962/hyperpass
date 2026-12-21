@@ -310,6 +310,16 @@ export async function loadStarterBundle(fetchFn, origin = ORIGIN, starter) {
   return bundle;
 }
 
+// Identity files a Croptop-published site carries in its folder.
+// The host binds the site to its binding.cbor (ML-DSA co-signer);
+// a push that drops it is refused 403 "bad signature" even though
+// the croptop-push signature itself verifies. Preserve both files
+// byte for byte through load, draft, and render.
+export const IDENTITY_FILES = [
+  ".well-known/croptop/binding.cbor",
+  ".well-known/croptop/succession.cbor",
+];
+
 // Read the live site back so edits start from what is published.
 // Returns null when nothing is published yet.
 export async function loadExistingSite(fetchFn, ipns) {
@@ -322,6 +332,22 @@ export async function loadExistingSite(fetchFn, ipns) {
   } catch { return null; }
   if (!planet || !Array.isArray(planet.articles)) return null;
   const assets = new Map();
+  for (const path of IDENTITY_FILES) {
+    let r;
+    try {
+      r = await fetchFn(siteUrl(ipns) + path, { cache: "no-store" });
+    } catch {
+      throw new Error("Your published site identity file (" + path +
+        ") could not be loaded, so publishing now could be refused. " +
+        "Check your connection and sign in again.");
+    }
+    if (r.ok)
+      assets.set(path, new Uint8Array(await r.arrayBuffer()));
+    else if (r.status !== 404)
+      throw new Error("Your published site identity file (" + path +
+        ") could not be loaded (" + r.status + "), so publishing " +
+        "now could be refused. Check your connection and sign in again.");
+  }
   for (const article of planet.articles) {
     for (const name of article.attachments || []) {
       const r = await fetchFn(siteUrl(ipns) + article.id + "/" + name,
@@ -418,6 +444,11 @@ export async function renderSite(
       files.set(dir + name, assets.get(dir + name));
   }
 
+  // Identity files ride along unchanged; dropping the binding is
+  // what made bound hosts refuse the push as "bad signature".
+  for (const path of IDENTITY_FILES)
+    if (assets.has(path)) files.set(path, assets.get(path));
+
   files.set("planet.json",
     enc.encode(JSON.stringify(planetOut, null, 2) + "\n"));
   return { files, planet: planetOut };
@@ -476,15 +507,34 @@ export async function publishSite({
     throw new Error("Hyperpass did not grant site publishing. " +
       "Sign in again and allow publishing your site.");
 
-  const sequence = await nextSequence(fetchFn, origin, ipns);
-  const time = Math.floor(now / 1000);
-  const intent = { certId, ipns, cid, sequence, time };
-  const intentSig = await signIntent(incrementor.privateKey, intent);
-
-  log("Asking Hyperpass to sign this publish…");
-  const signed = await sdk.request({
-    type: "site.publish", app: APP, cid, sequence, intent, intentSig,
-  });
+  // The oracle reserves the sequence before signing. If an earlier
+  // attempt reserved this sequence and then failed sending files,
+  // the same sequence is refused as already reserved; bump past
+  // the reserved number and sign again instead of stranding the
+  // draft on a sequence that can never publish.
+  let sequence = await nextSequence(fetchFn, origin, ipns);
+  let signed = null, time = Math.floor(now / 1000);
+  for (let attempt = 0; attempt < 4 && !signed; attempt++) {
+    time = Math.floor(Date.now() / 1000);
+    const intent = { certId, ipns, cid, sequence, time };
+    const intentSig = await signIntent(incrementor.privateKey, intent);
+    log("Asking Hyperpass to sign this publish…");
+    try {
+      signed = await sdk.request({
+        type: "site.publish", app: APP, cid, sequence, intent, intentSig,
+      });
+    } catch (e) {
+      const m = /sequence must increase, last reserved is (\d+)/
+        .exec(String(e && e.message || e));
+      if (!m) throw e;
+      sequence = Number(m[1]) + 1;
+      log("That publish number was already used by an earlier " +
+        "attempt. Signing again with the next one…");
+    }
+  }
+  if (!signed)
+    throw new Error("Hyperpass could not sign this publish. " +
+      "Your draft is still here; try Publish again.");
   if (!signed || !signed.recordB64 || !signed.pushSigB64)
     throw new Error("Hyperpass did not return a signed publish. " +
       "Your draft is still here; try Publish again.");
@@ -513,7 +563,16 @@ export async function publishSite({
       "X-Croptop-Record": toStandardB64(signed.recordB64),
     },
   });
-  if (!pushRes.ok) throw await relayError(pushRes, "Sending your files");
+  if (!pushRes.ok) {
+    const err = await relayError(pushRes, "Sending your files");
+    if (/bad signature/.test(err.message) &&
+        !IDENTITY_FILES.some(p => files.has(p)))
+      err.message += " This site may carry an identity file from " +
+        "Croptop that this draft does not have yet. Reload this " +
+        "page, sign in with the same account so your draft and " +
+        "the identity file load together, then Publish again.";
+    throw err;
+  }
 
   log("Pointing your site address at the new version…");
   const recordRes = await fetchFn(origin + "/api/site-record", {

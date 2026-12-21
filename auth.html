@@ -357,7 +357,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-2055";
+const APP_VERSION = "v2026.12.20-2111";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2601,13 +2601,35 @@ async function publishHelloSite() {
     const display = (profileSettingsLoaded && profileSettingsLoaded.display) || "";
     const rendered = await starter.renderStarter(bundle, {
       ipnsName: key.ipnsName, fid: session.fid, displayName: display });
+    // A site already published from Croptop carries identity files
+    // (.well-known/croptop/binding.cbor) and the host is bound to
+    // them: a push without the binding is refused 403 "bad
+    // signature". Preserve them byte for byte, or stop before the
+    // record moves to a folder the host will not serve.
+    let host = null;
+    try { host = await relay("/api/host-keys/" + key.ipnsName); }
+    catch (e) { /* host has never seen this name */ }
+    for (const path of [".well-known/croptop/binding.cbor",
+        ".well-known/croptop/succession.cbor"]) {
+      try {
+        const r = await fetch("https://" + key.ipnsName + ".crop.top/" +
+          path, { cache: "no-store" });
+        if (r.ok)
+          rendered.files.set(path, new Uint8Array(await r.arrayBuffer()));
+        else if (host && host.bound && path.endsWith("binding.cbor"))
+          throw new Error("your site already carries a Croptop " +
+            "identity file that could not be loaded, so the starter " +
+            "page was not published over it. Publish from Croptop " +
+            "or the site composer instead.");
+      } catch (e) {
+        if (host && host.bound && path.endsWith("binding.cbor") &&
+            !rendered.files.has(path)) throw e;
+      }
+    }
     const { cid, root } = await starter.unixfsFolderCid(rendered.files);
     // Sequence must beat both our stored record and the host head.
     let sequence = (siteRecord ? siteRecord.sequence : 0) + 1;
-    try {
-      const host = await relay("/api/host-keys/" + key.ipnsName);
-      if (host && host.sequence >= sequence) sequence = host.sequence + 1;
-    } catch (e) { /* host has never seen this name */ }
+    if (host && host.sequence >= sequence) sequence = host.sequence + 1;
     const validity = new Date(Date.now() + 30 * 86400e3)
       .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
     const record = await signIpnsRecord(key, {

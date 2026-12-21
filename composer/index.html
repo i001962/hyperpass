@@ -300,6 +300,7 @@ $("signin").onclick = async () => {
 $("publish").onclick = async () => {
   const btn = $("publish");
   btn.disabled = true;
+  saveDraft();
   try {
     if (!identity || !planet || !bundle || !starter)
       throw new Error("Sign in first, then publish.");
@@ -322,7 +323,11 @@ $("publish").onclick = async () => {
     log("Published. Your site is live at " + result.shareUrl +
       " It can take a minute to show the new version.");
   } catch (err) {
+    saveDraft();
     log(err.message || String(err), true);
+    log("Your draft is saved on this phone. Fix the problem " +
+      "above, then tap Publish again. Reloading and signing in " +
+      "with the same account picks the draft back up.");
   } finally {
     btn.disabled = false;
   }
