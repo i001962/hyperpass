@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "dcddfd0393deb36ae121a5d956e9fc2ca4c7dd011d10fc1a9966c4cd23c9fdbe";
+  let authHash = "133cc545fd3fb67efc977e46e7a10264bc334b3c3c9f67229920592f6a7d4c8a";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -404,6 +404,11 @@
     }
   }
   const SESSION_KEY = "hyperpass-session";
+  // In-memory identity from the latest connect in this page. Grant
+  // propagation must not depend on app-origin storage surviving
+  // (private/partitioned jars): comment right after consent uses
+  // this sealed leaf even if the storage write was dropped.
+  let memoryIdentity = null, memoryOrigin = null;
   let connectInflight = null;
   const requestInflight = new Map();
   let requestChain = Promise.resolve();
@@ -415,10 +420,12 @@
     if (d.type !== "hyperpass-profile-updated") return;
     try {
       const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-      if (!s || !s.identity || String(s.identity.fid) !== String(d.fid)) return;
-      s.identity.displayName = d.displayName || null;
-      s.identity.pfp = d.pfp || null;
-      localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      const idn = (s && s.identity) || memoryIdentity;
+      if (!idn || String(idn.fid) !== String(d.fid)) return;
+      idn.displayName = d.displayName || null;
+      idn.pfp = d.pfp || null;
+      if (s && s.identity)
+        localStorage.setItem(SESSION_KEY, JSON.stringify(s));
       emitChange();
     } catch (err) {}
   });
@@ -455,16 +462,25 @@
     session() {
       try {
         const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-        if (!s || s.origin !== origin) return null;
-        // Migration: pre-vault sessions stored the app signer seed in
-        // app-origin storage. Strip it; the seed stays on the
-        // Hyperpass origin and signing goes through the vault iframe.
-        if (s.identity && s.identity.appSigner && s.identity.appSigner.seed) {
-          delete s.identity.appSigner.seed;
-          try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+        if (s && s.origin === origin && s.identity) {
+          // Migration: pre-vault sessions stored the app signer seed in
+          // app-origin storage. Strip it; the seed stays on the
+          // Hyperpass origin and signing goes through the vault iframe.
+          if (s.identity.appSigner && s.identity.appSigner.seed) {
+            delete s.identity.appSigner.seed;
+            try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+          }
+          // A stored identity for a different account than the
+          // in-memory one is stale (switch in another tab/frame);
+          // the latest connect in this page wins.
+          if (memoryIdentity && memoryOrigin === origin &&
+              String(memoryIdentity.fid) !== String(s.identity.fid))
+            return memoryIdentity;
+          memoryIdentity = s.identity; memoryOrigin = origin;
+          return s.identity;
         }
-        return s.identity;
-      } catch (e) { return null; }
+      } catch (e) {}
+      return memoryOrigin === origin ? memoryIdentity : null;
     },
     async casts(opts) {
       const q = new URLSearchParams({ pageSize: "50", reverse: "true" });
@@ -711,7 +727,8 @@
       opts = opts || {};
       return window.Hyperpass.account({ ...opts, view: "profile" });
     },
-    disconnect() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
+    disconnect() { memoryIdentity = null; memoryOrigin = null;
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
     // opts.prompt: "select_account" existing sign-in,
     // "switch_account" chooser (existing accounts + create
     // affordance), "create_account" always creates a new
@@ -778,10 +795,10 @@
       // there, and explicit chooser/create prompts skip it.
       let sealedAppSigner = null;
       try {
-        const prev = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-        if (prev && prev.origin === origin && prev.identity &&
-            prev.identity.app === ((opts && opts.app) || location.hostname))
-          sealedAppSigner = prev.identity.sealedAppSigner || null;
+        const prevIdn = window.Hyperpass.session();
+        if (prevIdn &&
+            prevIdn.app === ((opts && opts.app) || location.hostname))
+          sealedAppSigner = prevIdn.sealedAppSigner || null;
       } catch (e) {}
       const identity = await request({ type: "identity.read", vaultPub,
         sealedAppSigner,
@@ -791,6 +808,7 @@
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
         prompt: (opts && opts.prompt) || null });
+      memoryIdentity = identity; memoryOrigin = origin;
       try {
         // Account switch: drop the previous account's stored
         // session (sealed signer leaf, site delegation) before
@@ -862,6 +880,7 @@
           identity.sitePublish.delegation });
       if (req.type === "site.publish.revoke") {
         const result = await popupRequest({ ...req, app, ...siteFields(sess) });
+        if (memoryIdentity) delete memoryIdentity.sitePublish;
         try {
           const stored = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
           if (stored && stored.identity) {

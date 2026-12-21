@@ -2540,6 +2540,47 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     "chose=" + choseExisting + " " + JSON.stringify(fifth) + " submits=" +
       (state.directSubmits.length - submitsLoop3));
   if (!fifth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  // Grant -> comment/like same page, no refresh (new FID report):
+  // KEY_ADD landed but signersByFid read still lags (empty list),
+  // and the persistent silent vault frame still holds a stale
+  // in-memory session from before the grant. Comment and like must
+  // sign silently; neither may re-ask the just-granted permissions.
+  state.signers = [];
+  for (const fr of pL.frames().filter(fr => fr.url().includes("/auth"))) {
+    const inOverlay = await fr.evaluate(() =>
+      window.frameElement && window.frameElement.closest(
+        "[data-hyperpass-overlay]") !== null).catch(() => true);
+    if (!inOverlay) await fr.evaluate(() => {
+      session = { fid: 111, custody: "0x000000000000000000000000000000000000dead" };
+    }).catch(() => {});
+  }
+  const submitsGrant0 = state.directSubmits.length;
+  const grantActions = await pL.evaluate(async () => {
+    window.__grantOverlay = false;
+    const sampler = setInterval(() => {
+      const o = document.querySelector("[data-hyperpass-overlay]");
+      if (o && getComputedStyle(o).visibility !== "hidden")
+        window.__grantOverlay = true;
+    }, 100);
+    try {
+      const comment = await Hyperpass.request({ type: "cast.publish",
+        app: "permissions-loop-test", text: "grant then comment",
+        scopes: ["cast.publish", "reaction.like"] })
+        .then(r => "ok", e => "err:" + e.message);
+      const like = await Hyperpass.request({ type: "reaction.like",
+        app: "permissions-loop-test", targetFid: 4294967999,
+        targetHash: "11".repeat(20),
+        scopes: ["cast.publish", "reaction.like"] })
+        .then(r => "ok", e => "err:" + e.message);
+      return { comment, like, overlay: window.__grantOverlay };
+    } finally { clearInterval(sampler); }
+  });
+  check("grant then comment/like same page silent, no re-ask",
+    grantActions.comment === "ok" && grantActions.like === "ok" &&
+    !grantActions.overlay &&
+    state.directSubmits.length === submitsGrant0 + 2,
+    JSON.stringify(grantActions) + " submits=" +
+      (state.directSubmits.length - submitsGrant0));
   await pL.evaluate(saved => {
     if (saved.session) localStorage.setItem("hs-session", saved.session);
     if (saved.grants) localStorage.setItem("hp-grants", saved.grants);

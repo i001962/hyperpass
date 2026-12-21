@@ -411,7 +411,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0955";
+const APP_VERSION = "v2026.12.21-1022";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -909,7 +909,30 @@ function callerOrigin() {
   try { return new URL(document.referrer).origin; } catch (e) { return "unknown"; }
 }
 function appSignerMeta(signer) {
-  return signer ? { pub: signer.pub, scopes: signer.scopes, exp: signer.exp } : null;
+  return signer ? { pub: signer.pub, scopes: signer.scopes, exp: signer.exp,
+    issuedAt: signer.issuedAt || null } : null;
+}
+// A just-issued app signer's KEY_ADD was accepted by the submit
+// endpoint before consent completed, but signersByFid reads can lag
+// it. Treating that lag as revoked re-asked the permissions the
+// user had just granted when they commented in the same page;
+// hard refresh (later, signer visible) was silent. Fresh signers
+// are trusted for a short grace window (node submit stays
+// authoritative); legacy signers without issuedAt poll briefly
+// before anyone concludes revoked.
+async function signerLiveOnNode(fid, pub, issuedAt) {
+  for (let attempt = 0; ; attempt++) {
+    const live = (await readSigners(fid)).signers || [];
+    if (live.some(x => String(x.key).replace(/^0x/, "") ===
+        String(pub).replace(/^0x/, "") &&
+        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return true;
+    if (issuedAt && Date.now() - issuedAt < 300000) {
+      log("vault: fresh signer not in node read yet, trusting grant");
+      return true;
+    }
+    if (issuedAt || attempt >= 4) return false;
+    await new Promise(r => setTimeout(r, 1000));
+  }
 }
 // Signer vault: resolve the scoped app signer for this app+origin from
 // Hyperpass-origin storage. The seed never leaves this origin. Returns
@@ -931,7 +954,7 @@ async function vaultSigner(app, scope) {
     log("vault: sealed signer opened, signing silently");
     return sealed;
   }
-  if (!sdkGranted(app, scope)) return null;
+  if (!session || !session.custody || !sdkGranted(app, scope)) return null;
   const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
   let found = null;
   try {
@@ -944,9 +967,8 @@ async function vaultSigner(app, scope) {
   } catch (e) {}
   if (!found) return null;
   try {
-    const live = (await readSigners(session.fid)).signers || [];
-    if (!live.some(x => x.key === found.pub &&
-        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return null;
+    if (!(await signerLiveOnNode(session.fid, found.pub, found.issuedAt)))
+      return null;
   } catch (e) {
     // Relay hiccup: reuse the unexpired cached signer instead of
     // consent-required, which mounted a flashing modal fallback.
@@ -1039,7 +1061,8 @@ async function sealAppSigner(signer, app, vaultPubB64) {
     const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
     const origin = callerOrigin();
     const plain = A.enc.encode(JSON.stringify({ v: 2, seed: signer.seed, pub: signer.pub,
-      scopes: signer.scopes, exp: signer.exp, app, custody: session.custody,
+      scopes: signer.scopes, exp: signer.exp,
+      issuedAt: signer.issuedAt || Date.now(), app, custody: session.custody,
       fid: session.fid, origin }));
     return { sealed: await A.seal(key, plain, "vault:v2:" + app + "|" + origin),
       pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
@@ -1082,9 +1105,7 @@ async function openSealedAppSigner(app, scope) {
       return null;
     }
     try {
-      const live = (await readSigners(data.fid)).signers || [];
-      if (!live.some(x => x.key === data.pub &&
-          (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) { vaultReason = "signer-not-live"; return null; }
+      if (!(await signerLiveOnNode(data.fid, data.pub, data.issuedAt))) { vaultReason = "signer-not-live"; return null; }
     } catch (e) {
       // Relay hiccup proves nothing about the signer. Falling to
       // consent here flashed a modal on every comment during a
@@ -1093,7 +1114,8 @@ async function openSealedAppSigner(app, scope) {
       log("vault: signer liveness check failed, trusting sealed signer");
     }
     return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid,
-      custody: data.custody, scopes: data.scopes || [], exp: data.exp };
+      custody: data.custody, scopes: data.scopes || [], exp: data.exp,
+      issuedAt: data.issuedAt || null };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
 // Site-publish delegation (scope site.publish). Not a Hypersnap
@@ -1647,8 +1669,32 @@ async function handleSdkReq() {
   finally { sdkHandling = false;
     const next = vaultQueue.shift(); if (next) next(); }
 }
+// The persistent silent vault frame outlives the modal frame that
+// created/granted the account. Its in-memory session is whatever
+// existed at first load (none, or the previous FID), while the
+// modal wrote the new session to shared partitioned storage.
+// Reload it per request so grant -> comment in the same page sees
+// the new account without a hard refresh recreating the frame.
+function refreshPersistedSession() {
+  if (!SDK_SILENT) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem("hs-session") || "null");
+    if (saved && saved.exp > Date.now() && saved.custody &&
+        (!session || session.custody !== saved.custody ||
+         String(session.fid) !== String(saved.fid)))
+      session = { custodyPriv: null,
+        signerSeed: saved.signerSeed ? A.unhex(saved.signerSeed) : null,
+        custody: saved.custody,
+        signerPub: saved.signerPub ? A.unhex(saved.signerPub) : null,
+        fid: saved.fid };
+    else if (!saved && session && !session.custodyPriv &&
+        !session.signerSeed)
+      session = null;
+  } catch (e) {}
+}
 async function handleSdkReqInner() {
   if (!sdkReq) return;
+  refreshPersistedSession();
   if (sdkReq.type === "vault.pubkey") {
     const kp = await vaultKeyPair();
     return sdkReply({ vaultPub: A.b64(new Uint8Array(
@@ -1770,7 +1816,8 @@ async function handleSdkReqInner() {
         session = { ...(session || {}), fid: leaf.fid,
           custody: leaf.custody };
         leafSigner = { seed: A.hex(leaf.seed), pub: A.hex(leaf.pub),
-          scopes: leaf.scopes, exp: leaf.exp };
+          scopes: leaf.scopes, exp: leaf.exp,
+          issuedAt: leaf.issuedAt || null };
         try {
           const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
           for (const scope of ["identity.read", ...leaf.scopes]) {
@@ -1808,9 +1855,8 @@ async function handleSdkReqInner() {
     if (!cachedLive && cachedSigner &&
         cachedSigner.exp > Date.now() + 300000) {
       try {
-        const live = (await readSigners(session.fid)).signers || [];
-        cachedLive = live.some(x => x.key === cachedSigner.pub &&
-          (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
+        cachedLive = await signerLiveOnNode(session.fid,
+          cachedSigner.pub, cachedSigner.issuedAt);
         signerState = cachedLive ? "live" : "revoked";
         if (!cachedLive) {
           try { localStorage.removeItem(cacheKey); } catch (e) {}
@@ -2136,7 +2182,7 @@ async function handleSdkReqInner() {
       const signerExp = Math.min(...hsChosen.map(x =>
         sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
       appSigner = { seed: pendingSigner.seed, pub: pendingSigner.pub,
-        scopes: hsChosen, exp: signerExp };
+        scopes: hsChosen, exp: signerExp, issuedAt: Date.now() };
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
         const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
         labels[appSigner.pub] = app + " app signer \u00b7 " + new Date().toLocaleDateString();
