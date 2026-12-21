@@ -53,7 +53,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    proof post URL. No server is trusted.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   24-word seed phrase export (standard BIP39/BIP32 m/44'/60'/0'/0/0, imports to the custody address in MetaMask; pre-standard accounts are labeled legacy in the UI)
+   seed phrase export, and 12/24-word seed phrase import under Other ways in (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID before anything is saved, then a passkey, recovery code, and backup password protect a new encrypted backup. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## SDK: drop-in script for any app
@@ -62,7 +62,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-y1NmjzG1V9gkmkGiQSADkWq8787/XD9mlyS4ElzQmkjls/hoj1ualttilWN+cMB7" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-xdSWEN8Fv9RyVs8S/MtL1la2O2xYjmzaNBCck39GRmIrMNwVXqjo2vQV8/nM6rxd" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -467,7 +467,7 @@ mark: "auto" to follow prefers-color-scheme. Theme the button with CSS variables
 
 Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
 Source, MIT, self-hostable: https://github.com/i001962/hyperpass
-Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.
+Proof of concept, unaudited. Custody keys stay with the user, export as a standard seed phrase, and existing 12/24-word phrases can be imported to adopt their FID or register a new one.
 ```
 
 
@@ -478,7 +478,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-y1NmjzG1V9gkmkGiQSADkWq8787/XD9mlyS4ElzQmkjls/hoj1ualttilWN+cMB7" crossorigin="anonymous"></script>
+            integrity="sha384-xdSWEN8Fv9RyVs8S/MtL1la2O2xYjmzaNBCck39GRmIrMNwVXqjo2vQV8/nM6rxd" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

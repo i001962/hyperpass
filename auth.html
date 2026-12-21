@@ -150,6 +150,20 @@ and unlock there, or use your recovery code below.</p>
 <button id="passUnlock" class="secondary">Unlock with backup password</button>
 <input id="importJson" placeholder="Paste your encrypted backup to import">
 <button id="import" class="secondary">Import encrypted backup</button>
+<button id="seedImportOpen" class="secondary" aria-expanded="false">Import seed phrase</button>
+<div id="seedImportBox" style="display:none">
+<p><b>Import a 12 or 24 word seed phrase</b></p>
+<p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey, recovery code, and backup password.</p>
+<p>Importing does not cancel copies of this phrase anywhere else. Anyone who still has it controls this account. Your site gets a separate site key sealed in the encrypted backup: this seed phrase alone will not restore your site.</p>
+<form autocomplete="off" onsubmit="return false"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
+<button id="seedImportPreview">Check phrase and show account</button>
+<div id="seedImportConfirmBox" style="display:none">
+<p id="seedImportPreviewText" aria-live="polite"></p>
+<button id="seedImportConfirm">Create encrypted backup</button>
+<button id="seedImportCancel" class="secondary">Cancel import</button>
+</div>
+<p id="seedImportNote" aria-live="polite"></p>
+</div>
 </details>
 </div>
 <div id="stepRegister" style="display:none">
@@ -411,7 +425,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1239";
+const APP_VERSION = "v2026.12.21-1245";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -441,10 +455,11 @@ function wipeCustodyBuffers(s) {
   if (s.custodyPriv) { s.custodyPriv.fill(0); s.custodyPriv = null; }
   s.custodyWiped = true;
   if (s.entropy) { s.entropy.fill(0); s.entropy = null; }
+  if (s.siteSeed) { s.siteSeed.fill(0); s.siteSeed = null; }
 }
 function wipeCustody(reason) {
   if (custodyTimer) { clearTimeout(custodyTimer); custodyTimer = null; }
-  if (session && (session.custodyPriv || session.entropy)) {
+  if (session && (session.custodyPriv || session.entropy || session.siteSeed)) {
     wipeCustodyBuffers(session);
     log("custody keys cleared from memory (" + reason +
       "). Confirm with your passkey for custody actions.");
@@ -1270,7 +1285,7 @@ async function issueSiteDelegation(app, incrementorPub, expiresAt) {
   const seed = await SK.deriveSiteKeySeed(mat.material, 0, { label: mat.label });
   try {
     const key = await SK.siteKeyFromSeed(seed);
-    cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+    cacheSiteName(key.ipnsName, mat.derivation);
     let cert, sig;
     if (existing && existing.cert.ipns === key.ipnsName) {
       cert = existing.cert; sig = existing.sig; // reseal, never extend
@@ -1794,7 +1809,7 @@ async function handleSdkReqInner() {
         const mat = siteMaterial();
         siteName = (await deriveSiteName(mat.material, 0,
           { label: mat.label })).ipnsName;
-        cacheSiteName(siteName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+        cacheSiteName(siteName, mat.derivation);
       } catch (e) {}
     }
     if (siteWanted && !siteName) {
@@ -2950,9 +2965,16 @@ function siteDerivation() {
 }
 function siteMaterial() {
   if (!session) return null;
-  if (session.entropy) return { material: session.entropy, label: null };
+  // Imported seed-phrase accounts carry a separate random site
+  // seed sealed in the encrypted backup. The phrase controls
+  // custody only; it must not silently control the site too.
+  if (session.siteSeed) return { material: session.siteSeed, label: null,
+    derivation: "site-seed-v1" };
+  if (session.entropy) return { material: session.entropy, label: null,
+    derivation: "entropy-v1" };
   if (session.custodyPriv && siteDerivation() === "custody-legacy-v1")
-    return { material: session.custodyPriv, label: LEGACY_SITE_LABEL };
+    return { material: session.custodyPriv, label: LEGACY_SITE_LABEL,
+      derivation: "custody-legacy-v1" };
   return null;
 }
 function cacheSiteName(name, derivation) {
@@ -3200,7 +3222,7 @@ async function renderSiteName() {
     const { deriveSiteName } = await import("./site-key.js");
     const { ipnsName } = await deriveSiteName(entropy, 0, { label: mat.label });
     if (!session || siteMaterial()?.material !== entropy) return;
-    cacheSiteName(ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+    cacheSiteName(ipnsName, mat.derivation);
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
     $("exportSiteKey").style.display = "";
@@ -3250,7 +3272,7 @@ async function publishHelloSite() {
       await import("./site-key.js");
     const starter = await import("./site-starter.js");
     const key = await deriveSiteKey(mat.material, 0, { label: mat.label });
-    cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+    cacheSiteName(key.ipnsName, mat.derivation);
     // Per-user render: planet ipns = derived k51, fresh stable site
     // id, display name, owner FID/app template settings, welcome post.
     say("Loading your starter page files…");
@@ -3513,11 +3535,19 @@ async function prfOutput(credentialId) {
   return { credentialId: A.b64(new Uint8Array(cred.rawId)),
            prf: out ? new Uint8Array(out) : null };
 }
-async function bundleFromKeys(custodyPriv, entropy) {
+async function bundleFromKeys(custodyPriv, entropy, extra) {
   const custody = A.custodyAddress(custodyPriv);
   const j = { v: 2, custodyPriv: A.hex(custodyPriv) };
   if (entropy) j.entropy = A.hex(entropy);
+  if (extra && extra.siteSeed) j.siteSeed = A.hex(extra.siteSeed);
+  if (extra && extra.custodySource) j.custodySource = extra.custodySource;
+  if (extra && extra.derivationPath) j.derivationPath = extra.derivationPath;
   return { custody, plain: A.enc.encode(JSON.stringify(j)) };
+}
+function bundleFromSession() {
+  return bundleFromKeys(session.custodyPriv, session.entropy, {
+    siteSeed: session.siteSeed, custodySource: session.custodySource,
+    derivationPath: session.derivationPath });
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
 function deviceSignerKey(custody) { return "hp-device-signer:" + custody; }
@@ -3627,11 +3657,12 @@ async function hmacSha512(key, data) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
 }
 const SECP_N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
-async function custodyFromEntropy(entropy) {
-  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0, same as MetaMask, so the
-  // seed phrase imports to this custody address in standard wallets.
-  const phrase = await mnemonicFromEntropy(entropy);
-  const seedKey = await crypto.subtle.importKey("raw", A.enc.encode(phrase),
+async function custodyFromPhrase(phrase) {
+  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0, same as MetaMask and
+  // Quilcast, so the seed phrase imports to this custody address
+  // in standard wallets and clients.
+  const seedKey = await crypto.subtle.importKey("raw",
+    A.enc.encode(phrase.normalize("NFKD")),
     "PBKDF2", false, ["deriveBits"]);
   const seed = new Uint8Array(await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt: A.enc.encode("mnemonic"), iterations: 2048, hash: "SHA-512" },
@@ -3660,12 +3691,50 @@ async function custodyFromEntropy(entropy) {
   I.fill(0); chain.fill(0);
   return priv;
 }
+async function custodyFromEntropy(entropy) {
+  return custodyFromPhrase(await mnemonicFromEntropy(entropy));
+}
+// Validate a 12/24-word BIP39 phrase and recover its entropy.
+// The phrase itself is never stored or logged; callers clear the
+// input as soon as this returns.
+async function entropyFromMnemonic(raw) {
+  const words = String(raw || "").normalize("NFKD").trim().toLowerCase()
+    .split(/\s+/).filter(Boolean);
+  if (words.length !== 12 && words.length !== 24)
+    throw new Error("Enter exactly 12 or 24 words. You entered " +
+      words.length + ".");
+  const bits = [];
+  for (const w of words) {
+    const idx = window.BIP39_WORDS.indexOf(w);
+    if (idx < 0) throw new Error("\u201c" + w +
+      "\u201d is not a seed-phrase word. Check the spelling and order.");
+    for (let i = 10; i >= 0; i--) bits.push((idx >> i) & 1);
+  }
+  const entropyBits = words.length === 12 ? 128 : 256;
+  const checksumBits = entropyBits / 32;
+  const entropy = new Uint8Array(entropyBits / 8);
+  for (let i = 0; i < entropyBits; i++)
+    entropy[i >> 3] |= bits[i] << (7 - (i & 7));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
+  for (let i = 0; i < checksumBits; i++) {
+    const expected = (hash[i >> 3] >> (7 - (i & 7))) & 1;
+    if (bits[entropyBits + i] !== expected) {
+      entropy.fill(0);
+      throw new Error("That phrase does not check out. One word is " +
+        "wrong or out of order. Nothing was imported.");
+    }
+  }
+  return { entropy, phrase: words.join(" "), wordCount: words.length };
+}
 async function sessionFromBundle(plain, meta) {
   const j = JSON.parse(A.dec.decode(plain));
   plain.fill(0); // plaintext bundle buffer does not outlive parsing
   const s = { custodyPriv: A.unhex(j.custodyPriv),
            signerSeed: j.signerSeed ? A.unhex(j.signerSeed) : null,
            entropy: j.entropy ? A.unhex(j.entropy) : null,
+           siteSeed: j.siteSeed ? A.unhex(j.siteSeed) : null,
+           custodySource: j.custodySource || null,
+           derivationPath: j.derivationPath || null,
            custody: meta.custody,
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
@@ -3779,7 +3848,7 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
     const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
     const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
     if (unlocked.legacyBundle) {
-      const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy);
+      const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy, unlocked);
       rec.v = 2;
       rec.prfSealed = await A.seal(key, v2.plain, "custody:" + rec.custody);
       v2.plain.fill(0);
@@ -3993,7 +4062,7 @@ async function sealWithPassphrase(passphrase) {
   const q = A.passphraseQuality(passphrase);
   if (!q.ok) throw new Error(q.reason);
   const rec = load();
-  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+  const { plain } = await bundleFromSession();
   await sealPassphraseInto(rec, passphrase, plain);
   plain.fill(0);
   save(rec);
@@ -4054,6 +4123,189 @@ $("recover").onclick = async () => {
   } catch (e) { log("recovery failed: wrong code or damaged encrypted backup"); }
 };
 
+
+// Seed phrase import: 12/24-word BIP39, custody at
+// m/44'/60'/0'/0/0 (MetaMask/Quilcast). Preview first, confirm
+// second. The phrase is cleared from the input as soon as it is
+// checked, never logged, never stored. Pending keys live only in
+// this variable and are zeroed on cancel, pagehide, or confirm.
+let pendingSeedImport = null;
+function clearSeedImport(keepNote, keepInput) {
+  if (pendingSeedImport) {
+    if (pendingSeedImport.custodyPriv) pendingSeedImport.custodyPriv.fill(0);
+    if (pendingSeedImport.entropy) pendingSeedImport.entropy.fill(0);
+    pendingSeedImport = null;
+  }
+  const input = $("seedPhrase"); if (input && !keepInput) input.value = "";
+  const box = $("seedImportConfirmBox"); if (box) box.style.display = "none";
+  if (!keepNote) { const note = $("seedImportNote"); if (note) note.textContent = ""; }
+}
+window.addEventListener("pagehide", () => clearSeedImport(true));
+$("seedImportOpen").onclick = () => {
+  const box = $("seedImportBox");
+  const open = box.style.display === "none";
+  box.style.display = open ? "" : "none";
+  $("seedImportOpen").setAttribute("aria-expanded", String(open));
+  $("seedImportOrigin").textContent = location.host;
+  if (open) $("seedPhrase").focus();
+  else clearSeedImport();
+};
+$("seedImportCancel").onclick = () => {
+  clearSeedImport();
+  $("seedImportNote").textContent =
+    "Import cancelled. Nothing was saved.";
+};
+$("seedImportPreview").onclick = async () => {
+  const note = $("seedImportNote"), btn = $("seedImportPreview");
+  clearSeedImport(true, true); // keep the phrase being checked
+  btn.disabled = true;
+  note.textContent = "Checking the phrase on this device…";
+  let entropy = null, custodyPriv = null;
+  try {
+    const checked = await entropyFromMnemonic($("seedPhrase").value);
+    entropy = checked.entropy;
+    // Phrase leaves the page now, before any network lookup.
+    $("seedPhrase").value = "";
+    custodyPriv = await custodyFromPhrase(checked.phrase);
+    const custody = A.custodyAddress(custodyPriv);
+    const already = (load() && load().custody === custody) ||
+      knownAccounts().some(a => a.custody === custody) ||
+      (session && session.custody === custody);
+    if (already) {
+      custodyPriv.fill(0); entropy.fill(0);
+      custodyPriv = entropy = null;
+      note.textContent = "That account is already in Hyperpass on " +
+        "this device. Use your Hypersnap ID above instead. " +
+        "Nothing was changed.";
+      return;
+    }
+    note.textContent = "Phrase checks out. Looking up its FID…";
+    const found = await readNativeAccount(custody);
+    let profileName = "";
+    if (found.fid) {
+      try {
+        const r = await nodeProfile(found.fid);
+        profileName = (r.profile && (r.profile.display ||
+          r.profile.username)) || "";
+        rememberProfile(found.fid, r.profile);
+      } catch (e) {}
+    }
+    pendingSeedImport = { custodyPriv, entropy, custody,
+      fid: found.fid || null, wordCount: checked.wordCount };
+    custodyPriv = entropy = null; // ownership moved to pending
+    $("seedImportPreviewText").textContent = found.fid
+      ? "This " + checked.wordCount + "-word phrase controls " +
+        custody + ", FID " + found.fid +
+        (profileName ? " (" + profileName + ")" : "") +
+        ". Confirm to adopt that FID and create an encrypted " +
+        "backup here. Copies of the phrase elsewhere keep working."
+      : "This " + checked.wordCount + "-word phrase controls " +
+        custody + ". No FID is registered for it yet. Confirm to " +
+        "create an encrypted backup here, then register a new FID. " +
+        "Copies of the phrase elsewhere keep working.";
+    $("seedImportConfirm").textContent = found.fid
+      ? "Adopt FID " + found.fid + " and create encrypted backup"
+      : "Create encrypted backup and register new FID";
+    $("seedImportConfirmBox").style.display = "";
+    note.textContent = "";
+    $("seedImportConfirm").focus();
+  } catch (e) {
+    $("seedPhrase").value = "";
+    if (custodyPriv) custodyPriv.fill(0);
+    if (entropy) entropy.fill(0);
+    note.textContent = e.message;
+  } finally { btn.disabled = false; }
+};
+$("seedImportConfirm").onclick = async () => {
+  const note = $("seedImportNote"), btn = $("seedImportConfirm");
+  const pending = pendingSeedImport;
+  if (!pending) return;
+  if (!originGuard()) return;
+  btn.disabled = true;
+  note.textContent = "Create a passkey for this account…";
+  try {
+    rememberAccount(load());
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: A.rand(32),
+      rp: { name: "Hyperpass" },
+      user: { id: A.rand(16),
+        name: pending.fid ? "fid-" + pending.fid : "hyperpass-imported-account",
+        displayName: pending.fid ? "Hypersnap FID " + pending.fid
+          : "Hypersnap ID" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 },
+        { type: "public-key", alg: -257 }],
+      authenticatorSelection: { residentKey: "required",
+        userVerification: "required" },
+      timeout: 120000,
+      extensions: { prf: { eval: { first: PRF_SALT } } } } });
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    const credExt = cred.getClientExtensionResults
+      ? cred.getClientExtensionResults() : {};
+    let { prf } = await prfOutput(credentialId);
+    if (!prf && credExt.prf && credExt.prf.enabled) {
+      // Some authenticators return no PRF for a named-credential
+      // assertion; the discoverable picker returns it.
+      const retry = await prfOutput().catch(() => null);
+      if (retry && retry.credentialId === credentialId) prf = retry.prf;
+      else if (retry && retry.prf) retry.prf.fill(0);
+    }
+    // Separate random site seed, sealed only in the encrypted
+    // backup. The imported phrase alone cannot restore the site.
+    const siteSeed = A.rand(32);
+    const extra = { siteSeed, custodySource: "seed-import",
+      derivationPath: "m/44'/60'/0'/0/0" };
+    const { custody, plain } = await bundleFromKeys(
+      pending.custodyPriv, pending.entropy, extra);
+    const device = await ensureDeviceSigner({
+      custodyPriv: pending.custodyPriv, entropy: pending.entropy,
+      siteSeed, custodySource: extra.custodySource,
+      derivationPath: extra.derivationPath,
+      custody, fid: pending.fid });
+    const salt = A.rand(16), code = A.recoveryCode();
+    const rec = { v: 2, credentialId, salt: A.b64(salt), custody,
+      signerPub: A.hex(device.signerPub), fid: pending.fid,
+      created: new Date().toISOString(), prfSealed: null,
+      recoverySealed: null, passphraseSealed: null };
+    if (prf) {
+      const key = await A.aesKeyFromSecret(prf, salt, "hs-auth-bundle-v1");
+      rec.prfSealed = await A.seal(key, plain, "custody:" + custody);
+      prf.fill(0);
+    } else {
+      $("noPrf").style.display = "block";
+    }
+    const rkey = await A.aesKeyFromRecovery(code, salt);
+    rec.recoverySealed = await A.seal(rkey, plain, "custody:" + custody);
+    plain.fill(0);
+    save(rec);
+    const fid = pending.fid;
+    const sessionKeys = { custodyPriv: pending.custodyPriv,
+      entropy: pending.entropy, siteSeed,
+      custodySource: extra.custodySource,
+      derivationPath: extra.derivationPath,
+      signerSeed: device.signerSeed, signerPub: device.signerPub,
+      custody, fid, entropyKnown: true };
+    pendingSeedImport = null; // ownership moved to session
+    $("seedImportBox").style.display = "none";
+    $("seedImportOpen").setAttribute("aria-expanded", "false");
+    $("codeOut").textContent = code;
+    $("codeCheckNote").textContent = "";
+    $("recovery").style.display = "block";
+    createdInFlow = true; switchChooser = false;
+    selectChooser = false; selectChooserDone = true;
+    log("seed phrase imported; encrypted backup created" +
+      (fid ? " for FID " + fid : ", registration next"));
+    setSession(sessionKeys, "seed phrase import");
+    if (!fid) {
+      $("registerNote").textContent =
+        "Save the recovery code above, then tap Register my new FID.";
+    }
+    await uploadBundle(rec);
+  } catch (e) {
+    note.textContent = "Import not finished: " + e.message +
+      " Your phrase was not stored. Check it again to retry.";
+    clearSeedImport(true);
+  } finally { btn.disabled = false; }
+};
 
 async function relay(path, opts) {
   const r = await fetch(path, { ...(opts || {}),
@@ -4489,7 +4741,7 @@ $("reseal").onclick = async () => {
       return;
     }
     const rec = load();
-    const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+    const { plain } = await bundleFromSession();
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
     rec.credentialId = credentialId;
     rec.prfSealed = await A.seal(key, plain, "custody:" + rec.custody);
@@ -5474,7 +5726,7 @@ $("newRecovery").onclick = async () => {
   if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
   const code = A.recoveryCode();
   const rec = load();
-  const { plain } = await bundleFromKeys(session.custodyPriv, session.entropy);
+  const { plain } = await bundleFromSession();
   rec.v = 2;
   const rkey = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
   rec.recoverySealed = await A.seal(rkey, plain, "custody:" + session.custody);
@@ -5499,7 +5751,7 @@ $("exportKeys").onclick = async () => {
   const phrase = session.entropy
     ? await mnemonicFromEntropy(session.entropy) : null;
   $("keysOut").value =
-    (phrase ? "Seed phrase (24 words):\n" + phrase + "\n\n"
+    (phrase ? "Seed phrase (" + phrase.split(" ").length + " words):\n" + phrase + "\n\n"
       : "No seed phrase for this legacy account: it predates seed-phrase derivation. Use the private key below for another wallet or client.\n\n") +
     "FID: " + (session.fid || "not registered") + "\n" +
     "Custody address: " + session.custody + "\n" +
@@ -5511,7 +5763,10 @@ $("exportKeys").onclick = async () => {
     $("keysOut").style.display = "none"; }, 120000);
   $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
   $("keysNote").textContent = session.entropy
-    ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Farcaster client recovers this custody account. Keep it secret."
+    ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Hypersnap client recovers this custody account. Keep it secret." +
+      (session.custodySource === "seed-import"
+        ? " This account was imported from a seed phrase and its site uses a separate site key sealed in your encrypted backup, so the phrase alone does not restore your site. Save the site key file too."
+        : "")
     : "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. This account predates standard derivation: " +
       "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
       "Use the private key in standard wallets. Keep both secret.";
@@ -5521,7 +5776,9 @@ async function mnemonicFromEntropy(entropy) {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", entropy));
   const bits = [];
   for (const b of entropy) for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1);
-  for (let i = 7; i >= 0; i--) bits.push((hash[0] >> i) & 1);
+  const checksumBits = entropy.length * 8 / 32;
+  for (let i = 0; i < checksumBits; i++)
+    bits.push((hash[i >> 3] >> (7 - (i & 7))) & 1);
   const words = [];
   for (let i = 0; i < bits.length; i += 11) {
     let idx = 0;

@@ -32,7 +32,7 @@ footer{display:flex;gap:18px;justify-content:center;margin:36px 0 0;font-size:13
 <dt>Encrypted backup</dt><dd>Locked file holding your account keys. Hyperpass keeps a copy and cannot open it.</dd>
 <dt>Backup password</dt><dd>Password you choose. Opens the encrypted backup without your passkey.</dd>
 <dt>Recovery code</dt><dd>Code Hyperpass generates. Opens the encrypted backup without passkey or backup password.</dd>
-<dt>Seed phrase</dt><dd>24-word export for another wallet or client. Not needed for everyday sign-in.</dd>
+<dt>Seed phrase</dt><dd>12/24-word account export or import. Not needed for everyday sign-in.</dd>
 <dt>Private key</dt><dd>Raw account-key export for another wallet or client. Anyone with it controls the account.</dd>
 <dt>Site key file</dt><dd>A text file, saved as site-key.txt or site.pem. It controls your site address only, not your account.</dd>
 </dl>
@@ -56,6 +56,8 @@ takes effect on the network, not just on this device.</p>
 <h2>Changing your name or picture</h2>
 <p>Open Settings from your account menu in any app. You can change your
 display name and set a profile picture from a link.</p>
+<h2>Importing a seed phrase</h2>
+<p>Paste a 12 or 24 word phrase only on the Hyperpass page, under Other ways in. Hyperpass checks it on your device and shows the custody address and FID it controls before saving anything. Confirming creates an encrypted backup protected by a new passkey, recovery code, and backup password. Importing does not cancel copies of the phrase anywhere else: anyone who still has it controls the account. Your site uses a separate site key sealed in the encrypted backup, so the phrase alone will not restore your site. Save the site key file too.</p>
 <h2>Open and portable</h2>
 <p>Hyperpass is open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase, private key, or site key file and leave anytime.</p>
 <p><a href="/auth.html">Back to Sign into Hypersnap</a>. If you came from an app,
