@@ -1413,9 +1413,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(settingsOrder));
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-organized.png"), fullPage: true });
-  // Settings backup subtraction: idle shows one primary Save site
-  // key, quiet adopt instructions, rest behind More backup options.
-  // Copy/txt choice lives inside the primary flow.
+  // Settings backup flat: one Backup disclosure, primary Save site
+  // key first, then quiet check/switch/send/import/adopt actions.
+  // No nested More disclosure. Copy/txt choice lives inside the
+  // primary flow.
   const backupIdle = await pP.evaluate(() => {
     document.getElementById("settingsBackupRow")
       .scrollIntoView({ block: "center" });
@@ -1426,27 +1427,36 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       primaryText: document.getElementById("settingsSaveSiteKey").textContent,
       adopt: vis("settingsAdoptOpen"),
       adoptClass: document.getElementById("settingsAdoptOpen").className,
-      moreSummary: document.querySelector("#settingsMoreBackup summary")
-        .textContent.trim(),
-      moreOpen: document.getElementById("settingsMoreBackup").open,
+      nested: !!document.getElementById("settingsMoreBackup") ||
+        row.querySelectorAll("details").length !== 1 ||
+        row.innerText.includes("More backup options"),
+      order: [...row.querySelectorAll("button")].map(b => b.id),
+      quiet: ["settingsRecoveryCheckOpen","settingsSwitch","showQr",
+        "settingsImportFullOpen","settingsAdoptOpen","settingsExportPem",
+        "settingsBackupOpen"].every(id => vis(id) &&
+        document.getElementById(id).className === "secondary"),
       choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
-      hidden: ["settingsCopySiteKey","settingsExportTxt","settingsExportPem",
-        "settingsBackupOpen","settingsRecoveryCheckOpen","settingsSwitch",
-        "showQr"].filter(id => !vis(id)),
+      hidden: ["settingsCopySiteKey","settingsExportTxt"]
+        .filter(id => !vis(id)),
       upfront: document.getElementById("settingsBackupIntro").textContent,
       rowText: row.innerText };
   });
-  check("settings backup idle: one primary, adopt secondary, rest disclosed",
+  check("settings backup flat: Save primary, then quiet actions, no nesting",
     backupIdle.primary && backupIdle.primaryClass === "" &&
-    backupIdle.primaryText === "Save site key" && !backupIdle.adopt &&
-    backupIdle.adoptClass === "secondary" &&
-    backupIdle.moreSummary === "More backup options" && !backupIdle.moreOpen &&
-    backupIdle.choice === "none" && backupIdle.hidden.length === 7 &&
+    backupIdle.primaryText === "Save site key" && backupIdle.adopt &&
+    backupIdle.adoptClass === "secondary" && !backupIdle.nested &&
+    backupIdle.quiet &&
+    JSON.stringify(backupIdle.order) === JSON.stringify([
+      "settingsSaveSiteKey","settingsCopySiteKey","settingsExportTxt",
+      "settingsRecoveryCheckOpen","settingsSwitch","showQr",
+      "settingsImportFullOpen","settingsImportFullGo","settingsAdoptOpen",
+      "settingsExportPem","settingsBackupOpen"]) &&
+    backupIdle.choice === "none" && backupIdle.hidden.length === 2 &&
     /Anyone with it can publish as your site/.test(backupIdle.upfront) &&
     !/Ed25519|Keychain/.test(backupIdle.rowText),
     JSON.stringify(backupIdle));
-  await pP.screenshot({ path: path.join(shotDirP,
-    "hyperpass-settings-backup-one-primary.png") });
+  await pP.locator("#settingsBackupRow").screenshot({ path:
+    path.join(shotDirP, "hyperpass-settings-backup-flat.png") });
   await pP.click("#settingsSaveSiteKey");
   const saveChoice = await pP.evaluate(() => ({
     choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
@@ -1483,13 +1493,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     keyParsed.ipnsName === siteK51 &&
     /Clear your clipboard after pasting/.test(await pP.evaluate(() =>
       document.getElementById("settingsBackupNote").textContent)));
-  // Disclosure reveals backup/check/switch/send + CLI export.
-  await pP.click("#settingsMoreBackup summary");
-  const moreOpen = await pP.evaluate(() =>
+  // Flat Backup: check/switch/send/import/adopt + CLI export are
+  // already visible inside the one disclosure, no second layer.
+  const flatOpen = await pP.evaluate(() =>
     ["settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen",
-     "settingsSwitch","showQr"]
+     "settingsSwitch","showQr","settingsImportFullOpen","settingsAdoptOpen"]
       .every(id => document.getElementById(id).checkVisibility()));
-  check("more backup options reveals backup/check/switch/send", moreOpen);
+  check("flat backup shows check/switch/send/import/adopt", flatOpen);
   for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
       ["#settingsExportPem", "site.pem"]]) {
     const dlP = pP.waitForEvent("download", { timeout: 10000 });
@@ -1513,20 +1523,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
       savePrimaryHidden: !document.getElementById("settingsSaveSiteKey")
         .checkVisibility(),
-      exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
-        .parentElement.id === "settingsMoreBackup",
+      exportFlat: document.getElementById("settingsSaveSiteKeyChoice")
+        .parentElement.id === "settingsBackupDetails",
       backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
         .every(id => document.getElementById(id).checkVisibility()) };
   });
-  check("profile card: name, signed-in label, FID once, export in More after save",
+  check("profile card: name, signed-in label, FID once, export flat in Backup after save",
     card.who === "New Name" && card.status === "Signed in" &&
     card.aria === "Signed in" && card.fid === "FID 4294967999" &&
     card.fidCount === 1 && card.backupRow && card.savePrimaryHidden &&
-    card.exportInMore, JSON.stringify(card));
+    card.exportFlat, JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
   // Adopted state, honest labels: starter+no backup keeps Save
   // primary; backup done / sequence advanced / user marked hide
-  // export primary behind More, site title/URL tap-open primary.
+  // the Save primary, export flat in collapsed Backup.
   {
     const HELLO = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
     const probeState = () => pP.evaluate(() => ({
@@ -1538,8 +1548,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
       siteOpen: document.getElementById("settingsSiteDetails").open,
       summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
-      exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
-        .parentElement.id === "settingsMoreBackup",
+      exportFlat: document.getElementById("settingsSaveSiteKeyChoice")
+        .parentElement.id === "settingsBackupDetails",
       backupInSite: document.getElementById("settingsSite")
         .contains(document.getElementById("settingsBackupRow")),
       backupOpen: document.getElementById("settingsBackupDetails").open,
@@ -1564,7 +1574,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       starter.save && starter.saveClass === "" && !starter.labelVis &&
       !starter.markVis && !starter.siteOpen && !starter.linkVis &&
       starter.summaryMeta.includes("New Name") && !starter.note &&
-      !starter.exportInMore &&
+      starter.exportFlat &&
       starter.backupInSite && starter.backupOpen &&
       starter.backupIndent === "16px" && starter.setProfileUrl &&
       starter.profileUrlText === sitePub.href,
@@ -1581,7 +1591,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const backedUp = await probeState();
     check("adopted state backup done: site primary, Backup collapsed under Site, no adopted claim",
       !backedUp.save && !backedUp.siteOpen && !backedUp.linkVis && !backedUp.note &&
-      backedUp.exportInMore && !backedUp.labelVis &&
+      backedUp.exportFlat && !backedUp.labelVis &&
       backedUp.backupInSite && !backedUp.backupOpen,
       JSON.stringify(backedUp));
     await pP.evaluate(() => {
@@ -1604,7 +1614,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     check("adopted state sequence advanced: Site updated since starter, never Adopted",
       advanced.label === "Site updated since starter" && !advanced.labelVis &&
       !advanced.siteOpen && !advanced.note &&
-      !advanced.save && advanced.exportInMore && !advanced.backupOpen,
+      !advanced.save && advanced.exportFlat && !advanced.backupOpen,
       JSON.stringify(advanced));
     // Legacy local mark only; no prominent adopt CTA in UI.
     await pP.evaluate(() => {

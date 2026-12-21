@@ -328,13 +328,11 @@ no server record, anyone can re-check it.</p>
 <button id="settingsCopySiteKey" class="secondary">Copy site key</button>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 </div>
-<details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
-<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
-<div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
-<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
-</div>
-<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
+<p id="settingsBackupNote" aria-live="polite"></p>
+<button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
+<button id="settingsSwitch" class="secondary">Switch account</button>
+<button id="showQr" class="secondary">Send this account to another device</button>
+<div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
 <p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. It stays on this device, sealed to your account.</p>
@@ -342,13 +340,13 @@ no server record, anyone can re-check it.</p>
 <button id="settingsImportFullGo">Import full backup</button>
 <p id="settingsImportFullNote" aria-live="polite"></p>
 </div>
+<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
+<div id="settingsAdoptHelp" style="display:none">
+<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
+<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+</div>
+<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsBackupOpen" class="secondary">Back up this account</button>
-<button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
-<button id="settingsSwitch" class="secondary">Switch account</button>
-<button id="showQr" class="secondary">Send this account to another device</button>
-<div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
-</details>
-<p id="settingsBackupNote" aria-live="polite"></p>
 </details>
 </div>
 </div>
@@ -414,7 +412,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0926";
+const APP_VERSION = "v2026.12.21-0930";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1360,7 +1358,7 @@ async function handleSitePublish(app) {
         throw new Error("This site was published from Croptop and " +
           "is bound to a second key Hyperpass does not hold yet. " +
           "Import your full site key backup in Hyperpass Settings, " +
-          "More backup options, then publish again.");
+          "Backup, then publish again.");
       try {
         const mlKey = ml_dsa65.keygen(mlSeed);
         if (B.bytesToHex(mlKey.publicKey) !==
@@ -1368,7 +1366,7 @@ async function handleSitePublish(app) {
           throw new Error("This site was published from Croptop and " +
             "is bound to a second key Hyperpass does not hold yet. " +
             "Import your full site key backup in Hyperpass Settings, " +
-            "More backup options, then publish again.");
+            "Backup, then publish again.");
         const { edSig, mlSig } = await B.signBoundPush({
           siteKey: key, mlDsa65: ml_dsa65,
           mlDsaSecretKey: mlKey.secretKey, binding,
@@ -3050,7 +3048,7 @@ function renderSettingsSite() {
     publish.style.display = "";
   }
   // The site row itself is the open action. No separate Copy
-  // button; export moves behind More after backup/adopted signals.
+  // button; Backup collapses after backup/adopted signals.
   renderSettingsBackupRow();
 }
 async function renderSiteName() {
@@ -3228,8 +3226,8 @@ async function publishHelloSite() {
         if (bound && bound.mlDsaSeed) bound.mlDsaSeed.fill(0);
         throw new Error("This site was published from Croptop and " +
           "is bound to a second key Hyperpass does not hold yet. " +
-          "Import your full site key backup in Settings, More " +
-          "backup options, or publish from Croptop or the composer.");
+          "Import your full site key backup in Settings under " +
+          "Backup, or publish from Croptop or the composer.");
       }
       try {
         const time = Math.floor(Date.now() / 1000);
@@ -5062,29 +5060,29 @@ function renderSettingsBackupRow() {
   const name = $("siteName").value;
   const sig = name && name.startsWith("k51")
     ? siteSignals(name) : { hidePrimary: false };
-  const row = $("settingsBackupDetails"), more = $("settingsMoreBackup"),
-    choice = $("settingsSaveSiteKeyChoice"),
-    adoptOpen = $("settingsAdoptOpen"), adoptHelp = $("settingsAdoptHelp");
-  // Backup lives indented under Site. Progressive: open with the
-  // Save primary before backup/adopted, collapsed after. Only
-  // auto-toggle on the state change, never fight a manual open.
+  const row = $("settingsBackupDetails"),
+    choice = $("settingsSaveSiteKeyChoice");
+  // Backup lives indented under Site, one flat disclosure: Save
+  // primary first, quiet actions after. Progressive: open before
+  // backup/adopted, collapsed after. Only auto-toggle on the state
+  // change, never fight a manual open.
   if (row && row.dataset.hidePrimary !== String(!!sig.hidePrimary)) {
     row.dataset.hidePrimary = String(!!sig.hidePrimary);
     // Never slam shut mid-interaction (copy/export just finished
     // inside it). It collapses on the next Settings open instead.
     if (!sig.hidePrimary || !row.contains(document.activeElement))
       row.open = !sig.hidePrimary;
+    // Completed setup: the Save primary disappears and the
+    // copy/export choice sits flat in Backup. Before that, the
+    // choice opens from the Save primary.
+    choice.style.display = sig.hidePrimary ? "" : "none";
+    $("settingsSaveSiteKey").setAttribute("aria-expanded",
+      String(!!sig.hidePrimary));
   }
   $("settingsSaveSiteKey").style.display = sig.hidePrimary ? "none" : "";
   $("settingsBackupIntro").textContent = sig.hidePrimary
-    ? "Your site key export is in More backup options if you need it again. Anyone with it can publish as your site."
+    ? "Anyone with your site key can publish as your site."
     : "Save your site key somewhere you trust. Anyone with it can publish as your site.";
-  if (sig.hidePrimary) {
-    if (choice.parentElement !== more) more.appendChild(choice);
-    choice.style.display = "";
-  } else if (choice.parentElement !== row) {
-    row.insertBefore(choice, more); choice.style.display = "none";
-  }
   for (const id of ["settingsSaveSiteKey", "settingsCopySiteKey",
       "settingsExportTxt", "settingsExportPem"])
     $(id).disabled = !ready;
