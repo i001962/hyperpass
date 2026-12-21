@@ -155,6 +155,7 @@ and unlock there, or use your recovery code below.</p>
 <p><b>Import a 12 or 24 word seed phrase</b></p>
 <p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey, recovery code, and backup password.</p>
 <p>Importing does not cancel copies of this phrase anywhere else. Anyone who still has it controls this account. Your site gets a separate site key sealed in the encrypted backup: this seed phrase alone will not restore your site.</p>
+<p>Import adopts a Hypersnap native FID only. An old Farcaster account whose FID lives on Optimism cannot be adopted here; that phrase can still register a new Hypersnap ID.</p>
 <form autocomplete="off" onsubmit="return false"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
 <button id="seedImportPreview">Check phrase and show account</button>
 <div id="seedImportConfirmBox" style="display:none">
@@ -425,7 +426,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1245";
+const APP_VERSION = "v2026.12.21-1304";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3657,10 +3658,11 @@ async function hmacSha512(key, data) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, data));
 }
 const SECP_N = BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
-async function custodyFromPhrase(phrase) {
-  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0, same as MetaMask and
-  // Quilcast, so the seed phrase imports to this custody address
-  // in standard wallets and clients.
+async function custodyFromPhrase(phrase, path) {
+  // Standard BIP39 + BIP32 m/44'/60'/0'/0/0 by default, same as
+  // MetaMask and Quilcast, so the seed phrase imports to this
+  // custody address in standard wallets and clients. Import
+  // preview also tries a few known variant paths (see below).
   const seedKey = await crypto.subtle.importKey("raw",
     A.enc.encode(phrase.normalize("NFKD")),
     "PBKDF2", false, ["deriveBits"]);
@@ -3670,7 +3672,7 @@ async function custodyFromPhrase(phrase) {
   let I = await hmacSha512(A.enc.encode("Bitcoin seed"), seed);
   seed.fill(0);
   let priv = I.slice(0, 32), chain = I.slice(32);
-  const path = [44, 60, 0, 0, 0];
+  path = path || [44, 60, 0, 0, 0];
   for (let depth = 0; depth < path.length; depth++) {
     const idx = path[depth];
     const hardened = depth < 3;
@@ -4166,21 +4168,71 @@ $("seedImportPreview").onclick = async () => {
     entropy = checked.entropy;
     // Phrase leaves the page now, before any network lookup.
     $("seedPhrase").value = "";
-    custodyPriv = await custodyFromPhrase(checked.phrase);
-    const custody = A.custodyAddress(custodyPriv);
-    const already = (load() && load().custody === custody) ||
-      knownAccounts().some(a => a.custody === custody) ||
-      (session && session.custody === custody);
-    if (already) {
-      custodyPriv.fill(0); entropy.fill(0);
-      custodyPriv = entropy = null;
+    // A phrase that works elsewhere may not be standard BIP39
+    // derivation: older Hyperpass phrases encode the custody key
+    // directly as the 32-byte entropy, and some wallets use a
+    // different account index. Try the known derivations and let
+    // the FID lookup say which one this phrase controls. Unused
+    // candidate keys are zeroed; the phrase is never logged.
+    const candidates = [];
+    const addCandidate = (priv, derivationPath, label) => {
+      const addr = A.custodyAddress(priv);
+      if (candidates.some(c => c.custody === addr)) { priv.fill(0); return; }
+      candidates.push({ custodyPriv: priv, custody: addr,
+        derivationPath, label });
+    };
+    addCandidate(await custodyFromPhrase(checked.phrase),
+      "m/44'/60'/0'/0/0", "standard wallet derivation");
+    if (entropy.length === 32) {
+      const direct = entropy.slice();
+      const directInt = BigInt("0x" + A.hex(direct));
+      if (directInt > 0n && directInt < SECP_N)
+        addCandidate(direct, "legacy-direct",
+          "older Hyperpass format, where the phrase itself " +
+          "encodes the custody key");
+      else direct.fill(0);
+    }
+    for (const i of [1, 2, 3, 4])
+      addCandidate(await custodyFromPhrase(checked.phrase,
+        [44, 60, 0, 0, i]), "m/44'/60'/0'/0/" + i,
+        "wallet account index " + i);
+    addCandidate(await custodyFromPhrase(checked.phrase,
+      [44, 60, 1, 0, 0]), "m/44'/60'/1'/0/0",
+      "Ledger-style account 1");
+    const isKnown = addr => (load() && load().custody === addr) ||
+      knownAccounts().some(a => a.custody === addr) ||
+      (session && session.custody === addr);
+    note.textContent = "Phrase checks out. Looking up its FID…";
+    let chosen = null, found = { fid: null }, knownMatch = false;
+    let lookupError = null;
+    for (const c of candidates) {
+      let r;
+      try { r = await readNativeAccount(c.custody); }
+      catch (e) { lookupError = e; continue; }
+      if (r.fid && !isKnown(c.custody)) {
+        chosen = c; found = r; break;
+      }
+      if (r.fid && isKnown(c.custody)) { knownMatch = true; break; }
+    }
+    if (!chosen && lookupError && !knownMatch) {
+      for (const c of candidates) c.custodyPriv.fill(0);
+      throw new Error("Could not check that phrase against " +
+        "Hypersnap (" + lookupError.message + "). Nothing was " +
+        "imported. Check your connection and try again.");
+    }
+    if (!chosen && (knownMatch || isKnown(candidates[0].custody))) {
+      for (const c of candidates) c.custodyPriv.fill(0);
+      entropy.fill(0); entropy = null;
       note.textContent = "That account is already in Hyperpass on " +
         "this device. Use your Hypersnap ID above instead. " +
         "Nothing was changed.";
       return;
     }
-    note.textContent = "Phrase checks out. Looking up its FID…";
-    const found = await readNativeAccount(custody);
+    if (!chosen) chosen = candidates[0]; // standard path, register new
+    for (const c of candidates)
+      if (c !== chosen) c.custodyPriv.fill(0);
+    custodyPriv = chosen.custodyPriv;
+    const custody = chosen.custody;
     let profileName = "";
     if (found.fid) {
       try {
@@ -4191,18 +4243,27 @@ $("seedImportPreview").onclick = async () => {
       } catch (e) {}
     }
     pendingSeedImport = { custodyPriv, entropy, custody,
-      fid: found.fid || null, wordCount: checked.wordCount };
+      fid: found.fid || null, wordCount: checked.wordCount,
+      derivationPath: chosen.derivationPath };
     custodyPriv = entropy = null; // ownership moved to pending
     $("seedImportPreviewText").textContent = found.fid
       ? "This " + checked.wordCount + "-word phrase controls " +
         custody + ", FID " + found.fid +
         (profileName ? " (" + profileName + ")" : "") +
-        ". Confirm to adopt that FID and create an encrypted " +
-        "backup here. Copies of the phrase elsewhere keep working."
+        " (" + chosen.label + "). Confirm to adopt that FID and " +
+        "create an encrypted backup here. Copies of the phrase " +
+        "elsewhere keep working."
       : "This " + checked.wordCount + "-word phrase controls " +
-        custody + ". No FID is registered for it yet. Confirm to " +
-        "create an encrypted backup here, then register a new FID. " +
-        "Copies of the phrase elsewhere keep working.";
+        custody + " (standard wallet derivation). We also checked " +
+        "the older Hyperpass phrase format and common wallet " +
+        "account indexes: none of them has a Hypersnap native " +
+        "FID, so this is not a derivation mismatch we can fix. " +
+        "If this phrase is from an old Farcaster account, its " +
+        "FID lives on Optimism and import cannot adopt it. " +
+        "Next step: confirm to register a new Hypersnap ID with " +
+        "this phrase, or cancel and use a phrase that controls " +
+        "a Hypersnap native FID. Copies of the phrase elsewhere " +
+        "keep working.";
     $("seedImportConfirm").textContent = found.fid
       ? "Adopt FID " + found.fid + " and create encrypted backup"
       : "Create encrypted backup and register new FID";
@@ -4253,7 +4314,7 @@ $("seedImportConfirm").onclick = async () => {
     // backup. The imported phrase alone cannot restore the site.
     const siteSeed = A.rand(32);
     const extra = { siteSeed, custodySource: "seed-import",
-      derivationPath: "m/44'/60'/0'/0/0" };
+      derivationPath: pending.derivationPath || "m/44'/60'/0'/0/0" };
     const { custody, plain } = await bundleFromKeys(
       pending.custodyPriv, pending.entropy, extra);
     const device = await ensureDeviceSigner({

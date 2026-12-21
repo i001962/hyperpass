@@ -8,7 +8,7 @@ import { chromium } from "playwright-core";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
-const state = { fid: "4294967999", bundles: [], submits: 0 };
+const state = { fid: "4294967999", fidByCustody: {}, bundles: [], submits: 0 };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -19,9 +19,15 @@ const server = http.createServer((req, res) => {
   const json = (o, status = 200) => { res.writeHead(status,
     { "content-type": "application/json", "access-control-allow-origin": "*" });
     res.end(JSON.stringify(o)); };
-  if (u.pathname === "/v1/nativeAccount")
+  if (u.pathname === "/v1/nativeAccount") {
+    const byCustody = state.fidByCustody[
+      (u.searchParams.get("custody") || "").toLowerCase()];
+    if (byCustody) return json({ fid: byCustody });
+    if (Object.keys(state.fidByCustody).length)
+      return json({ error: "native account not found" }, 404);
     return state.fid ? json({ fid: state.fid })
       : json({ error: "native account not found" }, 404);
+  }
   if (u.pathname === "/v1/userDataByFid")
     return json({ messages: [{ data: { userDataBody:
       { type: "USER_DATA_TYPE_DISPLAY", value: "Imported Name" } } }] });
@@ -86,6 +92,7 @@ async function newPage() {
     ui.origin.startsWith("localhost") &&
     /Paste it only here/.test(ui.text) &&
     /does not cancel copies/.test(ui.text) &&
+    /Hypersnap native FID only/.test(ui.text) &&
     /seed phrase alone will not restore your site/.test(ui.text),
     JSON.stringify(ui).slice(0, 200));
   await page.fill("#seedPhrase", Array(12).fill("abandon").join(" "));
@@ -213,8 +220,11 @@ async function newPage() {
   const preview = await page.evaluate(() => ({
     text: document.getElementById("seedImportPreviewText").textContent,
     confirm: document.getElementById("seedImportConfirm").textContent }));
-  check("24-word preview: no FID, register label",
-    /No FID is registered/.test(preview.text) &&
+  check("24-word preview: no native FID, OP distinction, register label",
+    /none of them has a Hypersnap native FID/.test(preview.text) &&
+    /not a derivation mismatch/.test(preview.text) &&
+    /FID lives on Optimism and import cannot adopt it/.test(preview.text) &&
+    /register a new Hypersnap ID/.test(preview.text) &&
     preview.confirm === "Create encrypted backup and register new FID",
     JSON.stringify(preview));
   await page.click("#seedImportConfirm");
@@ -235,6 +245,48 @@ async function newPage() {
     imported.source === "seed-import" && imported.registerEnabled &&
     imported.codeShown && /recovery code/.test(imported.note),
     JSON.stringify({ ...imported, phraseRoundTrip: undefined }));
+  await ctx.close();
+}
+
+// C. Legacy direct-entropy phrase: entropy bytes are the custody
+// key itself (privkey 1 vector). Standard BIP39 derivation of
+// this phrase has no FID; the legacy address does.
+{
+  state.fid = null;
+  state.fidByCustody = {
+    "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf": "4294967998" };
+  const { ctx, page } = await newPage();
+  const legacyPhrase = [...Array(23).fill("abandon"), "diesel"].join(" ");
+  await page.fill("#seedPhrase", legacyPhrase);
+  await page.click("#seedImportPreview");
+  await page.waitForFunction(() =>
+    document.getElementById("seedImportConfirmBox").style.display !== "none",
+    null, { timeout: 15000 });
+  const preview = await page.evaluate(() => ({
+    text: document.getElementById("seedImportPreviewText").textContent,
+    confirm: document.getElementById("seedImportConfirm").textContent,
+    input: document.getElementById("seedPhrase").value }));
+  check("legacy phrase preview: direct-key address, FID, label",
+    preview.text.toLowerCase()
+      .includes("0x7e5f4552091a69125d5dfcb7b8c2659029395bdf") &&
+    preview.text.includes("FID 4294967998") &&
+    /older Hyperpass format/.test(preview.text) &&
+    preview.confirm === "Adopt FID 4294967998 and create encrypted backup" &&
+    preview.input === "", JSON.stringify(preview));
+  await page.click("#seedImportConfirm");
+  await page.waitForFunction(() => session && session.fid === "4294967998",
+    null, { timeout: 30000 });
+  const imported = await page.evaluate(async () => ({
+    custody: session.custody, path: session.derivationPath,
+    phraseRoundTrip: await mnemonicFromEntropy(session.entropy),
+    logHasPhrase: document.getElementById("log").textContent
+      .includes("abandon abandon") }));
+  check("legacy FID adopted, derivation recorded, phrase round-trips",
+    imported.custody.toLowerCase() ===
+      "0x7e5f4552091a69125d5dfcb7b8c2659029395bdf" &&
+    imported.path === "legacy-direct" &&
+    imported.phraseRoundTrip === legacyPhrase &&
+    !imported.logHasPhrase, JSON.stringify(imported));
   await ctx.close();
 }
 
