@@ -170,7 +170,7 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
 await page.goto(base + "/auth");
 await page.waitForTimeout(800);
 const body = await page.textContent("body");
-check("FTUE create door", body.includes("Create a new ID"));
+check("FTUE create door", body.includes("Create a Hypersnap ID"));
 const ftueDoors = await page.evaluate(() => ({
   visibleButtons: [...document.querySelectorAll("#stepStart button")]
     .filter(b => b.offsetParent !== null)
@@ -184,7 +184,7 @@ const ftueDoors = await page.evaluate(() => ({
 }));
 check("FTUE two doors, Other ways collapsed",
   JSON.stringify(ftueDoors.visibleButtons) ===
-    JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+    JSON.stringify(["Create a Hypersnap ID", "Use my Hypersnap ID"]) &&
   ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
   !ftueDoors.otherWaysOpen && !ftueDoors.duplicateDoors.length,
   JSON.stringify(ftueDoors));
@@ -205,7 +205,7 @@ check("FTUE two doors, Other ways collapsed",
   }));
   check("mobile FTUE two doors + collapsed Other ways",
     JSON.stringify(mobile.visibleButtons) ===
-      JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+      JSON.stringify(["Create a Hypersnap ID", "Use my Hypersnap ID"]) &&
     !mobile.otherWaysOpen && mobile.summary === "Other ways in",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
@@ -550,10 +550,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("chooser rows + Create only, Other ways collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
     ch.visibleButtons.length === 3 &&
-    ch.visibleButtons[2] === "Create a new ID",
+    ch.visibleButtons[2] === "Create a Hypersnap ID",
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
-    ch.statusHidden && ch.headline === "Choose an account");
+    ch.statusHidden && ch.headline === "Choose your Hypersnap ID");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-signin.png" });
@@ -588,7 +588,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !ih.createVisible && ih.createInOtherWays && !ih.unlockVisible &&
     !ih.otherWaysOpen &&
     !ih.visibleButtons.some(t => /Create|Use existing/.test(t)) &&
-    ih.intro === "Use your existing ID to continue.",
+    ih.intro === "Choose your Hypersnap ID in Hyperpass.",
     JSON.stringify(ih));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
@@ -608,10 +608,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     rows: document.querySelectorAll("#accountSwitch .acctRow").length,
     statusHidden: document.getElementById("statusLine").offsetParent === null }));
   check("create intent leads with Create primary",
-    ci.createPrimary && ci.createText === "Create a new ID" && ci.rows === 0 &&
-    ci.unlockText === "Use existing ID" && ci.unlockSecondary &&
+    ci.createPrimary && ci.createText === "Create a Hypersnap ID" && ci.rows === 0 &&
+    ci.unlockText === "Use my Hypersnap ID" && ci.unlockSecondary &&
     JSON.stringify(ci.visibleButtons) ===
-      JSON.stringify(["Create a new ID", "Use existing ID"]) &&
+      JSON.stringify(["Create a Hypersnap ID", "Use my Hypersnap ID"]) &&
     !ci.otherWaysOpen, JSON.stringify(ci));
   check("create intent one existing-account line",
     ci.intro.includes("signed in as PublicProof") && ci.statusHidden, ci.intro);
@@ -623,7 +623,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("create intent Use existing returns to account chooser",
     await page.evaluate(() =>
       document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
-      document.getElementById("authHeadline").textContent === "Choose an account"));
+      document.getElementById("authHeadline").textContent === "Choose your Hypersnap ID"));
   await page.evaluate(() => startCreateNew());
   const ctxS = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -669,7 +669,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("signed-out leads with Create, no chooser rows",
     so.createPrimary && so.rows === 0 && !so.otherWaysOpen &&
     JSON.stringify(so.visibleButtons) ===
-      JSON.stringify(["Create a new ID", "Use existing ID"]),
+      JSON.stringify(["Create a Hypersnap ID", "Use my Hypersnap ID"]),
     JSON.stringify(so));
   await ctxS.close();
 }
@@ -831,7 +831,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     light.btnBg === "rgb(26, 115, 232)" && light.btnFg === "rgb(255, 255, 255)",
     JSON.stringify(light));
   check("default headline sentence case + brand",
-    light.headline === "Create your Hyperpass ID" && light.brand === "Hyperpass",
+    light.headline === "Create your Hypersnap ID" && light.brand === "Hyperpass",
     JSON.stringify(light));
   const payload = Buffer.from(JSON.stringify({ id: "t1", type: "identity.read",
     app: "Test App", scopes: ["cast.publish"], appUrl: base + "/post" }))
@@ -844,9 +844,30 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     icon: document.getElementById("appIcon").src }));
   check("caller branding Continue to app",
     caller.headline === "Continue to Test App" &&
-    caller.intro.includes("Test App wants to use your Hyperpass account") &&
+    caller.intro.includes("Test App wants to sign you in with your Hypersnap ID from Hyperpass") &&
     caller.icon.endsWith("/favicon.ico"),
     JSON.stringify(caller));
+  // Google-connect copy: slug humanizes, caller prominent, and a
+  // new ID is a Hypersnap ID in the Hyperpass wallet, never an
+  // ID for the calling site.
+  const slugPayload = Buffer.from(JSON.stringify({ id: "t2",
+    type: "identity.read", app: "split-bankr-bot",
+    prompt: "create_account", scopes: ["cast.publish"],
+    appUrl: base + "/post" })).toString("base64url");
+  await p5.goto(base + "/auth?probe=" + Math.random() + "#sdk=" + slugPayload);
+  await p5.waitForTimeout(500);
+  const slug = await p5.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    note: document.getElementById("ftueNote").textContent,
+    create: document.getElementById("create").textContent }));
+  check("create copy: Hypersnap ID in wallet, not ID for caller",
+    slug.headline === "Create a Hypersnap ID" &&
+    slug.intro.includes("continue to Split Bankr Bot") &&
+    slug.intro.includes("Hyperpass wallet") &&
+    !slug.intro.includes("separate ID for") &&
+    slug.create === "Create a Hypersnap ID",
+    JSON.stringify(slug));
   await ctx5.close();
   const ctx6 = await browser.newContext({ colorScheme: "dark" });
   const p6 = await ctx6.newPage();
@@ -967,9 +988,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("create_account prompt never reuses existing passkey",
     auth.includes('sdkReq.prompt === "create_account"') &&
     auth.includes("wantsCreate() && !createdInFlow") &&
-    auth.includes('"Use existing ID"') &&
+    auth.includes('"Use my Hypersnap ID"') &&
     !auth.includes("Replace it? The old keys are gone"));
-  check("switcher offers Create a new ID beside existing accounts",
+  check("switcher offers Create a Hypersnap ID beside existing accounts",
     auth.includes('(creating || !known) ? "" : "secondary"') &&
     auth.includes("function startCreateNew()") &&
     sdk.includes('connectPrompt("create_account")'));
@@ -1008,7 +1029,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     pM.frames().map(f => f.url()).join(" | "));
   const frameText = frame ? await frame.textContent("body").catch(() => "") : "";
   check("modal provider shows create/sign-in UI",
-    /Continue to modal-regression|Create a new ID|passkey/i.test(frameText),
+    /Continue to modal-regression|Create a Hypersnap ID|passkey/i.test(frameText),
     frameText.slice(0, 160).replace(/\s+/g, " "));
   check("modal connect does not reject consent-required",
     await pM.evaluate(() => window.__modalResult) === "pending",
@@ -1901,7 +1922,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const createEdu = await edu();
   check("education line on create/chooser",
     createEdu.visible && createEdu.text ===
-      "One ID for every Hypersnap app. What you post is public.",
+      "Your Hypersnap ID lives in Hyperpass and works in every app. What you post is public.",
     JSON.stringify(createEdu));
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-chooser-edu.png") });
   const footer = await pE.evaluate(() =>
@@ -2069,7 +2090,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("incognito modal stable visible sign-in, plain reason",
     s1.overlay && s1.visible && s2.overlay && s2.visible &&
     /Sign in to continue/.test(frameText) &&
-    /Create a new ID|Use existing ID/.test(frameText),
+    /Create a Hypersnap ID|Use my Hypersnap ID/.test(frameText),
     JSON.stringify({ s1, s2 }));
   await pI.keyboard.press("Escape");
   await pI.waitForTimeout(500);
@@ -2525,7 +2546,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     if (f) choseExisting = await f.evaluate(() => {
       const b = [...document.querySelectorAll("#stepStart button")]
         .find(x => x.offsetParent !== null &&
-          /Continue as|Use existing ID/.test(x.textContent.trim()));
+          /Continue as|Use my Hypersnap ID/.test(x.textContent.trim()));
       if (!b) return false;
       b.click(); return true;
     }).catch(() => false);

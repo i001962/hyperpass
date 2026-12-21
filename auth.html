@@ -116,23 +116,23 @@ label.field{display:block;font-weight:500;margin-top:14px}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
-<h1 id="authHeadline">Create your Hyperpass ID</h1>
-<p id="authIntro">One passkey gets you a Hypersnap account you own. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
+<h1 id="authHeadline">Create your Hypersnap ID</h1>
+<p id="authIntro">One passkey creates a Hypersnap ID in your Hyperpass wallet. Your keys are made here, encrypted with your passkey, and never leave this page.</p>
 
-<p id="eduLine" style="font-size:13px">One ID for every Hypersnap app. What you post is public.</p>
+<p id="eduLine" style="font-size:13px">Your Hypersnap ID lives in Hyperpass and works in every app. What you post is public.</p>
 <p id="statusLine"></p>
 <div id="stepStart">
-<p id="startTitle"><b>Get your Hyperpass ID</b></p>
-<p id="ftueNote">One ID for every app, protected by your passkey.</p>
+<p id="startTitle"><b>Get your Hypersnap ID</b></p>
+<p id="ftueNote">One Hypersnap ID for every app, in your Hyperpass wallet.</p>
 <div id="accountSwitch"></div>
-<button id="create">Create a new ID</button>
-<button id="unlock" class="secondary">Use existing ID</button>
+<button id="create">Create a Hypersnap ID</button>
+<button id="unlock" class="secondary">Use my Hypersnap ID</button>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
 and unlock there, or use your recovery code below.</p>
 <div id="stranded" style="display:none;background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:12px;padding:14px;margin:12px 0">
-<p id="strandedHead"><b>Bring your Hyperpass ID here</b></p>
+<p id="strandedHead"><b>Bring your Hypersnap ID here</b></p>
 <button id="openInBrowser">Open app in Safari</button>
 <button id="copyAppLink" class="secondary">Copy app link</button>
 <button id="bringAccount">Add my account to this device</button>
@@ -198,7 +198,7 @@ account once, then registration continues.</p>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
-<button id="returnIndex">Go to your Hyperpass ID</button>
+<button id="returnIndex">Open your Hyperpass wallet</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
 <button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
@@ -238,7 +238,7 @@ account once, then registration continues.</p>
 <button class="secondary backHome">Later</button>
 </div>
 <div id="stepPairing" style="display:none">
-<p><b>Allow this app to sign for you?</b></p>
+<p><b>Allow this site to sign for you?</b></p>
 <p id="pairingInfo"></p>
 <p style="color:var(--hp-warn-fg);font-size:13px">Experimental. Unaudited. Not production.</p>
 <button id="pairingApprove">Approve with passkey</button>
@@ -411,7 +411,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1022";
+const APP_VERSION = "v2026.12.21-1058";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -671,6 +671,22 @@ function applyTheme(t) {
     "summary{color:inherit!important}";
   document.head.appendChild(st);
 }
+
+// Caller display name, Google-connect style: the site you are
+// continuing to is prominent, the account is your Hypersnap ID in
+// Hyperpass, never an ID for that site. Display only; grants stay
+// keyed by the stable app id. appName/icon are optional SDK opts;
+// a slug like split-bankr-bot humanizes to Split Bankr Bot.
+function callerNameFor(app) {
+  const named = sdkReq && (sdkReq.appName || sdkReq.appDisplayName);
+  const raw = String(named || app || "").replace(/[<>"]/g, "").trim().slice(0, 64);
+  if (!raw) return "this site";
+  if (/\s/.test(raw) || raw.includes(".")) return raw;
+  const acronyms = { cms: "CMS", id: "ID", ai: "AI", x: "X" };
+  return raw.split(/[-_]+/).filter(Boolean)
+    .map(w => acronyms[w.toLowerCase()] ||
+      w.charAt(0).toUpperCase() + w.slice(1)).join(" ") || raw;
+}
 function readSdkReq() {
   if (location.hash.includes("sections=")) {
     const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
@@ -696,10 +712,11 @@ function readSdkReq() {
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
   if (sdkReq) {
-    const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
+    const appName = callerNameFor(sdkReq.app);
     document.querySelector("h1").textContent = "Continue to " + appName;
     $("authIntro").textContent =
-      appName + " wants to use your Hyperpass account.";
+      appName + " wants to sign you in with your Hypersnap ID " +
+      "from Hyperpass.";
     // Caller logo: explicit icon from the app, else its favicon.
     // Display only; a broken or missing icon simply stays hidden.
     try {
@@ -1553,15 +1570,21 @@ function askScopeConsent(app, scopes, labels, reason) {
   return new Promise(resolve => {
     const box = $("confirmScopes");
     box.innerHTML = "";
+    const caller = callerNameFor(app);
     $("confirmText").textContent =
       (reason ? reason + "\n\n" : "") +
       (scopes.length
-        ? "Continue to " + app + " as FID " + session.fid + ".\n\n" +
-          app + " will see your name, profile picture, and FID. " +
-          "Allow " + app + " to do the following on this device " +
-          "and browser without asking each time:"
-        : "Continue to " + app + " as FID " + session.fid + ".\n\n" +
-          app + " will see your name, profile picture, and FID.");
+        ? "Continue to " + caller + " as " +
+          accountName({ fid: session.fid }) + " · FID " + session.fid +
+          ".\n\n" + caller +
+          " will see your name, profile picture, and FID. " +
+          "Allow " + caller + " to do the following with your " +
+          "Hypersnap ID on this device and browser without " +
+          "asking each time:"
+        : "Continue to " + caller + " as " +
+          accountName({ fid: session.fid }) + " · FID " + session.fid +
+          ".\n\n" + caller +
+          " will see your name, profile picture, and FID.");
     // Show every requested scope. Already-granted ones stay visible,
     // checked and locked, so a modal asking for one new permission
     // still shows the full context instead of a lone checkbox.
@@ -1620,7 +1643,7 @@ function askScopeConsent(app, scopes, labels, reason) {
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
-    sw.style.display = ""; sw.textContent = "Not FID " + session.fid + "? Switch or create a new ID";
+    sw.style.display = ""; sw.textContent = "Not you? Use a different Hypersnap ID";
     const sync = () => {
       const n = newChecks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length || !newChecks.length ? "Continue"
@@ -1938,14 +1961,15 @@ async function handleSdkReqInner() {
         // passkey mints the replacement signer.
         const until = new Date(Math.min(...scopeState.map(x => x.exp)))
           .toLocaleDateString();
+        const caller = callerNameFor(app);
         const why = signerState === "revoked"
-          ? "Signing for " + app + " was turned off or expired."
+          ? "Signing for " + caller + " was turned off or expired."
           : signerState === "expiring"
-          ? "Signing for " + app + " on this device is about to expire."
+          ? "Signing for " + caller + " on this device is about to expire."
           : "This site or browser does not have signing set up for " +
-            app + " yet.";
+            caller + " yet.";
         const consent = await askScopeConsent(app, [], LABEL,
-          why + "\n\nYour permissions for " + app +
+          why + "\n\nYour permissions for " + caller +
           " are still allowed until " + until +
           ". Your passkey confirms once to renew signing here. " +
           "Nothing new is being allowed.");
@@ -1956,9 +1980,10 @@ async function handleSdkReqInner() {
       } else if (!pendingScopes.length && !identityValid && !signerRenewal) {
         const consent = await askScopeConsent(app, [], LABEL,
           (identityExp > 0
-            ? "Your sign-in for " + app + " expired."
-            : "Confirm it is you to continue to " + app + ".") +
-          "\n\nYour permissions for " + app +
+            ? "Your sign-in for " + callerNameFor(app) + " expired."
+            : "Confirm it is you to continue to " +
+              callerNameFor(app) + ".") +
+          "\n\nYour permissions for " + callerNameFor(app) +
           " are still allowed. Nothing new is being allowed.");
         if (consent === "switch") { switchAccount(); return; }
         if (consent === null) return sdkReply(null, "user rejected");
@@ -1971,7 +1996,8 @@ async function handleSdkReqInner() {
         const fresh = pendingScopes.filter(x => x.state === "new");
         const reason = [
           expired.length ? "Permission expired: " + names(expired) + "." : "",
-          fresh.length ? app + " is asking for a new permission: " +
+          fresh.length ? callerNameFor(app) +
+            " is asking for a new permission: " +
             names(fresh) + "." : "",
         ].filter(Boolean).join("\n");
         const consent = await askScopeConsent(app, scopes, LABEL, reason);
@@ -2358,14 +2384,16 @@ function showStep() {
   createBtn.style.display = sdkStage === "passkey" ? "none" : "";
   createBtn.className = choosing ? "secondary"
     : (creating || !known) ? "" : "secondary";
-  createBtn.textContent = "Create a new ID";
+  createBtn.textContent = "Create a Hypersnap ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
-  $("ftueNote").style.display = choosingAny ? "none" : "";
+  $("ftueNote").style.display = choosingAny || creating ? "none" : "";
   $("ftueNote").textContent = creating
-    ? "A separate ID with its own passkey. Your existing ID stays as it is."
-    : known ? "Pick an account, or create a separate new ID."
-    : "One ID for every app, protected by your passkey.";
+    ? "A separate Hypersnap ID in your Hyperpass wallet, with its " +
+      "own passkey. Your existing ID stays as it is."
+    : known ? "Pick a Hypersnap ID from your Hyperpass wallet, " +
+      "or create a separate one."
+    : "One Hypersnap ID for every app, in your Hyperpass wallet.";
   // Known account rows are the Use existing path in the chooser;
   // a separate Pick passkey button would duplicate them. With no
   // known account, Use existing opens the passkey picker.
@@ -2373,7 +2401,7 @@ function showStep() {
     choosingAny && accounts.length ? "none" : "block";
   $("unlock").textContent = choosing ? "Continue with passkey"
     : creating || !known || otherKnown
-    ? "Use existing ID" : "Continue with passkey";
+    ? "Use my Hypersnap ID" : "Continue with passkey";
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
@@ -2389,47 +2417,57 @@ function showStep() {
   $("authHeadline").style.display = settingsStage ? "none" : "";
   $("authIntro").style.display = settingsStage ? "none" : "";
   if (sdkReq) {
-    const appName = String(sdkReq.app || "app").replace(/[<>"]/g, "").slice(0, 64);
+    const appName = callerNameFor(sdkReq.app);
     $("authHeadline").textContent = creating
-      ? "Create a new ID" : "Continue to " + appName;
+      ? "Create a Hypersnap ID" : "Continue to " + appName;
     $("authIntro").textContent = creating
       ? (session && session.fid
         ? "You're signed in as " +
           accountName({ fid: session.fid }) +
-          ". This creates a separate ID for " + appName + "."
+          ". A new Hypersnap ID goes in your Hyperpass wallet " +
+          "too, then you continue to " + appName +
+          ". It isn't an ID for " + appName + "."
         : known
-        ? "You already have an ID on this device. This creates a separate ID for " +
+        ? "You already have a Hypersnap ID in Hyperpass. " +
+          "Creating another adds it to your wallet, then you " +
+          "continue to " + appName + ". It isn't an ID for " +
           appName + "."
-        : "Create your ID, then continue to " + appName + ".")
+        : "Create a Hypersnap ID in your Hyperpass wallet, " +
+          "then continue to " + appName +
+          ". It works in every Hypersnap app, not just " +
+          appName + ".")
       : session && !session.fid
       ? "Your passkey and keys are ready. Register to mint your FID, then continue."
       : sdkStage === "consent"
-      ? "Choose what " + appName + " can do."
+      ? "Choose what " + appName + " can do with your Hypersnap ID."
       : sdkStage === "passkey"
-      ? "Confirm with your passkey to allow " + appName + "."
+      ? "Confirm with your passkey to continue to " + appName + "."
       : choosing
-      ? "Use your existing ID to continue."
-      : appName + " wants to use your Hyperpass account.";
+      ? "Choose your Hypersnap ID in Hyperpass."
+      : appName + " wants to sign you in with your Hypersnap ID " +
+        "from Hyperpass.";
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "";
     $("authIntro").textContent = "";
   } else {
-    $("authHeadline").textContent = choosing ? "Use your existing ID"
-      : choosingAny ? "Choose an account"
-      : creating ? "Create a new ID"
-      : hasBundle ? "Welcome back" : "Create your Hyperpass ID";
+    $("authHeadline").textContent = choosing ? "Use your Hypersnap ID"
+      : choosingAny ? "Choose your Hypersnap ID"
+      : creating ? "Create a Hypersnap ID"
+      : hasBundle ? "Welcome back" : "Create your Hypersnap ID";
     $("authIntro").textContent = choosing
       ? "Continue with your passkey."
       : choosingAny
-      ? "Pick an account to continue."
+      ? "Pick a Hypersnap ID from your Hyperpass wallet."
       : creating
       ? (session && session.fid
         ? "You're signed in as " + accountName({ fid: session.fid }) +
-          ". This creates a separate ID."
-        : "A separate ID with its own passkey.")
+          ". This adds a separate Hypersnap ID to your " +
+          "Hyperpass wallet."
+        : "A separate Hypersnap ID in your Hyperpass wallet, " +
+          "with its own passkey.")
       : hasBundle
       ? (session ? "Signed in." : "Unlock to continue.")
-      : "One passkey gets you a Hypersnap account you own.";
+      : "One passkey creates a Hypersnap ID in your Hyperpass wallet.";
   }
   $("startHint").textContent = "";
   renderAccountSwitch();
@@ -3692,7 +3730,7 @@ $("create").onclick = async () => {
   } catch (e) {
     log("create failed: " + e.message);
     $("startHint").textContent =
-      "New passkey was not created. Try Create a new ID again, or use your existing ID.";
+      "New passkey was not created. Try creating a Hypersnap ID again, or use your existing one.";
     showStep();
   }
 };
@@ -3758,7 +3796,7 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
     showPanel("stepStart"); showStep();
     if (typeof isInAppBrowser === "function" && isInAppBrowser()) {
       $("startHint").textContent =
-        "No passkey found here. Open this in your browser, or use Other ways in to bring your ID from another device or recover it. Creating a new account makes a second FID.";
+        "No passkey found here. Open this in your browser, or use Other ways in to bring your ID from another device or recover it. Creating a new Hypersnap ID makes a second FID.";
       $("stranded").style.display = "block";
     } else {
       $("startHint").textContent = "";
@@ -3818,7 +3856,7 @@ function rememberProfile(fid, profile) {
 }
 function accountName(a) {
   const pr = a && a.fid ? cachedProfile(a.fid) : null;
-  return (pr && (pr.display || pr.username)) || "Hyperpass ID";
+  return (pr && (pr.display || pr.username)) || "Hypersnap ID";
 }
 function fetchAccountProfiles(accounts) {
   for (const a of accounts) {
@@ -4815,9 +4853,10 @@ async function approvePairingSigner(id) {
     "reaction.remove": "unlike posts", "link.follow": "follow accounts",
     "link.unfollow": "unfollow accounts" };
   const ctx = (r.context || "an app").replace(/k51[0-9a-z]{20,}/, m => m.slice(0, 12) + "…");
-  $("pairingInfo").textContent = r.app + " on " + ctx +
+  $("pairingInfo").textContent = callerNameFor(r.app) + " on " + ctx +
     " wants to " + r.scopes.map(x => words[x] || x).join(", ") +
-    " as you, for 7 days. The signer key lives only in that requesting app.";
+    " with your Hypersnap ID, for 7 days. The signer key lives " +
+    "only in that requesting app.";
   showPanel("stepPairing");
 }
 $("pairingApprove").onclick = async () => { try { await pairingApproveInner(); } catch (e) { log("pairing approve failed: " + e.message); $("pairingDone").style.display = "block"; $("pairingDone").textContent = "Approve failed: " + e.message; } };
@@ -5544,11 +5583,11 @@ $("bringAccount").onclick = async () => {
     for (const id of ["openInBrowser", "copyAppLink", "strandedBrowserLink"]) $(id).style.display = "none";
     $("bringAccount").textContent = "Waiting for your other device…";
     $("bringNote").innerHTML =
-      "Open the link on the device that has your Hyperpass ID and approve there. " +
+      "Open the link on the device that has your Hypersnap ID in Hyperpass and approve there. " +
       "Stay here, this page finishes by itself. Expires in 5 minutes." +
       (ownScreen ? "" : "<br><br>Or scan this code with that device:");
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-      navigator.share({ title: "Add my Hyperpass account to this device", url }).catch(() => {});
+      navigator.share({ title: "Add my Hypersnap ID to this device", url }).catch(() => {});
     } else {
       try { await navigator.clipboard.writeText(url);
         $("bringNote").innerHTML += " Link copied, paste it on your other device."; } catch (e) {}

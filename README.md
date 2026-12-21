@@ -112,14 +112,20 @@ hide it. Disconnect is immediate, no confirmation modal.
 
 ```js
 const id = await Hyperpass.connect({
-  app: "my-game",
+  app: "my-game",          // stable id; grants are keyed by it
+  appName: "My Game",      // optional display name for "Continue to My Game"
+  icon: "https://my-game.example/icon.png", // optional, shown beside it
   scopes: ["cast.publish", "reaction.like", "link.follow", "profile.update"],
 });
 // id = { fid, custody, displayName, handle, verified, appSigner }
 ```
 
 Connect opens the Hyperpass popup once, one step at a time: first
-consent, then passkey. The semantics are **silent signing**, not
+consent, then passkey. The copy is Google-connect style: the caller
+site is prominent ("Continue to My Game"), and the account is the
+user's Hypersnap ID in their Hyperpass wallet, never an ID for your
+app. `appName`/`icon` are display only; without `appName`, the app
+slug is humanized (`split-bankr-bot` shows as Split Bankr Bot). The semantics are **silent signing**, not
 trusting an app with your identity: you still start each action in
 the app, Hyperpass just stops asking for your passkey for the actions
 you allow, from that app on that device and browser, until the time

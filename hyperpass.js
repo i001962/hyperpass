@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "133cc545fd3fb67efc977e46e7a10264bc334b3c3c9f67229920592f6a7d4c8a";
+  let authHash = "c8de5e553be6ff1ebe5e04bf93f7727f9c455a25bf4a12ab214db2f38392a4e9";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -569,7 +569,9 @@
         if (opts.style) b.style.cssText += opts.style;
         const connect = async () => {
           b.disabled = true;
-          try { const idn = await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
+          try { const idn = await window.Hyperpass.connect({ app: opts.app,
+            appName: opts.appName || null, icon: opts.icon || null,
+            scopes: opts.scopes || [],
             sitePublish: opts.sitePublish || null,
             prompt: "select_account" });
             (opts.onConnect || ui.onConnect)?.(idn);
@@ -580,7 +582,7 @@
           b.innerHTML = ""; menu.innerHTML = "";
           if (!sess) {
             b.append(mark(), document.createTextNode(opts.label || ui.label || "Sign in with Hyperpass"));
-            b.title = "Sign in with your Hypersnap account";
+            b.title = "Sign in with your Hypersnap ID";
             menu.style.display = "none";
             return;
           }
@@ -593,10 +595,11 @@
           b.title = "FID " + sess.fid;
           const head = document.createElement("div");
           head.style.cssText = "padding:10px 12px;opacity:.75;font-size:.9em";
-          head.textContent = (sess.displayName || "Hypersnap account") + " \u00b7 FID " + sess.fid;
+          head.textContent = (sess.displayName || "Hypersnap ID") + " \u00b7 FID " + sess.fid;
           const connectPrompt = async prompt => {
             try { const idn = await window.Hyperpass.connect({
-              app: opts.app, scopes: opts.scopes || [],
+              app: opts.app, appName: opts.appName || null,
+              icon: opts.icon || null, scopes: opts.scopes || [],
               sitePublish: opts.sitePublish || null, prompt });
               (opts.onConnect || ui.onConnect)?.(idn);
             } catch (e) { (opts.onError || ui.onError)?.(e); }
@@ -604,7 +607,7 @@
           };
           menu.append(head,
             item("Switch account", () => connectPrompt("switch_account")),
-            item("Create a new ID", () => connectPrompt("create_account")),
+            item("Create a Hypersnap ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
             item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
         };
@@ -697,7 +700,7 @@
           if (e.source !== shellRef.frame.contentWindow) return;
           if (e.data && e.data.type === "hyperpass-close") dismiss();
         };
-        const shell = modalShell(placement, "Hyperpass account", dismiss);
+        const shell = modalShell(placement, "Hyperpass", dismiss);
         shellRef = shell;
         window.__hpAccountReveal = shell.reveal;
         shell.frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
@@ -804,6 +807,11 @@
         sealedAppSigner,
         sessionOnly: !vaultPersistent,
         app: (opts && opts.app) || location.hostname,
+        // Display only, Google-connect style: the caller site is
+        // prominent in "Continue to <site>"; the account is the
+        // user's Hypersnap ID in Hyperpass, not an ID for the site.
+        appName: (opts && (opts.appName || opts.appDisplayName)) || null,
+        icon: (opts && (opts.icon || opts.logo)) || null,
         scopes: (opts && opts.scopes) || [],
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,

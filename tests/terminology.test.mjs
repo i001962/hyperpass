@@ -32,6 +32,12 @@ assert(copy["auth.html"].includes("Unlock with backup password"));
 assert(copy["auth.html"].includes("Import encrypted backup"));
 assert(copy["auth.html"].includes("Export seed phrase for another wallet or client"));
 assert(copy["index.html"].includes("backup password set"));
+// Google-connect framing: caller prominent, account is the user's
+// Hypersnap ID in Hyperpass, never an ID for the calling site.
+assert(!/separate ID for|creates a separate ID for|wants to use your Hyperpass|your Hyperpass ID|your Hyperpass account/.test(copy["auth.html"]),
+  "auth: ID-for-app framing");
+assert(copy["auth.html"].includes("Hypersnap ID in your Hyperpass wallet"));
+assert(copy["auth.html"].includes("Continue to "));
 
 // Glossary fits one mobile screen without horizontal overflow.
 const browser = await chromium.launch();
