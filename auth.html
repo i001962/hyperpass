@@ -412,7 +412,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0930";
+const APP_VERSION = "v2026.12.21-0940";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1671,9 +1671,9 @@ async function handleSdkReqInner() {
   if (sdkReq.type === "identity.read" &&
       sdkReq.prompt === "select_account" && !selectChooserDone) {
     if (SDK_SILENT) return sdkReply(null, "consent-required");
-    // I have an ID: obvious chooser first. Pick an existing
-    // passkey, recover, or create. Never jump straight into the
-    // passkey picker with no other way in visible.
+    // I have an ID: intent carries through. Existing account /
+    // passkey is the only visible door; Create moves behind
+    // Other ways instead of re-asking Create vs existing.
     selectChooser = true;
     sdkStage = "account-options";
     showPanel("stepStart"); showStep(); sdkReady();
@@ -2298,9 +2298,22 @@ function showStep() {
   // first run lead with Create; sign-in leads with the existing
   // account. Recovery and bringing an ID from another device are
   // one collapsed Other ways path, never extra chooser buttons.
-  $("create").style.display = sdkStage === "passkey" ? "none" : "";
-  $("create").className = (creating || !known) ? "" : "secondary";
-  $("create").textContent = "Create a new ID";
+  // select_account means the user already said "I have an ID"
+  // (template FTUE) or tapped sign-in: do not re-ask Create vs
+  // existing. Park Create inside collapsed Other ways as the
+  // escape hatch; switch_account keeps it visible as a door.
+  const createBtn = $("create"), otherWays = $("otherWays");
+  if (choosing) {
+    if (createBtn.parentNode !== otherWays)
+      otherWays.insertBefore(createBtn,
+        otherWays.querySelector("summary").nextSibling);
+  } else if (createBtn.parentNode === otherWays) {
+    $("accountSwitch").after(createBtn);
+  }
+  createBtn.style.display = sdkStage === "passkey" ? "none" : "";
+  createBtn.className = choosing ? "secondary"
+    : (creating || !known) ? "" : "secondary";
+  createBtn.textContent = "Create a new ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
   $("ftueNote").style.display = choosingAny ? "none" : "";
@@ -2313,7 +2326,8 @@ function showStep() {
   // known account, Use existing opens the passkey picker.
   $("unlock").style.display =
     choosingAny && accounts.length ? "none" : "block";
-  $("unlock").textContent = creating || !known || otherKnown
+  $("unlock").textContent = choosing ? "Continue with passkey"
+    : creating || !known || otherKnown
     ? "Use existing ID" : "Continue with passkey";
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
@@ -2348,15 +2362,20 @@ function showStep() {
       ? "Choose what " + appName + " can do."
       : sdkStage === "passkey"
       ? "Confirm with your passkey to allow " + appName + "."
+      : choosing
+      ? "Use your existing ID to continue."
       : appName + " wants to use your Hyperpass account.";
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "";
     $("authIntro").textContent = "";
   } else {
-    $("authHeadline").textContent = choosingAny ? "Choose an account"
+    $("authHeadline").textContent = choosing ? "Use your existing ID"
+      : choosingAny ? "Choose an account"
       : creating ? "Create a new ID"
       : hasBundle ? "Welcome back" : "Create your Hyperpass ID";
-    $("authIntro").textContent = choosingAny
+    $("authIntro").textContent = choosing
+      ? "Continue with your passkey."
+      : choosingAny
       ? "Pick an account to continue."
       : creating
       ? (session && session.fid

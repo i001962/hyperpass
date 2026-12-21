@@ -557,6 +557,43 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-signin.png" });
+  // I have an ID (select_account): intent carries through. Existing
+  // accounts are the only visible door; Create is parked inside
+  // collapsed Other ways, never re-asked beside Use existing.
+  await page.evaluate(() => {
+    switchChooser = false; localCreateIntent = false;
+    selectChooser = true; selectChooserDone = false;
+    sdkReq = { type: "identity.read", prompt: "select_account",
+      app: "snap-cms-test", scopes: ["cast.publish"] };
+    sdkStage = "account-options";
+    showPanel("stepStart"); showStep();
+  });
+  await page.waitForTimeout(300);
+  const ih = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("#accountSwitch .acctRow")];
+    const vis = id => { const e = document.getElementById(id);
+      return e && e.offsetParent !== null; };
+    return { rows: rows.map(r => r.textContent.replace(/\s+/g, " ").trim()),
+      firstPrimary: rows[0] && !rows[0].classList.contains("secondary"),
+      createVisible: vis("create"),
+      createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
+      unlockVisible: vis("unlock"),
+      visibleButtons: [...document.querySelectorAll("#stepStart button")]
+        .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+      otherWaysOpen: document.getElementById("otherWays").open,
+      intro: document.getElementById("authIntro").textContent };
+  });
+  check("I have an ID: existing primary, no Create re-ask",
+    ih.firstPrimary && ih.rows[0].includes("Continue as PublicProof") &&
+    !ih.createVisible && ih.createInOtherWays && !ih.unlockVisible &&
+    !ih.otherWaysOpen &&
+    !ih.visibleButtons.some(t => /Create|Use existing/.test(t)) &&
+    ih.intro === "Use your existing ID to continue.",
+    JSON.stringify(ih));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/i-have-id.png" });
+  await page.evaluate(() => { sdkReq = null; sdkStage = null; });
   await page.evaluate(() => startCreateNew());
   await page.waitForTimeout(300);
   const ci = await page.evaluate(() => ({
@@ -588,11 +625,41 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
       document.getElementById("authHeadline").textContent === "Choose an account"));
   await page.evaluate(() => startCreateNew());
-  const ctxS = await browser.newContext();
+  const ctxS = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pS.goto(base + "/auth");
   await pS.waitForTimeout(600);
+  // I have an ID with no known account: one primary passkey door,
+  // Create hidden in Other ways, no Create/Use-existing question.
+  await pS.evaluate(() => {
+    selectChooser = true; selectChooserDone = false;
+    sdkReq = { type: "identity.read", prompt: "select_account",
+      app: "snap-cms-test", scopes: ["cast.publish"] };
+    sdkStage = "account-options";
+    showPanel("stepStart"); showStep();
+  });
+  await pS.waitForTimeout(300);
+  const ih2 = await pS.evaluate(() => ({
+    visibleButtons: [...document.querySelectorAll("#stepStart button")]
+      .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+    unlockPrimary: !document.getElementById("unlock").classList.contains("secondary"),
+    createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
+    otherWaysOpen: document.getElementById("otherWays").open,
+    headline: document.getElementById("authHeadline").textContent }));
+  check("I have an ID, no known account: Continue with passkey only",
+    JSON.stringify(ih2.visibleButtons) ===
+      JSON.stringify(["Continue with passkey"]) &&
+    ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen,
+    JSON.stringify(ih2));
+  await pS.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/i-have-id-mobile.png" });
+  await pS.evaluate(() => {
+    selectChooser = false; selectChooserDone = true;
+    sdkReq = null; sdkStage = null; showStep();
+  });
+  await pS.waitForTimeout(200);
   const so = await pS.evaluate(() => ({
     createPrimary: !document.getElementById("create").classList.contains("secondary"),
     visibleButtons: [...document.querySelectorAll("#stepStart button")]
