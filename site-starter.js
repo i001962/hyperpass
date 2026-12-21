@@ -38,7 +38,8 @@ export const STARTER_SOURCE_CID =
   "bafybeide3b7kk3zdqum3jezwg3m5msgoan4b7ph374pgqdillof6xms3dq";
 
 export async function renderStarter(files, { ipnsName, fid, displayName }) {
-  const name = String(displayName || "").trim() || "Your site";
+  const name = String(displayName || "").trim();
+  if (!name) throw new Error("finish your profile before creating your site");
   const app = starterAppSlug(name, fid);
   const siteId = await starterSiteId(ipnsName);
   const tokens = {
@@ -62,7 +63,7 @@ export async function renderStarter(files, { ipnsName, fid, displayName }) {
   planet.ipns = ipnsName;
   planet.id = siteId;
   planet.name = name;
-  planet.about = "Your site, your ID. Croptop is the CMS, Hypersnap is " +
+  planet.about = name + ". Your site, your ID. Croptop is the CMS, Hypersnap is " +
     "the state, Hyperpass is the login.";
   out.set("planet.json", enc.encode(JSON.stringify(planet, null, 2) + "\n"));
   const settings = JSON.parse(dec.decode(out.get("templateSettings.json")));

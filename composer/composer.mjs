@@ -394,9 +394,12 @@ export async function loadExistingSite(fetchFn, ipns, origin = ORIGIN) {
   return { planet, assets };
 }
 
-export function starterPlanet(bundle) {
+export function starterPlanet(bundle, displayName) {
   const planet = JSON.parse(dec.decode(bundle.get("planet.json")));
-  if (!planet.name || planet.name.includes("__HP_")) planet.name = "Your site";
+  const name = String(displayName || "").trim();
+  if (!name)
+    throw new Error("Finish your profile before creating your site.");
+  planet.name = name;
   return planet;
 }
 
@@ -419,9 +422,15 @@ export function starterAssets(bundle, planet) {
 // in with the owner FID and app by renderStarter.
 
 export async function renderSite(
-  { starter, bundle, planet, assets, ipns, fid, now = Date.now() }) {
+  { starter, bundle, planet, assets, ipns, fid, displayName,
+    now = Date.now() }) {
+  const name = planet.name && !planet.name.includes("__HP_") &&
+      planet.name !== "Your site"
+    ? planet.name : String(displayName || "").trim();
+  if (!name)
+    throw new Error("Finish your profile before creating your site.");
   const rendered = await starter.renderStarter(bundle, {
-    ipnsName: ipns, fid, displayName: planet.name || "Your site",
+    ipnsName: ipns, fid, displayName: name,
   });
   const files = new Map(rendered.files);
 
@@ -440,7 +449,7 @@ export async function renderSite(
     id: planet.id && !String(planet.id).includes("__HP_")
       ? planet.id : rendered.siteId,
     ipns,
-    name: planet.name || rendered.name,
+    name,
     tags: planet.tags || {},
     updated: appleTime(now),
   };

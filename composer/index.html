@@ -283,7 +283,7 @@ $("signin").onclick = async () => {
       assets = existing.assets;
       log("Loaded your published site. Edit a post, or write a new one.");
     } else {
-      planet = starterPlanet(bundle);
+      planet = starterPlanet(bundle, identity.displayName);
       assets = starterAssets(bundle, planet);
       log("Your site is ready to write. Publish when it looks right.");
     }
@@ -308,6 +308,7 @@ $("publish").onclick = async () => {
     const { files } = await renderSite({
       starter, bundle, planet, assets,
       ipns: identity.sitePublish.ipns, fid: identity.fid,
+      displayName: identity.displayName,
     });
     const { cid, root } = await starter.unixfsFolderCid(files);
     const result = await publishSite({

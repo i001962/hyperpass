@@ -89,6 +89,24 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 #settingsSiteTitle{font-weight:500}
 #settingsSiteAddr{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
 #settingsSiteAddrPlain{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin:2px 0}
+.settingsSection{border-top:1px solid var(--hp-border);padding:18px 0 8px;margin-top:18px}
+.settingsSection:first-child{border-top:none;padding-top:0;margin-top:0}
+.settingsSection>h2,.settingsSection>details>summary{font-size:16px;font-weight:500;color:var(--hp-fg);margin:0 0 8px}
+.settingsSection>details{margin:0}
+.settingsSection>details>summary{cursor:pointer;padding:2px 0}
+#settingsSiteLink{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
+#settingsSiteLink .siteMeta{min-width:0}
+#settingsSiteLink .siteChevron{color:var(--hp-muted);font-size:22px;line-height:1;flex:none}
+.profilePreview{display:flex;align-items:center;gap:14px;margin:16px 0}
+.profilePreview .acctAvatar{width:64px;height:64px;font-size:22px}
+.profilePreviewName{font-size:18px;font-weight:500;overflow-wrap:anywhere}
+fieldset{border:1px solid var(--hp-border);border-radius:14px;padding:12px 14px;margin:14px 0}
+legend{padding:0 6px;color:var(--hp-fg);font-weight:500}
+.choice{display:flex;align-items:flex-start;gap:10px;padding:9px 0;cursor:pointer}
+.choice input{width:auto;margin:3px 0 0;accent-color:var(--hp-bg)}
+.choice span{display:block}
+.choice small{display:block;color:var(--hp-muted);line-height:1.45;margin-top:2px}
+label.field{display:block;font-weight:500;margin-top:14px}
 .spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--hp-border);border-top-color:currentColor;border-radius:50%;animation:hp-spin .8s linear infinite}
 @keyframes hp-spin{to{transform:rotate(360deg)}}
 </style></head><body>
@@ -151,15 +169,25 @@ account once, then registration continues.</p>
 </div>
 </div>
 <div id="stepProfile" style="display:none">
-<p><b>Step 3 of 4: who are you?</b> (one time, editable later)</p>
-<input id="displayName" placeholder="Display name" maxlength="32">
+<p><b>Step 3 of 4: who are you?</b></p>
+<p>Finish your profile before creating your site. Your site will use this name.</p>
+<div class="profilePreview"><span class="acctAvatar"><img id="ftuePfpPreview" alt="" style="display:none"><span id="ftuePfpInitials">?</span></span><span class="profilePreviewName" id="ftueProfileName">Your name</span></div>
+<label class="field" for="displayName">Display name</label>
+<input id="displayName" placeholder="Display name" maxlength="32" autocomplete="name">
+<fieldset><legend>Profile picture</legend>
+<label class="choice"><input type="radio" name="ftuePfpChoice" id="ftuePfpInitialsChoice" value="initials" checked><span>Use my initials<small>A simple picture made from your name. You can add a photo later.</small></span></label>
+<label class="choice"><input type="radio" name="ftuePfpChoice" id="ftuePfpUrlChoice" value="url"><span>Use a picture link<small>Paste a public https link to your picture.</small></span></label>
+<input id="ftuePfpUrl" placeholder="https://example.com/picture.png" maxlength="256" autocomplete="off" inputmode="url" disabled>
+</fieldset>
+<label class="field" for="bio">Bio <span style="color:var(--hp-muted);font-weight:400">(optional)</span></label>
 <input id="bio" placeholder="Bio (optional)" maxlength="256">
-<button id="profile" class="secondary" disabled>Save profile</button>
+<button id="profile" disabled>Save profile and continue</button>
+<p id="ftueProfileNote" aria-live="polite"></p>
 </div>
 <div id="stepHome" style="display:none">
 <p><b>Your account</b></p>
 <div id="siteBox" style="display:none">
-<p><b>Your site</b><br><span id="siteNote">Derived from your seed phrase. Not published yet.</span></p>
+<p><b id="siteBoxTitle">Site</b><br><span id="siteNote">Derived from your seed phrase. Not published yet.</span></p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
@@ -202,7 +230,7 @@ account once, then registration continues.</p>
 <p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
-<p><b>You're in.</b><br>One last step: create a passkey on this device so you can unlock here next time.</p>
+<p><b>You're in.</b><br><span id="pairPasskeyNote">One last step: create a passkey on this device so you can unlock here next time.</span></p>
 <button id="pairPasskey">Create a passkey on this device</button>
 <button id="pairContinue" class="secondary" style="display:none">Continue to app without a passkey here</button>
 <button class="secondary backHome">Later</button>
@@ -238,8 +266,8 @@ no server record, anyone can re-check it.</p>
 <button class="secondary backHome">Back</button>
 </div>
 <div id="stepKeys" style="display:none">
-<div id="profileSettings">
-<p><b>Profile</b></p>
+<div id="profileSettings" class="settingsSection">
+<h2>Profile</h2>
 <div style="display:flex;align-items:center;gap:12px;margin:8px 0">
 <button type="button" id="settingsAvatarBtn" class="avatarEdit" aria-label="Change profile picture" aria-expanded="false" aria-controls="settingsPfpEditor">
 <span class="acctAvatar" style="width:56px;height:56px;font-size:20px"><img id="settingsPfpPreview" alt="" style="display:none"><span id="settingsPfpInitials">?</span></span>
@@ -266,22 +294,21 @@ no server record, anyone can re-check it.</p>
 </div>
 <button id="settingsProfileSave" style="display:none">Save profile</button>
 <p id="settingsProfileNote" aria-live="polite"></p>
+<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 </div>
-<div id="settingsSite">
-<p><b>Your site</b></p>
-<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span id="settingsSiteTitle">Your site</span><span id="settingsSiteAddr"></span></a>
+<div id="settingsSite" class="settingsSection">
+<h2>Site</h2>
+<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
 <span id="settingsSiteAddrPlain" style="display:none"></span>
 <p id="settingsSiteNote">Checking your site…</p>
 <p id="settingsSiteState" aria-live="polite" style="display:none"></p>
-<button id="settingsSiteCopy" class="secondary" style="display:none">Copy site link</button>
-<p id="settingsSiteCopyNote" aria-live="polite"></p>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
 <button id="settingsMarkAdopted" class="secondary" style="display:none">I adopted it in Croptop</button>
 </div>
-<div id="settingsBackupRow">
-<p><b>Backup</b></p>
+<div id="settingsBackupRow" class="settingsSection">
+<h2>Backup</h2>
 <p id="settingsBackupIntro">Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
 <button id="settingsSaveSiteKey" aria-expanded="false">Save site key</button>
 <div id="settingsSaveSiteKeyChoice" style="display:none">
@@ -311,13 +338,13 @@ no server record, anyone can re-check it.</p>
 </details>
 <p id="settingsBackupNote" aria-live="polite"></p>
 </div>
-<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
-<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
-<details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
+<div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div>
 <div id="siteDelegationList"></div>
-<p id="siteDelegationNote" aria-live="polite"></p></details>
-<details><summary><b>Custody and recovery</b></summary>
+<p id="siteDelegationNote" aria-live="polite"></p></details></div>
+<div class="settingsSection"><details id="settingsCustody"><summary>Custody and recovery</summary>
+<p id="passkeyState" aria-live="polite"></p>
+<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
 <p id="backupStatus"></p><button id="backupOpen" class="secondary">Back up this account</button>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
@@ -335,7 +362,7 @@ no server record, anyone can re-check it.</p>
 <button id="downloadBundle" class="secondary">Show encrypted bundle backup</button>
 <textarea id="bundleOut" rows="6" readonly style="display:none"></textarea>
 <button id="copyBundle" class="secondary" style="display:none">Copy encrypted bundle</button>
-</details>
+</details></div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
@@ -373,7 +400,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0735";
+const APP_VERSION = "v2026.12.21-0810";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2198,6 +2225,7 @@ function showStep() {
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
     : !session ? "stepStart"
+    : createdInFlow && session && session.fid && !sdkReq && !profileDone ? "stepProfile"
     : currentPanel === "stepBackup" && session && session.fid ? "stepBackup"
     : createdInFlow && session && session.fid && !sdkReq && profileDone && !backupComplete() && !backupSkippedThisFlow ? "stepBackup"
     : accountMode ? "stepKeys"
@@ -2307,6 +2335,127 @@ function showStep() {
 // strings render as text or img.src only, never markup.
 let profileSettingsLoaded = null; // {fid, display, pfp}
 let profileSettingsDirty = false;
+let ftueProfileDirty = false;
+let settingsInitialsChoice = false;
+// Profile-before-site is a hard FTUE constraint: a display name and
+// an explicit picture choice (picture URL or initials) must exist
+// before a starter site can be created. A picture on the node is
+// proof of choice; initials are remembered per FID on this device.
+function profileChoice(fid) {
+  if (!fid) return null;
+  try { return (JSON.parse(localStorage.getItem("hp-profile-complete") || "{}"))
+    [String(fid)] || null; } catch (e) { return null; }
+}
+function markProfileComplete(display, pfpChoice) {
+  if (!session || !session.fid || !String(display || "").trim()) return;
+  try {
+    const all = JSON.parse(localStorage.getItem("hp-profile-complete") || "{}");
+    all[String(session.fid)] = { display: String(display).trim(),
+      pfpChoice, at: new Date().toISOString() };
+    localStorage.setItem("hp-profile-complete", JSON.stringify(all));
+  } catch (e) {}
+  profileDone = true;
+}
+function isProfileComplete(profile, fid) {
+  const display = profile && String(profile.display || "").trim();
+  if (!display) return false;
+  if (profile.pfp) return true;
+  const choice = profileChoice(fid || (session && session.fid));
+  return !!(choice && choice.pfpChoice);
+}
+function currentProfile() {
+  if (profileSettingsLoaded && session &&
+      String(profileSettingsLoaded.fid) === String(session.fid))
+    return profileSettingsLoaded;
+  const cached = session && session.fid ? cachedProfile(session.fid) : null;
+  return cached ? { fid: session.fid, display: cached.display || "",
+    pfp: cached.pfp || "" } : null;
+}
+function profileCompleteNow() {
+  const profile = currentProfile();
+  return profile ? isProfileComplete(profile) : profileDone;
+}
+function syncFtueProfile(profile) {
+  if (!profile || ftueProfileDirty) { validateFtueProfile(); return; }
+  if (profile.display) $("displayName").value = profile.display;
+  if (profile.bio) $("bio").value = profile.bio;
+  if (profile.pfp) {
+    $("ftuePfpUrl").value = profile.pfp;
+    $("ftuePfpUrlChoice").checked = true;
+  } else if (profileChoice(session && session.fid)?.pfpChoice === "initials") {
+    $("ftuePfpInitialsChoice").checked = true;
+  }
+  validateFtueProfile();
+}
+function validateFtueProfile() {
+  const name = $("displayName").value.trim();
+  const useUrl = $("ftuePfpUrlChoice").checked;
+  const pfp = $("ftuePfpUrl").value.trim();
+  $("ftuePfpUrl").disabled = !useUrl;
+  $("ftueProfileName").textContent = name || "Your name";
+  $("ftuePfpInitials").textContent = profileInitials(name);
+  const img = $("ftuePfpPreview");
+  if (useUrl && pfp && !validPfpUrl(pfp)) {
+    img.onload = () => { img.style.display = "";
+      $("ftuePfpInitials").style.display = "none"; };
+    img.onerror = () => { img.style.display = "none";
+      $("ftuePfpInitials").style.display = ""; };
+    if (img.getAttribute("src") !== pfp) img.src = pfp;
+    else if (img.complete && img.naturalWidth) img.onload();
+  } else {
+    img.removeAttribute("src"); img.style.display = "none";
+    $("ftuePfpInitials").style.display = "";
+  }
+  const ok = !!(session && session.fid && name && name.length <= 32 &&
+    !/[\u0000-\u001f\u007f]/.test(name) &&
+    (!useUrl || (pfp && !validPfpUrl(pfp))));
+  $("profile").disabled = !ok;
+  return ok;
+}
+async function requireProfileForSite() {
+  if (profileCompleteNow()) return true;
+  await refreshProfile();
+  if (profileCompleteNow()) return true;
+  syncFtueProfile(currentProfile());
+  showPanel("stepProfile");
+  $("ftueProfileNote").textContent =
+    "Finish your profile first. Your site will use this name and picture choice.";
+  $("displayName").focus();
+  return false;
+}
+function hasPasskeyForSession() {
+  if (!session) return false;
+  const rec = load();
+  if (rec && rec.custody === session.custody && rec.credentialId) return true;
+  const known = knownAccounts().find(a => a.custody === session.custody);
+  return !!(known && known.credentialId);
+}
+function renderPasskeyState() {
+  const has = hasPasskeyForSession();
+  const note = $("passkeyState"), btn = $("reseal");
+  if (note) note.textContent = has
+    ? "Passkey ready for this account. You do not need to create another one."
+    : "No passkey is saved for this account on this device yet.";
+  if (btn) {
+    btn.textContent = has ? "Add another passkey"
+      : "Create a passkey on this device";
+    btn.disabled = !session;
+  }
+  const pairBtn = $("pairPasskey"), pairNote = $("pairPasskeyNote"),
+    pairContinue = $("pairContinue");
+  if (pairBtn && pairNote) {
+    pairBtn.style.display = has ? "none" : "";
+    pairNote.textContent = has
+      ? "A passkey is already ready for this account."
+      : "One last step: create a passkey on this device so you can unlock here next time.";
+    if (pairContinue) {
+      pairContinue.style.display = has ? "" : pairContinue.style.display;
+      pairContinue.textContent = has ? "Continue" :
+        "Continue to app without a passkey here";
+      pairContinue.className = has ? "" : "secondary";
+    }
+  }
+}
 function profileInitials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return "?";
@@ -2322,6 +2471,9 @@ function validPfpUrl(value) {
   return null;
 }
 function updateProfilePreview() {
+  $("settingsPfpRemove").textContent =
+    $("settingsPfpUrl").value.trim() || profileSettingsLoaded?.pfp
+      ? "Remove picture" : "Use initials";
   const name = $("settingsDisplayName").value.trim();
   const pfp = $("settingsPfpUrl").value.trim();
   $("settingsPfpInitials").textContent = profileInitials(name);
@@ -2378,7 +2530,14 @@ async function saveProfileSettings() {
   const fields = [];
   if (name !== loaded.display) fields.push([2, name, "display name"]);
   if (pfp !== loaded.pfp) fields.push([1, pfp, pfp ? "profile picture" : "picture removal"]);
-  if (!fields.length) { note.textContent = "No changes to save."; return; }
+  if (!fields.length) {
+    if (!pfp && settingsInitialsChoice) {
+      markProfileComplete(name, "initials");
+      settingsInitialsChoice = false;
+      note.textContent = "Profile saved. Your initials are your picture.";
+    } else note.textContent = "No changes to save.";
+    return;
+  }
   btn.disabled = true;
   try {
     if (pfp && fields.some(f => f[0] === 1)) {
@@ -2421,11 +2580,17 @@ async function saveProfileSettings() {
     }
     profileSettingsLoaded = { fid: session.fid, display: name, pfp };
     profileSettingsDirty = false;
-    profileDone = true;
+    if (pfp) markProfileComplete(name, "url");
+    else if (settingsInitialsChoice || profileChoice(session.fid))
+      markProfileComplete(name, "initials");
+    else profileDone = false;
+    settingsInitialsChoice = false;
     const cached = cachedProfile(session.fid) || {};
     rememberProfile(session.fid, { ...cached, display: name, pfp: pfp || null });
     updateProfilePreview();
-    note.textContent = "Profile saved. Apps may take a moment to show it.";
+    note.textContent = profileDone
+      ? "Profile saved. Apps may take a moment to show it."
+      : "Profile saved. Choose a picture or initials before creating your site.";
     const msg = { type: "hyperpass-profile-updated", fid: session.fid,
       displayName: name, pfp: pfp || null };
     try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
@@ -2443,7 +2608,8 @@ async function refreshProfile() {
     const r = await nodeProfile(session.fid);
     rememberProfile(session.fid, r.profile);
     renderProfileSettings(r.profile);
-    profileDone = !!(r.profile && r.profile.display);
+    profileDone = isProfileComplete(r.profile, session.fid);
+    syncFtueProfile(r.profile);
     const xs = $("xStatus");
     if (xs) xs.textContent = r.profile && r.profile.twitter
       ? "X verified: @" + r.profile.twitter : "X: not verified";
@@ -2456,10 +2622,8 @@ async function refreshProfile() {
         sv.verified = true; sv.handle = r.profile.twitter;
         localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
     }
-    if (profileDone && !$("displayName").value) {
-      $("displayName").value = r.profile.display;
-      $("bio").value = r.profile.bio || "";
-    }
+    if (r.profile.display && !$("displayName").value)
+      syncFtueProfile(r.profile);
   } catch (e) { /* relay offline: keep current stage */ }
   showStep();
   applyPendingCast();
@@ -2515,13 +2679,19 @@ function cacheSiteName(name, derivation) {
 }
 function renderSiteState() {
   const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
+  const display = currentProfile()?.display;
+  $("siteBoxTitle").textContent = display || "Site";
   if (!siteRecord) {
-    note.textContent = "Your permanent site address, derived from your seed phrase. Publish the hello page to make your link live.";
-    publish.textContent = "Publish starter page";
+    note.textContent = profileCompleteNow()
+      ? "Your permanent site address. Publish the starter page to make your link live."
+      : "Your permanent site address. Finish your profile first; your site will use that name.";
+    publish.textContent = profileCompleteNow()
+      ? "Publish starter page" : "Complete profile first";
     publish.style.display = ""; open.style.display = "none";
   } else if (isHelloRecord()) {
-    note.textContent = "Your site is live. This starter page holds your address until you publish your own site. Copy your site link to share it.";
-    publish.textContent = "Update starter page";
+    note.textContent = "Your site is live. This starter page holds your address until you publish your own site.";
+    publish.textContent = profileCompleteNow()
+      ? "Update starter page" : "Complete profile first";
     publish.style.display = "";
     open.style.display = "";
   } else {
@@ -2582,13 +2752,12 @@ function siteSignals(name) {
 }
 function renderSettingsSite() {
   const link = $("settingsSiteLink"), plain = $("settingsSiteAddrPlain"),
-    note = $("settingsSiteNote"), copy = $("settingsSiteCopy"),
-    publish = $("settingsPublishSite");
+    note = $("settingsSiteNote"), publish = $("settingsPublishSite");
   if (!link) return;
   const name = $("siteName").value;
   const derived = name && name.startsWith("k51");
   link.style.display = "none"; plain.style.display = "none";
-  copy.style.display = "none"; publish.style.display = "none";
+  publish.style.display = "none";
   $("settingsSiteState").style.display = "none";
   $("settingsMarkAdopted").style.display = "none";
   if (!session) { note.textContent = "Unlock your account to see your site."; return; }
@@ -2613,15 +2782,18 @@ function renderSettingsSite() {
   }
   if (!siteRecord) {
     plain.textContent = truncSiteName(name); plain.style.display = "block";
-    note.textContent = "Not published yet. This is your permanent address. Publish the hello page to make your link live.";
-    publish.textContent = "Publish starter page";
+    note.textContent = profileCompleteNow()
+      ? "Not published yet. This is your permanent address. Publish the starter page to make your link live."
+      : "Not published yet. Finish your profile first; your site will use that name.";
+    publish.textContent = profileCompleteNow()
+      ? "Publish starter page" : "Complete profile first";
     publish.style.display = "";
     return;
   }
-  const display = profileSettingsLoaded && profileSettingsLoaded.display;
-  $("settingsSiteTitle").textContent = display || "Your site";
+  const display = currentProfile()?.display;
+  $("settingsSiteTitle").textContent = display || "Site";
   $("settingsSiteAddr").textContent = truncSiteName(name);
-  link.href = siteLinkUrl(name); link.style.display = "block";
+  link.href = siteLinkUrl(name); link.style.display = "flex";
   const sig = siteSignals(name);
   const stateEl = $("settingsSiteState");
   stateEl.textContent = sig.marked ? "You marked adopted"
@@ -2637,13 +2809,12 @@ function renderSettingsSite() {
     ? "Your site is live. This starter page holds your address until you publish your own site."
     : "Your site is live.";
   if (isHelloRecord() && !sig.updated && !sig.marked) {
-    publish.textContent = "Update starter page";
+    publish.textContent = profileCompleteNow()
+      ? "Update starter page" : "Complete profile first";
     publish.style.display = "";
   }
-  // After backup done or an adopted signal, the site itself is
-  // primary: title/URL open + copy. Export moves behind More.
-  copy.className = sig.hidePrimary ? "" : "secondary";
-  copy.style.display = "";
+  // The site row itself is the open action. No separate Copy
+  // button; export moves behind More after backup/adopted signals.
   renderSettingsBackupRow();
 }
 async function renderSiteName() {
@@ -2715,6 +2886,7 @@ async function renderSiteName() {
 async function publishHelloSite() {
   const btn = $("publishSite"), note = $("siteNote");
   if (!session) return;
+  if (!(await requireProfileForSite())) return;
   if (!siteMaterial() && !(await requireCustody())) return;
   const mat = siteMaterial();
   if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
@@ -2755,7 +2927,8 @@ async function publishHelloSite() {
       bundle.set(path, new Uint8Array(await r.arrayBuffer()));
     }));
     say("Preparing your starter page…");
-    const display = (profileSettingsLoaded && profileSettingsLoaded.display) || "";
+    const display = currentProfile()?.display || "";
+    if (!display) throw new Error("finish your profile before creating your site");
     const rendered = await starter.renderStarter(bundle, {
       ipnsName: key.ipnsName, fid: session.fid, displayName: display });
     // A site already published from Croptop carries identity files
@@ -2896,8 +3069,8 @@ async function publishHelloSite() {
     settingsBtn.removeAttribute("aria-busy");
     if (publishFailed) {
       // Restore button labels without overwriting the failure note.
-      const label = siteRecord ? "Update starter page"
-        : "Publish starter page";
+      const label = !profileCompleteNow() ? "Complete profile first"
+        : siteRecord ? "Update starter page" : "Publish starter page";
       btn.textContent = label; settingsBtn.textContent = label;
     } else { renderSiteState(); renderSettingsSite(); }
   }
@@ -2933,8 +3106,8 @@ function setSession(s, how) {
 
   $("register").disabled = !(s && !s.fid);
   $("cast").disabled = !(s && s.fid);
-  $("profile").disabled = !(s && s.fid);
-  $("reseal").disabled = !s;
+  validateFtueProfile();
+  renderPasskeyState();
   $("xStart").disabled = !(s && s.fid);
   if (s) {
     log("unlocked via " + how);
@@ -3806,32 +3979,56 @@ $("cast").onclick = async () => {
 };
 
 $("profile").onclick = async () => {
-  if (!session || !session.fid) return;
-  const fields = [[2, $("displayName").value.trim(), "display name"],
-                  [3, $("bio").value.trim(), "bio"]].filter(f => f[1]);
-  if (!fields.length) return log("enter a display name first");
-  if (!(await askConfirm("Set profile on FID " + session.fid + "?\n\n" +
-      fields.map(f => f[2] + ": " + f[1]).join("\n")))) return;
+  if (!session || !session.fid || !validateFtueProfile()) return;
+  const btn = $("profile"), note = $("ftueProfileNote");
+  const name = $("displayName").value.trim();
+  const bio = $("bio").value.trim();
+  const useUrl = $("ftuePfpUrlChoice").checked;
+  const pfp = useUrl ? $("ftuePfpUrl").value.trim() : "";
+  const loaded = currentProfile() || { display: "", pfp: "" };
+  const fields = [];
+  if (name !== loaded.display) fields.push([2, name, "display name"]);
+  if (pfp !== (loaded.pfp || ""))
+    fields.push([1, pfp, pfp ? "profile picture" : "picture removal"]);
+  if (bio) fields.push([3, bio, "bio"]);
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner" aria-hidden="true"></span>Saving profile…';
   try {
+    if (pfp) {
+      note.textContent = "Checking that picture link…";
+      if (!(await checkPfpImage(pfp)))
+        throw new Error("That link did not load as a picture. Check the URL or use your initials.");
+    }
     for (const [type, value, label] of fields) {
-      const m = await H.buildUserData({ network: NETWORK, signerSeed: session.signerSeed,
+      note.textContent = "Saving your " + label + "…";
+      await submitWithRateWait((await H.buildUserData({
+        network: NETWORK, signerSeed: session.signerSeed,
         signerPub: session.signerPub, fid: BigInt(session.fid),
-        userDataType: type, value });
-      await submit(m.message);
-      log(label + " submitted: " + value);
+        userDataType: type, value })).message,
+        secs => { note.textContent = "The network allows one update " +
+          "per minute. Waiting " + secs + " seconds, then saving " +
+          "your profile… Keep this page open."; });
+      log("profile saved " + label);
       await sleep(1100);
     }
-    for (let i = 0; i < 30; i++) {
-      await sleep(1000);
-      const r = await nodeProfile(session.fid).catch(() => null);
-      if (r && fields.every(f => Object.values(r.profile).includes(f[1]))) {
-        log("profile read-back ok: " + JSON.stringify(r.profile));
-        profileDone = true; showStep();
-        return;
-      }
-    }
-    log("profile not readable within 30s; it may still land");
-  } catch (e) { log("profile failed: " + e.message); }
+    markProfileComplete(name, useUrl ? "url" : "initials");
+    ftueProfileDirty = false;
+    profileSettingsLoaded = { fid: session.fid, display: name, pfp };
+    const cached = cachedProfile(session.fid) || {};
+    rememberProfile(session.fid, { ...cached, display: name,
+      pfp: pfp || null, bio: bio || cached.bio || null });
+    renderProfileSettings({ display: name, pfp });
+    renderSiteState();
+    note.textContent = "Profile saved.";
+    showStep();
+  } catch (e) {
+    note.textContent = "Profile could not be saved: " +
+      String(e.message || e).slice(0, 180);
+    log("profile failed: " + e.message);
+  } finally {
+    btn.textContent = "Save profile and continue";
+    validateFtueProfile();
+  }
 };
 
 $("import").onclick = () => {
@@ -3877,6 +4074,7 @@ $("reseal").onclick = async () => {
     rec.fid = session.fid || rec.fid;
     save(rec);
     log("bundle re-sealed with passkey for " + location.hostname);
+    renderPasskeyState();
     await uploadBundle(rec);
   } catch (e) { log("re-seal failed: " + e.message); }
 };
@@ -4022,9 +4220,14 @@ if (location.hash.includes("profile=1")) {
       if (draft.bio) $("bio").value = draft.bio;
     }
   } catch (e) {}
+  ftueProfileDirty = true;
   showPanel("stepProfile");
-  const save = $("profile"); if (save) save.disabled = false;
+  validateFtueProfile();
 }
+for (const id of ["displayName", "bio", "ftuePfpUrl",
+                  "ftuePfpInitialsChoice", "ftuePfpUrlChoice"])
+  $(id).addEventListener("input", () => {
+    ftueProfileDirty = true; validateFtueProfile(); });
 for (const id of ["settingsDisplayName", "settingsPfpUrl"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });
@@ -4080,24 +4283,13 @@ $("settingsPfpCancel").onclick = () => {
   setPfpEditor(false);
   $("settingsAvatarBtn").focus();
 };
-$("settingsSiteCopy").onclick = async () => {
-  const name = $("siteName").value;
-  if (!name || !siteRecord) return;
-  const link = siteLinkUrl(name);
-  try { await navigator.clipboard.writeText(link); }
-  catch (e) {
-    const t = document.createElement("textarea");
-    t.value = link; document.body.appendChild(t); t.select();
-    document.execCommand("copy"); t.remove();
-  }
-  $("settingsSiteCopyNote").textContent = "Site link copied.";
-};
 $("settingsPublishSite").onclick = publishHelloSite;
 $("settingsPfpRemove").onclick = () => {
   $("settingsPfpUrl").value = "";
+  settingsInitialsChoice = true;
   profileSettingsDirty = true; updateProfilePreview();
   $("settingsProfileNote").textContent =
-    "Picture will be removed when you save.";
+    "Your initials will be your picture when you save.";
 };
 $("settingsProfileSave").onclick = async () => {
   await saveProfileSettings();
@@ -4111,6 +4303,7 @@ if (location.hash.includes("view=profile")) {
 }
 function showPanel(id) {
   currentPanel = id;
+  renderPasskeyState();
   if (id === "stepKeys") {
     loadSigners();
     renderSiteName();

@@ -198,6 +198,52 @@ if (regEnabled) {
     state.submits.length + " submits");
   console.log("LOG2", await page.evaluate(() =>
     (document.getElementById("log")?.textContent || "").slice(-400)));
+  // FTUE hard order: profile name + picture choice before site.
+  await page.waitForFunction(() =>
+    session && session.fid &&
+    document.getElementById("stepProfile")?.style.display !== "none",
+    null, { timeout: 45000 }).catch(() => {});
+  const ftueProfile = await page.evaluate(() => ({
+    profile: document.getElementById("stepProfile").style.display,
+    home: document.getElementById("stepHome").style.display,
+    initials: document.getElementById("ftuePfpInitialsChoice").checked,
+    publishLabel: document.getElementById("publishSite").textContent,
+    text: document.getElementById("stepProfile").innerText }));
+  check("FTUE profile before site, initials choice explicit",
+    ftueProfile.profile !== "none" && ftueProfile.home === "none" &&
+    ftueProfile.initials && ftueProfile.publishLabel === "Complete profile first" &&
+    /Finish your profile before creating your site/.test(ftueProfile.text) &&
+    /Use my initials/.test(ftueProfile.text) &&
+    /Use a picture link/.test(ftueProfile.text), JSON.stringify(ftueProfile));
+  await page.evaluate(() => document.getElementById("publishSite").click());
+  await page.waitForTimeout(500);
+  check("site publish blocked until profile complete",
+    !state.sitePush && await page.evaluate(() =>
+      document.getElementById("stepProfile").style.display !== "none" &&
+      /Finish your profile first/.test(
+        document.getElementById("ftueProfileNote").textContent)));
+  await page.screenshot({ path: path.join(ROOT, "..", "your_files",
+    "croptop-extensions", "hyperpass-ftue-profile.png") });
+  await page.fill("#displayName", "Banny");
+  await page.click("#profile");
+  await page.waitForFunction(() =>
+    document.getElementById("stepBackup")?.style.display !== "none",
+    null, { timeout: 10000 }).catch(() => {});
+  const profileSaved = await page.evaluate(() => ({
+    backup: document.getElementById("stepBackup").style.display,
+    choice: JSON.parse(localStorage.getItem("hp-profile-complete") || "{}"),
+    preview: document.getElementById("ftueProfileName").textContent }));
+  check("FTUE profile saved, initials remembered, backup next",
+    profileSaved.backup !== "none" && profileSaved.preview === "Banny" &&
+    Object.values(profileSaved.choice).some(x =>
+      x.display === "Banny" && x.pfpChoice === "initials"),
+    JSON.stringify(profileSaved));
+  await page.click("#backupSkip");
+  await page.waitForFunction(() =>
+    document.getElementById("confirmBox")?.style.display !== "none");
+  await page.click("#confirmYes");
+  await page.waitForFunction(() =>
+    document.getElementById("stepHome")?.style.display !== "none");
   await page.waitForFunction(() =>
     /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || ""),
     null, { timeout: 10000 }).catch(() => {});
@@ -236,7 +282,7 @@ if (regEnabled) {
   await page.waitForFunction(() =>
     /Your site is live|Publish failed/.test(
       document.getElementById("siteNote")?.textContent || ""),
-    null, { timeout: 20000 }).catch(() => {});
+    null, { timeout: 45000 }).catch(() => {});
   page.off("request", onReq);
   state.sitePushDelayMs = 0;
   check("fresh publish fetches no identity files",
@@ -248,6 +294,8 @@ if (regEnabled) {
     Boolean(state.sitePush?.headers["x-croptop-sig"]) &&
     state.sitePush.planetIpns === state.sitePush.headers["x-croptop-ipns"] &&
     state.sitePush.ownerFid === String(state.fid) &&
+    /"name":\s*"Banny"/.test(state.sitePush.raw) &&
+    !/"name":\s*"Your site"/.test(state.sitePush.raw) &&
     state.sitePush.headers["x-croptop-cid"] !==
       "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" &&
     await page.evaluate(() =>
@@ -1127,12 +1175,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     document.getElementById("settingsPublishSite").style.display !== "none");
   const siteUnpub = await pP.evaluate(() => ({
     link: document.getElementById("settingsSiteLink").style.display,
-    copy: document.getElementById("settingsSiteCopy").style.display,
+    copyButton: !!document.getElementById("settingsSiteCopy"),
     publish: document.getElementById("settingsPublishSite").style.display,
     addr: document.getElementById("settingsSiteAddrPlain").textContent,
     note: document.getElementById("settingsSiteNote").textContent }));
   check("settings site unpublished: derived address, no fake link, publish offered",
-    siteUnpub.link === "none" && siteUnpub.copy === "none" &&
+    siteUnpub.link === "none" && !siteUnpub.copyButton &&
     siteUnpub.publish !== "none" && siteUnpub.addr.startsWith("k51") &&
     siteUnpub.addr.includes("…") && /Not published yet/.test(siteUnpub.note),
     JSON.stringify(siteUnpub));
@@ -1144,21 +1192,37 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     href: document.getElementById("settingsSiteLink").href,
     title: document.getElementById("settingsSiteTitle").textContent,
     addr: document.getElementById("settingsSiteAddr").textContent,
-    copy: document.getElementById("settingsSiteCopy").style.display,
+    copyButton: !!document.getElementById("settingsSiteCopy"),
     publish: document.getElementById("settingsPublishSite").style.display,
     note: document.getElementById("settingsSiteNote").textContent }));
-  check("settings site published: Croptop link, display name title, copy shown",
+  check("settings site published: tap-open link, display name title, no copy button",
     /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
-    sitePub.copy !== "none" && sitePub.publish !== "none" &&
+    !sitePub.copyButton && sitePub.publish !== "none" &&
     /Your site is live\. This starter page holds your address/.test(sitePub.note), JSON.stringify(sitePub));
-  await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
-  await pP.click("#settingsSiteCopy");
-  await pP.waitForFunction(() =>
-    document.getElementById("settingsSiteCopyNote").textContent === "Site link copied.");
-  const copied = await pP.evaluate(() => navigator.clipboard.readText());
-  check("settings site copy puts link on clipboard with status",
-    copied === sitePub.href, copied);
+  const settingsOrder = await pP.evaluate(() => {
+    const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
+      "settingsPermissions", "settingsCustody"];
+    const tops = ids.map(id => document.getElementById(id)
+      .getBoundingClientRect().top + window.scrollY);
+    return { ids, tops,
+      headings: [...document.querySelectorAll("#stepKeys h2, #stepKeys summary")]
+        .map(e => e.textContent.trim()).filter(Boolean),
+      passkeyNote: document.getElementById("passkeyState").textContent,
+      resealText: document.getElementById("reseal").textContent,
+      resealInCustody: document.getElementById("settingsCustody")
+        .contains(document.getElementById("reseal")) };
+  });
+  check("settings progressive order profile site backup permissions custody",
+    settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
+    settingsOrder.headings.slice(0, 2).join("|") === "Profile|Site" &&
+    settingsOrder.headings.includes("Backup") &&
+    settingsOrder.resealInCustody &&
+    /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
+    /Add another passkey|Create a passkey/.test(settingsOrder.resealText),
+    JSON.stringify(settingsOrder));
+  await pP.screenshot({ path: path.join(shotDirP,
+    "hyperpass-settings-organized.png"), fullPage: true });
   // Settings backup subtraction: idle shows one primary Save site
   // key, quiet adopt instructions, rest behind More backup options.
   // Copy/txt choice lives inside the primary flow.
@@ -1179,7 +1243,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       hidden: ["settingsCopySiteKey","settingsExportTxt","settingsExportPem",
         "settingsBackupOpen","settingsRecoveryCheckOpen","settingsSwitch",
         "showQr"].filter(id => !vis(id)),
-      upfront: row.querySelector("p").nextElementSibling.textContent,
+      upfront: document.getElementById("settingsBackupIntro").textContent,
       rowText: row.innerText };
   });
   check("settings backup idle: one primary, adopt secondary, rest disclosed",
@@ -1211,6 +1275,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /not an ed25519 kubo key file/.test(keyHelp) &&
     /--key ~\/Downloads\/site\.pem/.test(keyHelp) &&
     /Keychain cannot import/.test(keyHelp));
+  await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
     /Anyone with this key can publish as your site\. Tap again/.test(
@@ -1271,7 +1336,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
   // Adopted state, honest labels: starter+no backup keeps Save
   // primary; backup done / sequence advanced / user marked hide
-  // export primary behind More, site title/URL + copy primary.
+  // export primary behind More, site title/URL tap-open primary.
   {
     const HELLO = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
     const probeState = () => pP.evaluate(() => ({
@@ -1281,7 +1346,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       labelVis: document.getElementById("settingsSiteState").checkVisibility(),
       markVis: document.getElementById("settingsMarkAdopted").checkVisibility(),
       linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
-      copyClass: document.getElementById("settingsSiteCopy").className,
       exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
         .parentElement.id === "settingsMoreBackup",
       note: document.getElementById("settingsSiteNote").textContent }));
@@ -1307,7 +1371,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     });
     const backedUp = await probeState();
     check("adopted state backup done: site primary, export in More, no adopted claim",
-      !backedUp.save && backedUp.linkVis && backedUp.copyClass === "" &&
+      !backedUp.save && backedUp.linkVis &&
       backedUp.exportInMore && !backedUp.labelVis,
       JSON.stringify(backedUp));
     await pP.evaluate(() => {
@@ -1349,7 +1413,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       closeBtn: !!document.getElementById("closeSettings"),
       hasAccountSettings: visible.includes("Account settings"),
       hasManage: visible.includes("Manage your profile"),
-      firstHeading: keys.querySelector("p b")?.textContent,
+      firstHeading: keys.querySelector("h2")?.textContent,
       profileTop: document.getElementById("profileSettings")
         .getBoundingClientRect().top };
   });

@@ -25,6 +25,9 @@ const dec = new TextDecoder();
 const planet = JSON.parse(dec.decode(a.files.get("planet.json")));
 assert.equal(planet.ipns, key.ipnsName, "planet ipns = derived k51");
 assert.equal(planet.name, "Publisher-1");
+await assert.rejects(renderStarter(bundle, { ...opts, displayName: "" }),
+  /finish your profile before creating your site/,
+  "no Your site default");
 assert.match(planet.id, /^[0-9A-F-]{36}$/);
 assert.equal(planet.id, a.siteId);
 const settings = JSON.parse(dec.decode(a.files.get("templateSettings.json")));
