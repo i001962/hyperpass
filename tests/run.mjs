@@ -62,6 +62,14 @@ const server = http.createServer((req, res) => {
       json(state.siteRecord);
     });
   }
+  if (u.pathname.startsWith("/api/site-delegation") ||
+      u.pathname === "/api/site-publish-intent") {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      state.siteDelegation = { path: u.pathname, body: b };
+      json({ ok: true, sequence: 1 });
+    });
+  }
   if (u.pathname === "/api/submit") {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => { state.submits.push(b); json({ ok: true, hash: "0xabc" }); });
@@ -715,6 +723,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("sdk request parsed before SDK_SILENT derived",
     auth.indexOf("\nreadSdkReq();") > -1 &&
     auth.indexOf("\nreadSdkReq();") < auth.indexOf("const SDK_SILENT"));
+  check("site.publish consent plain words naming short k51",
+    auth.includes('"Publish your site"') &&
+    auth.includes("truncSiteName(siteName)") &&
+    auth.includes('chosen.includes("site.publish")') &&
+    !auth.includes('"site.publish": 1'));
+  check("site.publish revoke is interactive in SDK",
+    sdk.includes('req.type === "site.publish.revoke"') &&
+    sdk.includes("sealedSiteLeaf"));
 }
 // Modal connect, real browser, fresh profile (incognito equivalent):
 // provider create/sign-in UI must stay open inside the frame, and the

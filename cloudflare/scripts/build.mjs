@@ -9,12 +9,16 @@ const assets = [
   "index.html", "auth.html", "sdk-demo.html", "help.html",
   "privacy.html", "terms.html", "hyperpass.js",
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
-  "site-key.js", "site-mldsa.js", "site-starter.js",
+  "site-key.js", "site-mldsa.js", "site-starter.js", "site-delegation.js",
   "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
   "favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png",
   "icon-192.png", "icon-512.png", "avatar.png",
 ];
 
+// The Worker imports its own copy of the delegation module; sync it
+// from the root canonical file so a deploy can never drift.
+await copyFile(path.join(root, "site-delegation.js"),
+  path.resolve(here, "../src/site-delegation.js"));
 await rm(publicDir, { recursive: true, force: true });
 await mkdir(publicDir, { recursive: true });
 for (const asset of assets) {

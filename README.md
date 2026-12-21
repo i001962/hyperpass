@@ -151,6 +151,9 @@ custody; expiry also ends it.
 Scope names map to Hypersnap message types: `cast.publish` 1,
 `cast.remove` 2, `reaction.like`/`cast.recast` 3, `reaction.remove` 4,
 `link.follow` 5, `link.unfollow` 6, `profile.update` 11.
+`site.publish` is the exception: a scoped delegation to publish the
+user's IPNS site, not a Hypersnap message type and never a KEY_ADD
+scope. See Site publishing below.
 
 ### Calls
 
@@ -166,10 +169,66 @@ to a consent popup. Errors reject with an Error.
 | `cast.publish` | `text`, `parentFid? parentHash?` for replies, `quoteFid? quoteHash?` for quotes | `{ hash, fid, text }` |
 | `cast.recast` | `targetFid targetHash` | `{ hash, fid }` |
 | `cast.remove` | `targetHash` | `{ hash, fid }` |
+| `site.publish` | `cid sequence intent intentSig` | `{ ipns, cid, sequence, time, recordB64, pushSigB64, delegationId }` |
+| `site.publish.revoke` | | `{ revoked, delegationId, delegationIds, ipns, app }` |
 | `reaction.like` | `targetFid targetHash` | `{ hash, fid }` |
 | `reaction.remove` | `targetFid targetHash` | `{ hash, fid }` |
 | `link.follow` | `targetFid` | `{ hash, fid }` |
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
+
+### Site publishing
+
+An app that composes the user's site (a mobile composer, say) never
+sees the site key or PEM. It generates an Ed25519 incrementor
+keypair, keeps the private half, and connects with the public half:
+
+```js
+const id = await Hyperpass.connect({
+  app: "composer",
+  scopes: ["site.publish"],
+  sitePublish: { incrementorPub }, // base64url Ed25519 public key
+});
+// id.sitePublish = { ipns, delegation: { cert, sig }, expiresAt, sealedLeaf }
+```
+
+Consent says "Publish your site (k51…)" with the usual 1/7/30 day
+duration. On grant, Hyperpass derives the site key from the bundle,
+signs a delegation cert `{ v, id, scope, ipns, app, origin,
+incrementorPub, issuedAt, expiresAt }` (times in ms), seals a
+site-key leaf to the vault keypair, and registers the cert with the
+Worker. `sealedLeaf` is ciphertext the SDK stores and hands back;
+the composer ignores it.
+
+To publish, the app signs an intent `{ certId, ipns, cid, sequence,
+time }` (time in seconds, fresh within 10 minutes) with the
+incrementor key and asks the oracle:
+
+```js
+const out = await Hyperpass.request({ type: "site.publish", app: "composer",
+  cid, sequence, intent, intentSig }); // intentSig base64url
+```
+
+The auth origin verifies cert, app, origin, expiry, and intent,
+reserves the sequence with the Worker (revocation check plus a
+monotonic guard: sequence must beat the last reserved one, gaps are
+fine), then signs the IPNS record (30 day validity) and the
+`croptop-push` message for crop.top. `recordB64` and `pushSigB64`
+are standard base64, ready for the `X-Croptop-Record` and
+`X-Croptop-Sig` headers; `time` is the push time in seconds. Do not
+also post the same intent to `/api/site-publish-intent`: the oracle
+already reserved that sequence, and a second post reads as a replay.
+Wrong site, expired, revoked, or a bad intent signature reject with
+a plain error.
+
+Revoke with `Hyperpass.request({ type: "site.publish.revoke", app })`
+(interactive confirm) or from Settings, Permissions, Site
+publishing. Revocation is recorded by the Worker, so the oracle
+refuses the next publish even if the app still holds the sealed
+leaf. Worker endpoints: `POST /api/site-delegation { cert, sig }`,
+`POST /api/site-delegation/revoke { certId, ipns, time, revokeSig }`,
+`POST /api/site-publish-intent { cert, sig, intent, intentSig }`.
+Cert, intent, and revoke signatures are base64url. Canonical
+messages live in `site-delegation.js`.
 
 Theming: SDK elements inherit host font and colors via CSS variables
 `--hyperpass-bg`, `--hyperpass-on-bg` (text on `--hyperpass-bg` buttons),
@@ -393,7 +452,7 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
        app: "my-app-name", scopes: ["cast.publish"] });
    </script>
    Signed out it renders "Sign in with Hyperpass". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
-3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
+3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update, site.publish (with sitePublish.incrementorPub). The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
 6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.

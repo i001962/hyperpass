@@ -4,6 +4,9 @@ import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
 import { relaySitePush, relayHostKeys } from "./site-push.js";
+import { verifyCert, authorizeIntent, verifyRevoke,
+  emptyDelegationState, applyRegister, applyRevoke,
+  applyPublishIntent } from "./site-delegation.js";
 import { SITE_HELLO_CID, SITE_HELLO_HTML, SITE_HELLO_CID_LEGACY,
   SITE_HELLO_HTML_LEGACY } from "./site-hello.js";
 
@@ -94,6 +97,36 @@ export class BundleStore extends DurableObject {
   }
   async siteIndexList() {
     return (await this.ctx.storage.get("names")) || [];
+  }
+
+  // Site-publish delegations reuse this class under
+  // "site-delegation:<ipns name>": one object per site address, so
+  // registration, revocation, and the monotonic sequence guard for
+  // a site are serialized in one place. Only certs, signatures, and
+  // the reserved sequence are stored, never key material.
+  async siteDelegationState() {
+    return (await this.ctx.storage.get("siteDelegation")) ||
+      emptyDelegationState();
+  }
+  async siteDelegationRegister(cert, sig) {
+    const state = await this.siteDelegationState();
+    const result = applyRegister(state, cert, sig);
+    if (result.status === 200)
+      await this.ctx.storage.put("siteDelegation", state);
+    return result;
+  }
+  async siteDelegationRevoke(certId) {
+    const state = await this.siteDelegationState();
+    const result = applyRevoke(state, certId);
+    await this.ctx.storage.put("siteDelegation", state);
+    return result;
+  }
+  async sitePublishIntent(cert, sig, intent) {
+    const state = await this.siteDelegationState();
+    const result = applyPublishIntent(state, cert, sig, intent);
+    if (result.status === 200)
+      await this.ctx.storage.put("siteDelegation", state);
+    return result;
   }
 }
 
@@ -417,6 +450,33 @@ export default {
         const routed = await pushToRouting(name, envelope).catch(() => false);
         return json(200, { name, value: verified.value,
           sequence: verified.sequence, routed });
+      }
+      if (url.pathname === "/api/site-delegation" && request.method === "POST") {
+        const { cert, sig } = await readJson(request);
+        const error = await verifyCert(cert, sig);
+        if (error) return json(400, { error });
+        const result = await env.BUNDLES
+          .getByName("site-delegation:" + cert.ipns)
+          .siteDelegationRegister(cert, sig);
+        return json(result.status, result);
+      }
+      if (url.pathname === "/api/site-delegation/revoke" && request.method === "POST") {
+        const { certId, ipns, time, revokeSig } = await readJson(request);
+        const error = await verifyRevoke({ certId, ipns, time }, revokeSig);
+        if (error) return json(400, { error });
+        const result = await env.BUNDLES
+          .getByName("site-delegation:" + ipns)
+          .siteDelegationRevoke(certId);
+        return json(result.status, { ...result, ipns });
+      }
+      if (url.pathname === "/api/site-publish-intent" && request.method === "POST") {
+        const { cert, sig, intent, intentSig } = await readJson(request);
+        const error = await authorizeIntent({ cert, sig, intent, intentSig });
+        if (error) return json(400, { error });
+        const result = await env.BUNDLES
+          .getByName("site-delegation:" + cert.ipns)
+          .sitePublishIntent(cert, sig, intent);
+        return json(result.status, result);
       }
       if (url.pathname === "/api/site-push" && request.method === "POST") {
         const pushed = await relaySitePush(request);

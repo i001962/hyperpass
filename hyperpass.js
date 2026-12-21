@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "ea8c383be777fc8481ccb7ea0950c2f520b7f29cbb06bc375349382d0f8f9a5d";
+  let authHash = "352d27f63be924c450969651eb23cb959c832f8a13d01aa7f5f501e0804ec050";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -543,6 +543,7 @@
         const connect = async () => {
           b.disabled = true;
           try { const idn = await window.Hyperpass.connect({ app: opts.app, scopes: opts.scopes || [],
+            sitePublish: opts.sitePublish || null,
             prompt: "select_account" });
             (opts.onConnect || ui.onConnect)?.(idn);
           } catch (e) { (opts.onError || ui.onError)?.(e); }
@@ -568,7 +569,8 @@
           head.textContent = (sess.displayName || "Hypersnap account") + " \u00b7 FID " + sess.fid;
           const connectPrompt = async prompt => {
             try { const idn = await window.Hyperpass.connect({
-              app: opts.app, scopes: opts.scopes || [], prompt });
+              app: opts.app, scopes: opts.scopes || [],
+              sitePublish: opts.sitePublish || null, prompt });
               (opts.onConnect || ui.onConnect)?.(idn);
             } catch (e) { (opts.onError || ui.onError)?.(e); }
             render(window.Hyperpass.session());
@@ -721,7 +723,11 @@
         const cur = connectInflight;
         const covered = cur.app === app &&
           (prompt === null || prompt === cur.prompt) &&
-          scopes.every(x => cur.scopes.includes(x));
+          scopes.every(x => cur.scopes.includes(x)) &&
+          (!scopes.includes("site.publish") ||
+            (opts.sitePublish && cur.sitePublish &&
+              opts.sitePublish.incrementorPub ===
+                cur.sitePublish.incrementorPub));
         if (covered) {
           if (!opts.pendingAction ||
               JSON.stringify(opts.pendingAction) ===
@@ -737,6 +743,7 @@
           window.Hyperpass.connect(opts));
       }
       const entry = { app, scopes, prompt,
+        sitePublish: opts.sitePublish || null,
         pendingAction: opts.pendingAction || null, promise: null };
       entry.promise = window.Hyperpass.__connectOnce(opts)
         .finally(() => { if (connectInflight === entry)
@@ -755,6 +762,7 @@
         sessionOnly: !vaultPersistent,
         app: (opts && opts.app) || location.hostname,
         scopes: (opts && opts.scopes) || [],
+        sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
         prompt: (opts && opts.prompt) || null });
       try { localStorage.setItem(SESSION_KEY,
@@ -808,7 +816,27 @@
     async __requestOnce(req) {
       const sess = window.Hyperpass.session();
       const app = req.app || (sess && sess.app) || location.hostname;
-      try { return await iframeRequest({ ...req, app,
+      // Site-publish leaf + cert ride along from the cached
+      // identity, like the sealed app signer. The app page holds
+      // ciphertext only; the oracle opens it on the auth origin.
+      const siteFields = identity => ({
+        sealedSiteLeaf: identity && identity.sitePublish &&
+          identity.sitePublish.sealedLeaf,
+        siteDelegation: identity && identity.sitePublish &&
+          identity.sitePublish.delegation });
+      if (req.type === "site.publish.revoke") {
+        const result = await popupRequest({ ...req, app, ...siteFields(sess) });
+        try {
+          const stored = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+          if (stored && stored.identity) {
+            delete stored.identity.sitePublish;
+            localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
+            emitChange();
+          }
+        } catch (e) {}
+        return result;
+      }
+      try { return await iframeRequest({ ...req, app, ...siteFields(sess),
         sealedAppSigner: sess && sess.sealedAppSigner }); }
       catch (e) {
         if (!String(e.message).startsWith("consent-required")) throw e;
@@ -819,7 +847,7 @@
       // partition third-party iframe storage by top-level site. Fall
       // back to the popup, which signs with the same scoped vault
       // signer in first-party storage and closes itself.
-      try { return await popupRequest({ ...req, app,
+      try { return await popupRequest({ ...req, app, ...siteFields(sess),
         sealedAppSigner: sess && sess.sealedAppSigner }); }
       catch (e) {
         if (!String(e.message).startsWith("consent-required")) throw e;
@@ -828,10 +856,14 @@
       }
       const identity = await window.Hyperpass.connect({ app,
         scopes: Array.isArray(req.scopes) && req.scopes.length ? req.scopes : [req.type],
+        sitePublish: req.sitePublish || (sess && sess.sitePublish &&
+          sess.sitePublish.delegation && sess.sitePublish.delegation.cert
+          ? { incrementorPub:
+              sess.sitePublish.delegation.cert.incrementorPub } : null),
         pendingAction: req });
       if (identity && identity.pendingResult) return identity.pendingResult;
       try {
-        return await popupRequest({ ...req, app,
+        return await popupRequest({ ...req, app, ...siteFields(identity),
           sealedAppSigner: identity && identity.sealedAppSigner });
       } catch (e) {
         if (String(e.message).startsWith("consent-required"))

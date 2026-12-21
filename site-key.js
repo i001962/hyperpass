@@ -67,18 +67,31 @@ async function ed25519FromSeed(seed) {
   return { privateKey, publicKey };
 }
 
+// Raw HKDF seed for the site branch. Only the delegation leaf
+// sealing path asks for this, so the auth origin can sign later
+// without the bundle; everyone else uses deriveSiteKey. Whoever
+// holds the seed holds the site, same as the PEM. Wipe after use.
+export async function deriveSiteKeySeed(entropy, index = 0, opts = {}) {
+  if (!Number.isSafeInteger(index) || index < 0) throw new Error('index must be a non-negative integer');
+  const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(opts.label || SITE_KEY_LABEL(index)) },
+    base, 256));
+}
+
+export async function siteKeyFromSeed(seed, index = 0) {
+  if (!seed || seed.length !== 32) throw new Error('site key seed must be 32 bytes');
+  const { privateKey, publicKey } = await ed25519FromSeed(seed);
+  return { privateKey, publicKey, ipnsName: ipnsNameFromPublicKey(publicKey), index };
+}
+
 // entropy: Uint8Array root material. Returns the site signer for index.
 // The seed itself is not returned; callers get a signing key, a public
 // key, and the IPNS name. Wipe entropy in the caller when done.
 export async function deriveSiteKey(entropy, index = 0, opts = {}) {
-  if (!Number.isSafeInteger(index) || index < 0) throw new Error('index must be a non-negative integer');
-  const base = await crypto.subtle.importKey('raw', entropy, 'HKDF', false, ['deriveBits']);
-  const seed = new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(opts.label || SITE_KEY_LABEL(index)) },
-    base, 256));
-  const { privateKey, publicKey } = await ed25519FromSeed(seed);
-  seed.fill(0);
-  return { privateKey, publicKey, ipnsName: ipnsNameFromPublicKey(publicKey), index };
+  const seed = await deriveSiteKeySeed(entropy, index, opts);
+  try { return await siteKeyFromSeed(seed, index); }
+  finally { seed.fill(0); }
 }
 
 // Read-only display path: derive and return only the public name.

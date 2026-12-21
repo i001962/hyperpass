@@ -298,7 +298,9 @@ no server record, anyone can re-check it.</p>
 <p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <details><summary><b>Permissions</b> <span id="signerCount"></span></summary>
-<div id="signerList">Loading signers…</div></details>
+<div id="signerList">Loading signers…</div>
+<div id="siteDelegationList"></div>
+<p id="siteDelegationNote" aria-live="polite"></p></details>
 <details><summary><b>Custody and recovery</b></summary>
 <p>These belong to the account itself, not this device. You rarely need them: adding a passkey or sending this account to another device changes none of them. Open only to recover, back up, or export.</p>
 <p id="backupStatus"></p><button id="backupOpen" class="secondary">Back up this account</button>
@@ -355,7 +357,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.20-1545";
+const APP_VERSION = "v2026.12.20-1918";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -472,6 +474,8 @@ window.addEventListener("message", e => {
   try { e.source.postMessage({ type: "hyperpass-vault-hello-ack", id: d.id }, e.origin); } catch (err) {}
 });
 let sdkStage = null; // consent | passkey | account-options
+let siteUnlockWait = false; // consent saved, waiting on bundle unlock
+let siteRevokeConfirmedFor = null; // cert ids already confirmed
 // Create intent: prompt:"create_account" from the app, or the
 // switcher's Create a new ID. Never silently reuse an existing
 // passkey/FID for it; the user explicitly creates a separate ID
@@ -1027,6 +1031,313 @@ async function openSealedAppSigner(app, scope) {
     return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid, custody: data.custody };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
+// Site-publish delegation (scope site.publish). Not a Hypersnap
+// message type: no KEY_ADD, never in SCOPE_NUM. On grant the auth
+// origin derives the site key from the bundle, signs a delegation
+// cert naming the app's incrementor public key, and seals a
+// site-key leaf to the vault keypair (same pattern as the app
+// signer leaf, separate type and AAD). The app holds the cert and
+// the sealed leaf ciphertext; publishing runs here in the silent
+// vault frame, so the composer never sees the site key or PEM.
+// Revocation is enforced by the Worker registry, which the oracle
+// checks (sequence reservation) before every signature, so deleting
+// the local registry entry is not the only line of defense.
+function siteDelegationRegistry() {
+  try {
+    const list = JSON.parse(localStorage.getItem("hp-site-delegations") || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
+function saveSiteDelegationRegistry(list) {
+  try { localStorage.setItem("hp-site-delegations", JSON.stringify(list)); }
+  catch (e) {}
+}
+async function sealSiteLeaf(seed, cert, certSig, app, vaultPubB64) {
+  if (!vaultPubB64) return null;
+  const D = await import("./site-delegation.js");
+  const kp = await ecdhKeyPair();
+  const shared = await ecdhShared(kp.privateKey, vaultPubB64);
+  const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
+  const origin = callerOrigin();
+  const plain = A.enc.encode(JSON.stringify({ v: 1, type: "site.publish",
+    seed: D.b64url(seed), ipns: cert.ipns, app, origin,
+    exp: cert.expiresAt, incrementorPub: cert.incrementorPub,
+    cert, certSig, custody: session.custody, fid: session.fid }));
+  return { sealed: await A.seal(key, plain, "vault:site:v1:" + app + "|" + origin),
+    pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
+}
+// Returns { data } on success, { consent: true } when the leaf is
+// absent or cannot open here (escalate to interactive), or
+// { error } for a leaf that opens but does not authorize this app.
+async function openSiteLeaf(app) {
+  const sealed = sdkReq && sdkReq.sealedSiteLeaf;
+  if (!sealed || !sealed.sealed || !sealed.pub) return { consent: true };
+  let data = null;
+  try {
+    const kp = await vaultKeyPair();
+    const shared = await ecdhShared(kp.privateKey, sealed.pub);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
+    data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed,
+      "vault:site:v1:" + app + "|" + callerOrigin())));
+  } catch (e) { return { consent: true }; }
+  if (!data || data.type !== "site.publish" || !data.cert)
+    return { error: "site publishing permission is not valid here" };
+  if (data.app !== app)
+    return { error: "site publishing permission is for a different app" };
+  if (callerOrigin() === "unknown" || data.origin !== callerOrigin())
+    return { error: "site publishing permission is for a different site origin" };
+  if (data.exp < Date.now() || data.cert.expiresAt < Date.now())
+    return { error: "site publishing permission expired" };
+  return { data };
+}
+async function issueSiteDelegation(app, incrementorPub, expiresAt) {
+  const D = await import("./site-delegation.js");
+  const origin = callerOrigin();
+  if (origin === "unknown")
+    throw new Error("could not tell which site is asking to publish");
+  const registry = siteDelegationRegistry();
+  const existing = registry.find(x => x.app === app && x.origin === origin &&
+    x.incrementorPub === incrementorPub && x.cert &&
+    x.cert.expiresAt > Date.now() + 60000 &&
+    (!x.custody || !session.custody || x.custody === session.custody));
+  if (existing && existing.sealedLeaf && sdkReq.vaultPub &&
+      existing.vaultPub === sdkReq.vaultPub) {
+    log("reusing site publishing delegation for " + app);
+    return { ipns: existing.ipns,
+      delegation: { cert: existing.cert, sig: existing.sig },
+      expiresAt: existing.cert.expiresAt, sealedLeaf: existing.sealedLeaf };
+  }
+  if (!siteMaterial() && !(await requireCustody()))
+    throw new Error("unlock-required");
+  const mat = siteMaterial();
+  if (!mat) throw new Error("set up your site key in Settings first");
+  const SK = await import("./site-key.js");
+  const seed = await SK.deriveSiteKeySeed(mat.material, 0, { label: mat.label });
+  try {
+    const key = await SK.siteKeyFromSeed(seed);
+    cacheSiteName(key.ipnsName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+    let cert, sig;
+    if (existing && existing.cert.ipns === key.ipnsName) {
+      cert = existing.cert; sig = existing.sig; // reseal, never extend
+    } else {
+      cert = { v: 1, id: A.hex(A.rand(16)), scope: "site.publish",
+        ipns: key.ipnsName, app, origin, incrementorPub,
+        issuedAt: Date.now(), expiresAt };
+      sig = await D.signCert(key.privateKey, cert);
+    }
+    const sealedLeaf = await sealSiteLeaf(seed, cert, sig, app, sdkReq.vaultPub);
+    const entry = { id: cert.id, app, origin, ipns: cert.ipns,
+      expiresAt: cert.expiresAt, incrementorPub, cert, sig,
+      sealedLeaf, vaultPub: sdkReq.vaultPub || null,
+      custody: session.custody, fid: session.fid };
+    saveSiteDelegationRegistry(
+      registry.filter(x => !(x.app === app && x.origin === origin)).concat(entry));
+    try {
+      await relay("/api/site-delegation", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cert, sig }) });
+    } catch (e) {
+      // The cert signature is the authority and the first publish
+      // intent registers it; a relay hiccup must not fail connect.
+      log("site delegation register failed, will register on first publish: " + e.message);
+    }
+    log("site publishing delegation issued for " + app + " site " + truncSiteName(cert.ipns));
+    return { ipns: cert.ipns, delegation: { cert, sig },
+      expiresAt: cert.expiresAt, sealedLeaf };
+  } finally { seed.fill(0); }
+}
+// Oracle: verify cert + incrementor intent, reserve the sequence
+// with the Worker (revocation + monotonic guard), then sign the
+// IPNS record and croptop-push message with the site key. Plain
+// errors for wrong site, expired, revoked, or bad intent;
+// consent-required only when no leaf can open in this frame.
+async function handleSitePublish(app) {
+  const D = await import("./site-delegation.js");
+  const SK = await import("./site-key.js");
+  const { cid, sequence, intent, intentSig } = sdkReq;
+  if (!intent || intent.cid !== cid || intent.sequence !== sequence)
+    throw new Error("publish intent does not match the content and sequence");
+  try {
+    const now = Date.now();
+    const hits = (JSON.parse(localStorage.getItem("hp-site-rate") || "[]"))
+      .filter(t => now - t < 60000);
+    if (hits.length >= 30) throw new Error("publishing too fast, wait a minute");
+    hits.push(now);
+    localStorage.setItem("hp-site-rate", JSON.stringify(hits));
+  } catch (e) { if (/too fast/.test(e.message)) throw e; }
+  const leaf = await openSiteLeaf(app);
+  if (leaf.error) throw new Error(leaf.error);
+  const cert = leaf.data ? leaf.data.cert
+    : sdkReq.siteDelegation && sdkReq.siteDelegation.cert;
+  const sig = leaf.data ? leaf.data.certSig
+    : sdkReq.siteDelegation && sdkReq.siteDelegation.sig;
+  if (!cert || !sig) {
+    if (SDK_SILENT) throw new Error("consent-required:site-leaf");
+    throw new Error("connect with site.publish permission first");
+  }
+  const origin = callerOrigin();
+  const authError = await D.authorizeIntent({ cert, sig, intent, intentSig,
+    app, origin: origin === "unknown" ? undefined : origin });
+  if (authError) throw new Error(authError);
+  try {
+    await relay("/api/site-publish-intent", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cert, sig, intent, intentSig }) });
+  } catch (e) {
+    throw new Error(/fetch|network/i.test(e.message)
+      ? "could not check site publishing permission, try again" : e.message);
+  }
+  let seed = null;
+  try {
+    let key;
+    if (leaf.data) {
+      seed = D.unb64(leaf.data.seed);
+      if (!seed) throw new Error("site publishing permission is not valid here");
+      key = await SK.siteKeyFromSeed(seed);
+      if (!session || !session.fid)
+        session = { fid: leaf.data.fid, custody: leaf.data.custody };
+    } else {
+      if (SDK_SILENT) throw new Error("consent-required:site-leaf");
+      if (!siteMaterial() && !(await requireCustody()))
+        throw new Error("unlock your account to publish your site, then try again");
+      const mat = siteMaterial();
+      if (!mat) throw new Error("set up your site key in Settings first");
+      key = await SK.deriveSiteKey(mat.material, 0, { label: mat.label });
+    }
+    if (key.ipnsName !== cert.ipns)
+      throw new Error("site publishing permission is for a different site");
+    const time = Math.floor(Date.now() / 1000);
+    const validity = new Date(Date.now() + 30 * 86400e3)
+      .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
+    const record = await SK.signIpnsRecord(key, {
+      value: "/ipfs/" + cid, validity, sequence, ttlNs: 300_000_000_000 });
+    const pushSig = new Uint8Array(await crypto.subtle.sign(
+      { name: "Ed25519" }, key.privateKey,
+      D.croptopPushMessage(cert.ipns, cid, sequence, time)));
+    log("site publish signed for " + app + " sequence " + sequence);
+    return { ipns: cert.ipns, cid, sequence, time,
+      recordB64: D.b64std(SK.ipnsRecordEnvelope(record)),
+      pushSigB64: D.b64std(pushSig), delegationId: cert.id };
+  } finally { if (seed) seed.fill(0); }
+}
+async function revokeSiteDelegations(entries) {
+  const D = await import("./site-delegation.js");
+  const SK = await import("./site-key.js");
+  if (!siteMaterial() && !(await requireCustody()))
+    throw new Error("unlock-required");
+  const mat = siteMaterial();
+  if (!mat) throw new Error("set up your site key in Settings first");
+  const key = await SK.deriveSiteKey(mat.material, 0, { label: mat.label });
+  for (const entry of entries)
+    if (key.ipnsName !== entry.ipns)
+      throw new Error("site publishing permission is for a different account's site");
+  for (const entry of entries) {
+    const revoke = { certId: entry.id, ipns: entry.ipns,
+      time: Math.floor(Date.now() / 1000) };
+    const revokeSig = await D.signRevoke(key.privateKey, revoke);
+    await relay("/api/site-delegation/revoke", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...revoke, revokeSig }) });
+  }
+  const ids = entries.map(x => x.id);
+  saveSiteDelegationRegistry(
+    siteDelegationRegistry().filter(x => !ids.includes(x.id)));
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    for (const k of Object.keys(grants))
+      if (entries.some(x => k.includes("|" + x.app + "|site.publish|")))
+        delete grants[k];
+    localStorage.setItem("hp-grants", JSON.stringify(grants));
+  } catch (e) {}
+  log("site publishing revoked: " + ids.join(", "));
+  return ids;
+}
+async function handleSitePublishRevoke(app) {
+  const origin = callerOrigin();
+  let entries = siteDelegationRegistry()
+    .filter(x => x.app === app && x.origin === origin);
+  if (!entries.length && sdkReq.siteDelegation && sdkReq.siteDelegation.cert) {
+    const cert = sdkReq.siteDelegation.cert;
+    entries = [{ id: cert.id, app, origin: cert.origin, ipns: cert.ipns,
+      cert, sig: sdkReq.siteDelegation.sig }];
+  }
+  if (!entries.length)
+    throw new Error("no site publishing permission for " + app);
+  const confirmKey = entries.map(x => x.id).join(",");
+  if (siteRevokeConfirmedFor !== confirmKey) {
+    const ok = await askConfirm("Stop " + app + " publishing your site (" +
+      truncSiteName(entries[0].ipns) + ")?\n\n" +
+      "It will need your permission again to publish.");
+    if (!ok) throw new Error("user rejected");
+    siteRevokeConfirmedFor = confirmKey;
+  }
+  let ids;
+  try {
+    ids = await revokeSiteDelegations(entries);
+  } catch (e) {
+    if (e.message !== "unlock-required") {
+      siteRevokeConfirmedFor = null;
+      throw e;
+    }
+    // Confirmed already; unlock resumes the revoke without
+    // asking again, same wait as delegation issuance.
+    log("unlock to finish stopping site publishing for " + app);
+    window.__sdkRetry = () => handleSdkReq();
+    siteUnlockWait = true;
+    sdkStage = "passkey";
+    showPanel("stepStart"); showStep();
+    $("otherWays").style.display = "";
+    $("otherWays").open = true;
+    sdkReady();
+    throw new Error("unlock-wait"); // dispatch returns, unlock reruns
+  }
+  siteRevokeConfirmedFor = null;
+  siteUnlockWait = false;
+  return { revoked: true, delegationId: ids[0], delegationIds: ids,
+    ipns: entries[0].ipns, app };
+}
+function renderSiteDelegations() {
+  const el = $("siteDelegationList");
+  if (!el) return;
+  const now = Date.now();
+  const all = siteDelegationRegistry()
+    .filter(x => x.cert && x.cert.expiresAt > now);
+  saveSiteDelegationRegistry(all);
+  const mine = all.filter(x => !session || !x.custody ||
+    !session.custody || x.custody === session.custody);
+  el.innerHTML = "";
+  if (!mine.length) return;
+  const head = document.createElement("p");
+  head.innerHTML = "<b>Site publishing</b>";
+  el.appendChild(head);
+  for (const entry of mine) {
+    const row = document.createElement("div");
+    const text = document.createElement("span");
+    // App and site strings are user-controlled: text, never markup.
+    text.textContent = entry.app + " can publish your site " +
+      truncSiteName(entry.ipns) + " until " +
+      new Date(entry.cert.expiresAt).toLocaleDateString() + " ";
+    const b = document.createElement("button");
+    b.textContent = "Revoke"; b.className = "secondary";
+    b.style.cssText = "width:auto;padding:6px 12px";
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await revokeSiteDelegations([entry]);
+        $("siteDelegationNote").textContent =
+          "Stopped " + entry.app + " publishing your site.";
+      } catch (e) {
+        $("siteDelegationNote").textContent = e.message === "unlock-required"
+          ? "Unlock your account first, then revoke again."
+          : e.message;
+        b.disabled = false;
+      }
+      renderSiteDelegations();
+    };
+    row.append(text, b);
+    el.appendChild(row);
+  }
+}
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
   if (SDK_SILENT) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
@@ -1198,7 +1509,8 @@ async function handleSdkReqInner() {
     showPanel("stepStart"); showStep(); sdkReady();
     return;
   }
-  if ((!session || !session.fid) && !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
+  if ((!session || !session.fid) &&
+      !(SDK_IFRAME && (sdkReq.sealedAppSigner || sdkReq.sealedSiteLeaf))) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
     else { $("statusLine").textContent =
       "Sign in to continue. This browser has no saved Hyperpass session.";
@@ -1206,9 +1518,48 @@ async function handleSdkReqInner() {
     return;
   }
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
+  if (sdkReq.type === "site.publish")
+    return sdkReply(await handleSitePublish(app));
+  if (sdkReq.type === "site.publish.revoke") {
+    if (SDK_SILENT) return sdkReply(null, "consent-required");
+    try { return sdkReply(await handleSitePublishRevoke(app)); }
+    catch (e) {
+      if (e.message === "unlock-wait") return; // no reply yet
+      throw e;
+    }
+  }
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
+    // site.publish is a delegation scope, not a Hypersnap message
+    // type: it never enters TYPE/KEY_ADD and consent names the site.
+    const siteWanted = scopes.includes("site.publish");
+    const incrementorPub = sdkReq.sitePublish && sdkReq.sitePublish.incrementorPub;
+    if (siteWanted) {
+      const D = await import("./site-delegation.js");
+      const pub = D.unb64(incrementorPub);
+      if (!pub || pub.length !== 32)
+        return sdkReply(null, "site.publish needs sitePublish.incrementorPub " +
+          "(base64url Ed25519 public key)");
+    }
+    let siteName = siteWanted ? cachedSiteName() : null;
+    if (siteWanted && !siteName && siteMaterial()) {
+      try {
+        const { deriveSiteName } = await import("./site-key.js");
+        const mat = siteMaterial();
+        siteName = (await deriveSiteName(mat.material, 0,
+          { label: mat.label })).ipnsName;
+        cacheSiteName(siteName, mat.label ? "custody-legacy-v1" : "entropy-v1");
+      } catch (e) {}
+    }
+    if (siteWanted && !siteName) {
+      const known = siteDelegationRegistry().find(x => x.app === app &&
+        x.incrementorPub === incrementorPub && x.cert &&
+        x.cert.expiresAt > Date.now());
+      if (known) siteName = known.ipns;
+    }
     const LABEL = { "cast.publish":"Post casts for you",
+      "site.publish": "Publish your site" +
+        (siteName ? " (" + truncSiteName(siteName) + ")" : ""),
       "cast.recast":"Recast for you",
       "reaction.like":"Like posts for you",
       "reaction.remove":"Remove your likes",
@@ -1219,7 +1570,8 @@ async function handleSdkReqInner() {
     const TYPE = { "cast.publish": 1, "cast.remove": 2, "reaction.like": 3,
       "cast.recast": 3, "reaction.remove": 4, "link.follow": 5,
       "link.unfollow": 6, "profile.update": 11 };
-    const typeScopes = [...new Set(scopes.map(x => TYPE[x]).filter(Boolean))];
+    const hsScopesReq = scopes.filter(x => TYPE[x]);
+    const typeScopes = [...new Set(hsScopesReq.map(x => TYPE[x]))];
     let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
     let cachedSigner = null;
     // Reuse any cached signer whose scopes cover the request. A connect
@@ -1231,7 +1583,7 @@ async function handleSdkReqInner() {
         const k = localStorage.key(i);
         if (!k || !k.startsWith(prefix)) continue;
         const v = JSON.parse(localStorage.getItem(k) || "null");
-        if (v && v.exp > Date.now() && scopes.every(x => (v.scopes || []).includes(x))) {
+        if (v && v.exp > Date.now() && hsScopesReq.every(x => (v.scopes || []).includes(x))) {
           cachedSigner = v; cacheKey = k; break;
         }
       }
@@ -1279,7 +1631,7 @@ async function handleSdkReqInner() {
     // into the signer-renewal consent, which is what double-asked
     // when a parallel connect landed during the rate-limit wait.
     let pendingResume = null;
-    if (scopes.length && !pendingScopes.length && !cachedLive) {
+    if (hsScopesReq.length && !pendingScopes.length && !cachedLive) {
       try {
         const prefix = "hp-app-signer:" + session.custody + ":" +
           callerOrigin() + ":" + app + ":";
@@ -1295,20 +1647,21 @@ async function handleSdkReqInner() {
             .split(",").map(Number).filter(Boolean);
           const pendScopes = Array.isArray(v.scopes) && v.scopes.length
             ? v.scopes.filter(x => TYPE[x])
-            : (typeScopes.every(t => keyTypes.includes(t)) ? scopes : []);
-          if (!scopes.every(x => pendScopes.includes(x))) continue;
+            : (typeScopes.every(t => keyTypes.includes(t)) ? hsScopesReq : []);
+          if (!hsScopesReq.every(x => pendScopes.includes(x))) continue;
           pendingResume = { ...v, key: k, scopes: pendScopes };
           break;
         }
       } catch (e) {}
     }
     if (pendingResume) {
-      chosen = pendingResume.scopes;
+      chosen = [...new Set([...pendingResume.scopes,
+        ...(siteWanted ? ["site.publish"] : [])])];
       chosenDays = pendingResume.days || Math.max(1, Math.ceil(
         (Math.min(...scopeState.map(x => x.exp)) - nowMs) / 86400000));
       log("resuming pending signer for " + app + ", consent already given");
     }
-    const signerRenewal = scopes.length > 0 && !cachedLive && !pendingResume;
+    const signerRenewal = hsScopesReq.length > 0 && !cachedLive && !pendingResume;
     const needsConsent = (!identityValid && !pendingResume) ||
       pendingScopes.length > 0 || signerRenewal;
     if (needsConsent) {
@@ -1381,10 +1734,11 @@ async function handleSdkReqInner() {
     // synchronous storage write as the grants, before KEY_ADD. A
     // parallel connect or a reopened modal then sees valid grants
     // plus this record and resumes instead of re-asking consent.
+    const hsChosen = chosen.filter(x => TYPE[x]);
     let pendingSigner = null, pendingKey = null;
-    if (chosen.length &&
-        !(cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x)))) {
-      const chosenTypes0 = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
+    if (hsChosen.length &&
+        !(cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x)))) {
+      const chosenTypes0 = [...new Set(hsChosen.map(x => TYPE[x]))];
       pendingKey = (pendingResume && pendingResume.key) ||
         "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" +
         app + ":" + chosenTypes0.join(",") + ":pending";
@@ -1397,7 +1751,7 @@ async function handleSdkReqInner() {
       const seedHex = (existing && existing.seed) || A.hex(A.rand(32));
       const pubHex = (existing && existing.pub) ||
         A.hex((await A.signerKeys(A.unhex(seedHex))).pub);
-      pendingSigner = { seed: seedHex, pub: pubHex, scopes: chosen,
+      pendingSigner = { seed: seedHex, pub: pubHex, scopes: hsChosen,
         days: chosenDays,
         grantedAt: (existing && existing.grantedAt) || Date.now(),
         app, origin: callerOrigin(), custody: session.custody,
@@ -1471,19 +1825,15 @@ async function handleSdkReqInner() {
       return { hash: r.hash || A.hex(built.hash), fid: session.fid,
         text: pa.text || undefined };
     };
-    if (chosen.length) {
-      const chosenTypes = [...new Set(chosen.map(x => TYPE[x]).filter(Boolean))];
+    if (hsChosen.length) {
+      const chosenTypes = [...new Set(hsChosen.map(x => TYPE[x]))];
       const chosenKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + chosenTypes.join(",");
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
-      if (cachedLive && chosen.every(x => (cachedSigner.scopes || []).includes(x))) {
+      if (cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x))) {
         log("reusing app signer for " + app);
-        return sdkReply({ fid: session.fid, custody: session.custody,
-          displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
-          verified: !!profile.twitter, app, appSigner: appSignerMeta(cachedSigner),
-          pendingResult: await runPending(cachedSigner),
-          sealedAppSigner: await sealAppSigner(cachedSigner, app, sdkReq.vaultPub) });
-      }
+        appSigner = cachedSigner;
+      } else {
       // Pending signer was prepared and persisted with the grants
       // above, before KEY_ADD. Same seed/pub across every attempt
       // and reopen; consent is never re-asked for it.
@@ -1543,7 +1893,7 @@ async function handleSdkReqInner() {
         // resumable error. The pending record stays, so the next
         // connect resumes here with no consent screen.
         for (let attempt = 0; !landed; attempt++) {
-          const grantExp = Math.min(...chosen.map(x =>
+          const grantExp = Math.min(...hsChosen.map(x =>
             sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
           const ttl = Math.max(60, Math.floor((grantExp - Date.now()) / 1000));
           persistPending({ lastAttemptAt: Date.now(), retryAt: null });
@@ -1571,19 +1921,47 @@ async function handleSdkReqInner() {
       }
       try { localStorage.removeItem(pendingKey); } catch (e) {}
       $("statusLine").textContent = "";
-      const signerExp = Math.min(...chosen.map(x =>
+      const signerExp = Math.min(...hsChosen.map(x =>
         sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
       appSigner = { seed: pendingSigner.seed, pub: pendingSigner.pub,
-        scopes: chosen, exp: signerExp };
+        scopes: hsChosen, exp: signerExp };
       try { localStorage.setItem(chosenKey, JSON.stringify(appSigner));
         const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
         labels[appSigner.pub] = app + " app signer \u00b7 " + new Date().toLocaleDateString();
         localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
       } catch (e) {}
+      }
     }
+    let sitePublish = null;
+    if (chosen.includes("site.publish")) {
+      try {
+        sitePublish = await issueSiteDelegation(app, incrementorPub,
+          sdkGrantExpiry(app, "site.publish") ||
+            Date.now() + chosenDays * 86400000);
+      } catch (e) {
+        if (e.message !== "unlock-required") throw e;
+        // Consent and grants are already saved; unlock (passkey,
+        // passphrase, or recovery code) resumes here without
+        // re-asking, same as the KEY_ADD custody wait.
+        log("unlock to finish allowing site publishing for " + app);
+        window.__sdkRetry = () => handleSdkReq();
+        siteUnlockWait = true;
+        sdkStage = "passkey";
+        showPanel("stepStart"); showStep();
+        // A passkey without PRF cannot open the bundle; the
+        // recovery code and passphrase paths must stay reachable
+        // here or the consent the user just gave dead-ends.
+        $("otherWays").style.display = "";
+        $("otherWays").open = true;
+        sdkReady();
+        return;
+      }
+    }
+    siteUnlockWait = false;
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
       verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner),
+      sitePublish: sitePublish || undefined,
       pendingResult: await runPending(appSigner),
       sealedAppSigner: await sealAppSigner(appSigner, app, sdkReq.vaultPub) });
   }
@@ -1720,7 +2098,8 @@ function showStep() {
   $("unlock").className = (choosingAny || creating || !known) ? "secondary" : "";
   $("haveElsewhere").style.display = (known || creating) ? "none" : "";
   $("otherWays").style.display =
-    (sdkReq && sdkStage !== "account-options") || creating || choosingAny
+    ((sdkReq && sdkStage !== "account-options" && !siteUnlockWait) ||
+     creating || choosingAny)
     ? "none" : "";
   $("otherWays").querySelector("summary").textContent =
     choosingAny ? "Recover account" : "Other ways in";
@@ -1781,7 +2160,9 @@ function showStep() {
   // chooser (account rows say it) or create intent (intro says it).
   $("statusLine").style.display =
     (!session || choosingAny || creating || stage === "stepKeys") ? "none" : "";
-  $("statusLine").textContent = !session ? ""
+  $("statusLine").textContent = siteUnlockWait
+    ? "Unlock your account to finish. Your permission is already saved."
+    : !session ? ""
     : !session.fid ? "Keys ready. One step left: register."
     : "Signed in as " + accountName({ fid: session.fid }) +
       " · FID " + session.fid;
@@ -3163,6 +3544,7 @@ document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
 if (location.hash.includes("account=1"))
   document.querySelectorAll(".backHome").forEach(b => b.style.display = "none");
 async function loadSigners() {
+  renderSiteDelegations();
   const el = $("signerList"); if (!el) return;
   if (!session || !session.fid) {
     el.textContent = "Unlock your account to see permissions.";
