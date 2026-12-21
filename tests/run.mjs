@@ -125,8 +125,12 @@ const server = http.createServer((req, res) => {
     });
   }
   if (u.pathname === "/v1/userDataByFid")
-    return json({ messages: [{ data: { userDataBody:
-      { type: "USER_DATA_TYPE_DISPLAY", value: "Old Name" } } }] });
+    return json({ messages: [
+      { data: { userDataBody:
+        { type: "USER_DATA_TYPE_DISPLAY", value: "Old Name" } } },
+      ...(state.profileUrl ? [{ data: { userDataBody:
+        { type: "USER_DATA_TYPE_URL", value: state.profileUrl } } }] : []),
+    ] });
   if (u.pathname.startsWith("/v1/")) return json({ messages: [] });
   let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
   if (fs.existsSync(f) && fs.statSync(f).isDirectory())
@@ -1103,22 +1107,37 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("profile settings rejects broken picture link",
     /did not load as a picture/.test(broken) &&
     state.submits.length === submitsBefore, broken);
+  const invalidUrl = await pP.evaluate(async () => {
+    document.getElementById("settingsPfpUrl").value = "";
+    document.getElementById("settingsProfileUrlInput").value =
+      "http://example.com";
+    await saveProfileSettings();
+    return document.getElementById("settingsProfileNote").textContent;
+  });
+  check("profile link rejects non-https",
+    /Profile link must start with https/.test(invalidUrl) &&
+    state.submits.length === submitsBefore, invalidUrl);
+  state.profileUrl = "https://k51example.crop.top/";
   const saved = await pP.evaluate(async () => {
     checkPfpImage = async () => true;
     document.getElementById("settingsDisplayName").value = "New Name";
     document.getElementById("settingsPfpUrl").value = "https://example.com/me.png";
+    document.getElementById("settingsProfileUrlInput").value =
+      "https://k51example.crop.top/";
     await saveProfileSettings();
     await new Promise(r => setTimeout(r, 300));
     return { note: document.getElementById("settingsProfileNote").textContent,
       msgs: window.__profileMsgs,
       cached: JSON.parse(localStorage.getItem("hp-profiles") || "{}")["4294967999"] };
   });
-  check("profile settings save submits name+picture USER_DATA",
-    /Profile saved/.test(saved.note) &&
-    state.submits.length === submitsBefore + 2, saved.note);
+  check("profile settings save submits name+picture+link USER_DATA, node readback verified",
+    /Profile link saved and verified/.test(saved.note) &&
+    state.submits.length === submitsBefore + 3, saved.note);
   check("profile settings updates cache + notifies host",
     saved.cached && saved.cached.display === "New Name" &&
-    saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name",
+    saved.cached.url === "https://k51example.crop.top/" &&
+    saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name" &&
+    saved.msgs[0].url === "https://k51example.crop.top/",
     JSON.stringify(saved));
   // Avatar tap opens picture editor; URL hidden until then.
   const editorBefore = await pP.evaluate(() => ({
@@ -1248,7 +1267,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   check("settings backup idle: one primary, adopt secondary, rest disclosed",
     backupIdle.primary && backupIdle.primaryClass === "" &&
-    backupIdle.primaryText === "Save site key" && backupIdle.adopt &&
+    backupIdle.primaryText === "Save site key" && !backupIdle.adopt &&
     backupIdle.adoptClass === "secondary" &&
     backupIdle.moreSummary === "More backup options" && !backupIdle.moreOpen &&
     backupIdle.choice === "none" && backupIdle.hidden.length === 7 &&
@@ -1267,9 +1286,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("save site key opens copy/txt choice inside one flow",
     saveChoice.choice !== "none" && saveChoice.expanded === "true" &&
     saveChoice.copy && saveChoice.txt, JSON.stringify(saveChoice));
-  await pP.click("#settingsAdoptOpen");
-  const keyHelp = await pP.evaluate(() =>
-    document.getElementById("settingsAdoptHelp").innerText);
+  const keyHelp = await pP.evaluate(() => {
+    document.getElementById("settingsAdoptOpen").click();
+    return document.getElementById("settingsAdoptHelp").textContent; });
   check("adopt instructions disclosure: all three lines, BEGIN/END, kubo error, CLI file",
     /all three lines/.test(keyHelp) && /BEGIN and END/.test(keyHelp) &&
     /not an ed25519 kubo key file/.test(keyHelp) &&
@@ -1344,10 +1363,19 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       saveClass: document.getElementById("settingsSaveSiteKey").className,
       label: document.getElementById("settingsSiteState").textContent,
       labelVis: document.getElementById("settingsSiteState").checkVisibility(),
-      markVis: document.getElementById("settingsMarkAdopted").checkVisibility(),
+      markVis: !!document.getElementById("settingsMarkAdopted"),
       linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
       exportInMore: document.getElementById("settingsSaveSiteKeyChoice")
         .parentElement.id === "settingsMoreBackup",
+      backupInSite: document.getElementById("settingsSite")
+        .contains(document.getElementById("settingsBackupRow")),
+      backupOpen: document.getElementById("settingsBackupDetails").open,
+      backupIndent: document.getElementById("settingsBackupRow")
+        .style.marginLeft,
+      setProfileUrl: document.getElementById("settingsMoreBackup")
+        .contains(document.getElementById("settingsSetProfileUrl")),
+      profileUrlText: document.getElementById("settingsProfileUrl")
+        .textContent,
       note: document.getElementById("settingsSiteNote").textContent }));
     const setRecord = (seq, cid) => pP.evaluate(({ seq, cid }) => {
       siteRecord = { sequence: seq, value: "/ipfs/" + cid };
@@ -1359,9 +1387,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     });
     await setRecord(1, HELLO);
     const starter = await probeState();
-    check("adopted state starter+no backup: Save site key primary",
+    check("adopted state starter+no backup: Save site key primary, Backup open under Site",
       starter.save && starter.saveClass === "" && !starter.labelVis &&
-      starter.markVis && starter.linkVis && !starter.exportInMore,
+      !starter.markVis && starter.linkVis && !starter.exportInMore &&
+      starter.backupInSite && starter.backupOpen &&
+      starter.backupIndent === "16px" && starter.setProfileUrl &&
+      starter.profileUrlText === "https://k51example.crop.top/",
       JSON.stringify(starter));
     await pP.evaluate(() => {
       localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999,
@@ -1369,31 +1400,55 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         backup: { completedAt: new Date().toISOString(), pemDone: true } }));
       renderSettingsSite();
     });
+    await pP.evaluate(() => { document.activeElement.blur();
+      document.getElementById("settingsBackupDetails")
+        .dataset.hidePrimary = ""; renderSettingsSite(); });
     const backedUp = await probeState();
-    check("adopted state backup done: site primary, export in More, no adopted claim",
+    check("adopted state backup done: site primary, Backup collapsed under Site, no adopted claim",
       !backedUp.save && backedUp.linkVis &&
-      backedUp.exportInMore && !backedUp.labelVis,
+      backedUp.exportInMore && !backedUp.labelVis &&
+      backedUp.backupInSite && !backedUp.backupOpen,
       JSON.stringify(backedUp));
     await pP.evaluate(() => {
       localStorage.removeItem("hs-auth-v1");
       localStorage.removeItem("hp-site-state");
     });
     await setRecord(1, HELLO);
+    // Live-derived updated signal: host bound (published from
+    // Croptop), memory only, no stored starter baseline.
+    await pP.evaluate(() => {
+      const name = document.getElementById("settingsSiteLink").href
+        .match(/k51[a-z0-9]+/)[0];
+      siteHostBoundFor = name; siteHostBound = true;
+    });
     await setRecord(2, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi");
+    await pP.evaluate(() => { document.activeElement.blur();
+      document.getElementById("settingsBackupDetails")
+        .dataset.hidePrimary = ""; renderSettingsSite(); });
     const advanced = await probeState();
     check("adopted state sequence advanced: Site updated since starter, never Adopted",
       advanced.label === "Site updated since starter" && advanced.labelVis &&
-      !advanced.save && advanced.exportInMore &&
+      !advanced.save && advanced.exportInMore && !advanced.backupOpen &&
       /cannot tell/.test(advanced.note), JSON.stringify(advanced));
-    await pP.click("#settingsMarkAdopted");
+    // Legacy local mark only; no prominent adopt CTA in UI.
+    await pP.evaluate(() => {
+      const name = document.getElementById("settingsSiteLink").href
+        .match(/k51[a-z0-9]+/)[0];
+      saveSiteState(name, { markedAdoptedAt: Date.now() });
+      document.activeElement.blur();
+      document.getElementById("settingsBackupDetails")
+        .dataset.hidePrimary = "";
+      renderSettingsSite();
+    });
     const marked = await probeState();
     const persisted = await pP.evaluate(() =>
       JSON.parse(localStorage.getItem("hp-site-state") || "{}"));
     check("adopted state user marked: You marked adopted, persisted per site/FID",
       marked.label === "You marked adopted" && !marked.markVis &&
-      !marked.save && Object.keys(persisted).some(k =>
+      !marked.save && !marked.backupOpen &&
+      Object.keys(persisted).some(k =>
         k.startsWith("4294967999|k51") && persisted[k].markedAdoptedAt &&
-        persisted[k].starterCid),
+        !persisted[k].starterCid && !persisted[k].starterSequence),
       JSON.stringify({ marked, keys: Object.keys(persisted) }));
     await pP.evaluate(() => {
       localStorage.removeItem("hp-site-state");
@@ -2052,6 +2107,160 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.submitPlan = []; state.retryAfterSec = 1; state.signers = [];
   stopSampler = true; await samplerLoop;
   await pDC.close();
+}
+
+{ // Permissions loop (2026-12-21, your-site Lola FID 460): consent
+  // granted, then auth-origin partitioned storage loses grants /
+  // signer cache / session (cross-origin iframe jar). The app still
+  // holds the sealed signer leaf proving that consent. Reconnect
+  // with the same scopes must be silent, no modal, no KEY_ADD.
+  // Adding one new scope asks only that scope, granted row locked
+  // Already allowed. Then subsequent connect silent again.
+  const pL = await ctx.newPage();
+  pL.on("pageerror", e => { console.log("PAGEERROR loop", e.message); failures++; });
+  await pL.goto(base + "/sdk-demo.html");
+  await pL.waitForTimeout(500);
+  const savedAuth = await pL.evaluate(() => {
+    const sess = JSON.parse(localStorage.getItem("hs-session") || "null");
+    if (sess && !sess.fid) { sess.fid = 4294967999;
+      localStorage.setItem("hs-session", JSON.stringify(sess)); }
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    return { session: localStorage.getItem("hs-session"),
+      grants: localStorage.getItem("hp-grants") };
+  });
+  const loopFrame = async () => {
+    for (const fr of pL.frames().filter(fr => fr.url().includes("/auth"))) {
+      const inOverlay = await fr.evaluate(() =>
+        window.frameElement && window.frameElement.closest(
+          "[data-hyperpass-overlay]") !== null).catch(() => false);
+      if (inOverlay) return fr;
+    }
+    return null;
+  };
+  const startConnect = scopes => pL.evaluate(sc => {
+    window.__loop = { done: false, result: null };
+    Hyperpass.connect({ app: "permissions-loop-test", scopes: sc })
+      .then(id => { window.__loop.done = true;
+        window.__loop.result = { fid: id.fid,
+          pub: id.appSigner && id.appSigner.pub,
+          scopes: id.appSigner && id.appSigner.scopes }; },
+        e => { window.__loop.done = true;
+          window.__loop.result = { error: e.message }; });
+  }, scopes);
+  const watchConnect = async ms => {
+    let overlaySeen = false, rows = [], yesText = "";
+    for (let i = 0; i < ms / 200; i++) {
+      const st = await pL.evaluate(() => {
+        const o = document.querySelector("[data-hyperpass-overlay]");
+        return { done: window.__loop.done, result: window.__loop.result,
+          overlay: Boolean(o) &&
+            getComputedStyle(o).visibility !== "hidden" };
+      });
+      if (st.overlay) {
+        overlaySeen = true;
+        const f = await loopFrame();
+        if (f) {
+          const info = await f.evaluate(() => ({
+            rows: [...document.querySelectorAll("#confirmScopes label")]
+              .map(r => r.textContent.replace(/\s+/g, " ")),
+            yes: document.getElementById("confirmYes").textContent,
+            box: document.getElementById("confirmBox").style.display,
+          })).catch(() => null);
+          if (info && info.box !== "none") { rows = info.rows; yesText = info.yes; }
+        }
+      }
+      if (st.done) return { ...st, overlaySeen, rows, yesText };
+      if (overlaySeen && rows.length) return { ...st, overlaySeen, rows, yesText };
+      await pL.waitForTimeout(200);
+    }
+    const st = await pL.evaluate(() => ({ done: window.__loop.done,
+      result: window.__loop.result }));
+    return { ...st, overlaySeen, rows, yesText };
+  };
+  const wipeAuthJar = () => pL.evaluate(() => {
+    localStorage.removeItem("hp-grants");
+    localStorage.removeItem("hs-session");
+    for (const k of Object.keys(localStorage))
+      if (k.startsWith("hp-app-signer:")) localStorage.removeItem(k);
+  });
+  const armLoopCustody = async () => {
+    const f = await loopFrame();
+    if (f) await f.evaluate(() => {
+      if (session && !session.custodyPriv) session.custodyPriv = A.rand(32);
+    }).catch(() => {});
+    return f;
+  };
+  state.signers = []; state.submitPlan = [];
+  const submitsLoop0 = state.directSubmits.length;
+  await startConnect(["cast.publish"]);
+  const first = await watchConnect(15000);
+  check("permissions loop: first connect asks consent once",
+    first.overlaySeen && first.rows.length === 1, JSON.stringify(first.rows));
+  const f1 = await armLoopCustody();
+  if (f1) await f1.evaluate(() =>
+    document.getElementById("confirmYes").click());
+  const firstDone = await watchConnect(15000);
+  check("permissions loop: first connect grants cast.publish",
+    firstDone.done && firstDone.result && firstDone.result.pub &&
+    firstDone.result.scopes.includes("cast.publish"),
+    JSON.stringify(firstDone.result));
+  if (firstDone.result && firstDone.result.pub)
+    state.signers = [{ key: firstDone.result.pub, scopes: [1],
+      expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  // Partitioned jar loss: grants, signer cache, session gone on the
+  // auth origin. Sealed leaf in app storage is the consent proof.
+  await wipeAuthJar();
+  const submitsLoop1 = state.directSubmits.length;
+  await startConnect(["cast.publish"]);
+  const second = await watchConnect(8000);
+  check("permissions loop: reconnect same scopes silent, no modal",
+    second.done && !second.overlaySeen && second.result &&
+    String(second.result.fid) === "4294967999", JSON.stringify(second));
+  check("permissions loop: reconnect mints no new signer",
+    state.directSubmits.length === submitsLoop1,
+    (state.directSubmits.length - submitsLoop1) + " submits");
+  if (!second.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  // One new scope beside the granted one.
+  await wipeAuthJar();
+  await startConnect(["cast.publish", "reaction.like"]);
+  const third = await watchConnect(15000);
+  check("permissions loop: new scope only, granted row Already allowed",
+    third.overlaySeen && third.rows.length === 2 &&
+    third.rows.some(r => r.includes("Post casts") &&
+      r.includes("Already allowed")) &&
+    third.rows.some(r => r.includes("Like posts") &&
+      !r.includes("Already allowed")) && third.yesText === "Allow",
+    JSON.stringify(third.rows) + " yes=" + third.yesText);
+  const f3 = await armLoopCustody();
+  if (f3) await f3.evaluate(() =>
+    document.getElementById("confirmYes").click());
+  const thirdDone = await watchConnect(15000);
+  check("permissions loop: new scope grant covers both scopes",
+    thirdDone.done && thirdDone.result && thirdDone.result.pub &&
+    thirdDone.result.scopes.includes("cast.publish") &&
+    thirdDone.result.scopes.includes("reaction.like"),
+    JSON.stringify(thirdDone.result));
+  if (thirdDone.result && thirdDone.result.pub)
+    state.signers = [{ key: thirdDone.result.pub, scopes: [1, 3],
+      expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
+  await wipeAuthJar();
+  const submitsLoop2 = state.directSubmits.length;
+  await startConnect(["cast.publish", "reaction.like"]);
+  const fourth = await watchConnect(8000);
+  check("permissions loop: subsequent connect silent, no KEY_ADD",
+    fourth.done && !fourth.overlaySeen && fourth.result &&
+    String(fourth.result.fid) === "4294967999" &&
+    state.directSubmits.length === submitsLoop2,
+    JSON.stringify(fourth));
+  if (!fourth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  await pL.evaluate(saved => {
+    if (saved.session) localStorage.setItem("hs-session", saved.session);
+    if (saved.grants) localStorage.setItem("hp-grants", saved.grants);
+    else localStorage.removeItem("hp-grants");
+  }, savedAuth);
+  state.signers = [];
+  await pL.close();
 }
 
 { // Site composer hosted same-origin: page + modules load, sign-in

@@ -277,6 +277,16 @@ no server record, anyone can re-check it.</p>
 <span id="settingsSignedIn" role="status" aria-label="Signed in" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--hp-muted)"><span aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:var(--hp-ok);display:inline-block"></span>Signed in</span>
 <span id="settingsProfileFid" style="display:block;font-size:12px;color:var(--hp-muted)"></span></span>
 </div>
+<button type="button" id="settingsUrlBtn" class="nameEdit" aria-label="Change profile link" aria-expanded="false" aria-controls="settingsUrlEditor" style="display:block;margin:2px 0 6px;color:var(--hp-accent,#0b57d0);font-size:14px;overflow-wrap:anywhere;text-align:left"><span id="settingsProfileUrl">Add a link</span></button>
+<div id="settingsUrlEditor" style="display:none">
+<label for="settingsProfileUrlInput">Profile link</label>
+<input id="settingsProfileUrlInput" placeholder="https://example.com" maxlength="256" autocomplete="off" inputmode="url">
+<p style="font-size:13px;color:var(--hp-muted)">Any https link. Your site address works here; apps can find your site from your FID.</p>
+<div class="row">
+<button id="settingsUrlRemove" class="secondary">Remove link</button>
+<button id="settingsUrlCancel" class="secondary">Cancel</button>
+</div>
+</div>
 <div id="settingsNameEditor" style="display:none">
 <label for="settingsDisplayName">Display name</label>
 <input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
@@ -305,10 +315,8 @@ no server record, anyone can re-check it.</p>
 <button id="settingsPublishSite" style="display:none">Publish hello page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
-<button id="settingsMarkAdopted" class="secondary" style="display:none">I adopted it in Croptop</button>
-</div>
-<div id="settingsBackupRow" class="settingsSection">
-<h2>Backup</h2>
+<div id="settingsBackupRow" style="margin-left:16px;padding-left:14px;border-left:2px solid var(--hp-border)">
+<details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
 <p id="settingsBackupIntro">Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
 <button id="settingsSaveSiteKey" aria-expanded="false">Save site key</button>
 <div id="settingsSaveSiteKeyChoice" style="display:none">
@@ -316,12 +324,13 @@ no server record, anyone can re-check it.</p>
 <button id="settingsCopySiteKey" class="secondary">Copy site key</button>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 </div>
+<details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
+<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
 <button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
 <div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop console adopt, use Copy site key above and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
+<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
 <p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
 </div>
-<details id="settingsMoreBackup"><summary><b>More backup options</b></summary>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
@@ -337,6 +346,8 @@ no server record, anyone can re-check it.</p>
 <div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 </details>
 <p id="settingsBackupNote" aria-live="polite"></p>
+</details>
+</div>
 </div>
 <div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div>
@@ -400,7 +411,7 @@ The passphrase is never sent to the server.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-0810";
+const APP_VERSION = "v2026.12.21-0833";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1064,7 +1075,7 @@ async function openSealedAppSigner(app, scope) {
     if (data.app !== app ||
         callerOrigin() === "unknown" || data.origin !== callerOrigin() ||
         data.exp < Date.now() ||
-        !(data.scopes || []).includes(scope)) {
+        (scope && !(data.scopes || []).includes(scope))) {
       vaultReason = "sealed-rejected app=" + data.app + "/" + app + " origin=" + data.origin + "/" + callerOrigin() + " scopes=" + data.scopes;
       log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +
         " here=" + callerOrigin() + " exp=" + data.exp + " scopes=" + data.scopes);
@@ -1081,7 +1092,8 @@ async function openSealedAppSigner(app, scope) {
       // authoritative at submit time.
       log("vault: signer liveness check failed, trusting sealed signer");
     }
-    return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid, custody: data.custody };
+    return { seed: A.unhex(data.seed), pub: A.unhex(data.pub), fid: data.fid,
+      custody: data.custody, scopes: data.scopes || [], exp: data.exp };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
 // Site-publish delegation (scope site.publish). Not a Hypersnap
@@ -1614,9 +1626,12 @@ let helloWaited = false;
 async function handleSdkReq() {
   if (sdkHandling) return;
   sdkHandling = true;
-  // Silent vault frame: give the host hello a brief window to land
-  // so origin binding uses the proven origin, not the referrer.
-  if (SDK_SILENT && sdkReq && !provenOrigin && !helloWaited) {
+  // Give the host hello a brief window to land so origin binding
+  // uses the proven origin, not the referrer. Interactive modal
+  // too: grant checks before hello read a different grant key
+  // (referrer/unknown) than the write after consent (proven),
+  // which re-asked every scope on the next connect.
+  if (sdkReq && !provenOrigin && !helloWaited) {
     helloWaited = true;
     await Promise.race([
       new Promise(r => { helloResolve = r; }),
@@ -1734,12 +1749,42 @@ async function handleSdkReqInner() {
       "link.unfollow": 6, "profile.update": 11 };
     const hsScopesReq = scopes.filter(x => TYPE[x]);
     const typeScopes = [...new Set(hsScopesReq.map(x => TYPE[x]))];
+    // Sealed leaf = prior consent proof held by the app. Auth-origin
+    // partitioned storage can lose grants/signer cache/session
+    // between visits (cross-origin iframe jar); the leaf survives
+    // in app storage. If it opens here (app + proven origin bound,
+    // signer live on node), heal grants from it and reuse its
+    // signer: same scopes reconnect silently, one new scope asks
+    // only that scope with granted rows locked Already allowed.
+    // Explicit chooser/create prompts never shortcut.
+    let leafSigner = null;
+    if (sdkReq.sealedAppSigner && !sdkReq.prompt) {
+      const leaf = await openSealedAppSigner(app, null);
+      if (leaf && leaf.scopes.length) {
+        session = { fid: leaf.fid, custody: leaf.custody };
+        leafSigner = { seed: A.hex(leaf.seed), pub: A.hex(leaf.pub),
+          scopes: leaf.scopes, exp: leaf.exp };
+        try {
+          const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+          for (const scope of ["identity.read", ...leaf.scopes]) {
+            const k = sdkGrantKey(app, scope);
+            if (!(grants[k] > Date.now())) grants[k] = leaf.exp;
+          }
+          localStorage.setItem("hp-grants", JSON.stringify(grants));
+        } catch (e) {}
+        log("sealed leaf consent proof for " + app +
+          " scopes " + leaf.scopes.join(","));
+      }
+    }
     let cacheKey = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":" + typeScopes.join(",");
-    let cachedSigner = null;
+    // Leaf signer already proved live in openSealedAppSigner.
+    let cachedSigner = leafSigner &&
+      hsScopesReq.every(x => leafSigner.scopes.includes(x))
+      ? leafSigner : null;
     // Reuse any cached signer whose scopes cover the request. A connect
     // asking only cast.publish must not re-consent because the live
     // signer was issued for cast+like+follow.
-    try {
+    if (!cachedSigner) try {
       const prefix = "hp-app-signer:" + session.custody + ":" + callerOrigin() + ":" + app + ":";
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -1750,9 +1795,11 @@ async function handleSdkReqInner() {
         }
       }
     } catch (e) {}
-    let cachedLive = false;
-    let signerState = cachedSigner ? "expiring" : "none";
-    if (cachedSigner && cachedSigner.exp > Date.now() + 300000) {
+    let cachedLive = cachedSigner === leafSigner && !!leafSigner;
+    let signerState = cachedLive ? "live"
+      : cachedSigner ? "expiring" : "none";
+    if (!cachedLive && cachedSigner &&
+        cachedSigner.exp > Date.now() + 300000) {
       try {
         const live = (await readSigners(session.fid)).signers || [];
         cachedLive = live.some(x => x.key === cachedSigner.pub &&
@@ -2121,7 +2168,8 @@ async function handleSdkReqInner() {
     }
     siteUnlockWait = false;
     return sdkReply({ fid: session.fid, custody: session.custody,
-      displayName: profile.display || null, pfp: profile.pfp || null, handle: profile.twitter || null,
+      displayName: profile.display || null, pfp: profile.pfp || null,
+      url: profile.url || null, handle: profile.twitter || null,
       verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner),
       sitePublish: sitePublish || undefined,
       pendingResult: await runPending(appSigner),
@@ -2369,7 +2417,7 @@ function currentProfile() {
     return profileSettingsLoaded;
   const cached = session && session.fid ? cachedProfile(session.fid) : null;
   return cached ? { fid: session.fid, display: cached.display || "",
-    pfp: cached.pfp || "" } : null;
+    pfp: cached.pfp || "", url: cached.url || "" } : null;
 }
 function profileCompleteNow() {
   const profile = currentProfile();
@@ -2470,7 +2518,23 @@ function validPfpUrl(value) {
   if (u.username || u.password) return "Picture URL must not contain a login.";
   return null;
 }
+// Profile link: Hypersnap USER_DATA_TYPE_URL (5), the FID phone-book
+// pointer. Resolver-agnostic https URL: Croptop/IPFS site today,
+// QNS or any host later, no storage migration. See
+// docs/site-resolver.md.
+function validProfileUrl(value) {
+  if (!value) return null;
+  if (value.length > 256) return "Profile link is too long.";
+  let u;
+  try { u = new URL(value); } catch (e) { return "That profile link does not look like a link."; }
+  if (u.protocol !== "https:") return "Profile link must start with https://";
+  if (u.username || u.password) return "Profile link must not contain a login.";
+  if (!u.hostname.includes(".")) return "Profile link needs a real host name.";
+  return null;
+}
 function updateProfilePreview() {
+  const url = $("settingsProfileUrlInput").value.trim();
+  $("settingsProfileUrl").textContent = url || "Add a link";
   $("settingsPfpRemove").textContent =
     $("settingsPfpUrl").value.trim() || profileSettingsLoaded?.pfp
       ? "Remove picture" : "Use initials";
@@ -2499,10 +2563,14 @@ function renderProfileSettings(profile) {
   if (!sameAccount || !profileSettingsDirty) {
     $("settingsDisplayName").value = profile.display || "";
     $("settingsPfpUrl").value = profile.pfp || "";
+    if (profile.url !== undefined)
+      $("settingsProfileUrlInput").value = profile.url || "";
     profileSettingsDirty = false;
   }
   profileSettingsLoaded = { fid: session.fid,
-    display: profile.display || "", pfp: profile.pfp || "" };
+    display: profile.display || "", pfp: profile.pfp || "",
+    url: profile.url !== undefined ? profile.url || ""
+      : (profileSettingsLoaded && profileSettingsLoaded.url) || "" };
   updateProfilePreview();
 }
 function checkPfpImage(url) {
@@ -2521,15 +2589,20 @@ async function saveProfileSettings() {
   if (!session || !session.fid) return fail("Unlock your account first, then save your profile.");
   const name = $("settingsDisplayName").value.trim();
   const pfp = $("settingsPfpUrl").value.trim();
+  const url = $("settingsProfileUrlInput").value.trim();
   if (!name) return fail("Display name can't be empty.");
   if (name.length > 32) return fail("Display name must be 32 characters or less.");
   if (/[\u0000-\u001f\u007f]/.test(name)) return fail("Display name has characters that can't be saved.");
   const pfpError = validPfpUrl(pfp);
   if (pfpError) return fail(pfpError);
-  const loaded = profileSettingsLoaded || { display: "", pfp: "" };
+  const urlError = validProfileUrl(url);
+  if (urlError) return fail(urlError);
+  const loaded = profileSettingsLoaded || { display: "", pfp: "", url: "" };
   const fields = [];
   if (name !== loaded.display) fields.push([2, name, "display name"]);
   if (pfp !== loaded.pfp) fields.push([1, pfp, pfp ? "profile picture" : "picture removal"]);
+  if (url !== (loaded.url || ""))
+    fields.push([5, url, url ? "profile link" : "profile link removal"]);
   if (!fields.length) {
     if (!pfp && settingsInitialsChoice) {
       markProfileComplete(name, "initials");
@@ -2578,7 +2651,7 @@ async function saveProfileSettings() {
       log("profile settings saved " + label);
       await sleep(1100);
     }
-    profileSettingsLoaded = { fid: session.fid, display: name, pfp };
+    profileSettingsLoaded = { fid: session.fid, display: name, pfp, url };
     profileSettingsDirty = false;
     if (pfp) markProfileComplete(name, "url");
     else if (settingsInitialsChoice || profileChoice(session.fid))
@@ -2586,18 +2659,34 @@ async function saveProfileSettings() {
     else profileDone = false;
     settingsInitialsChoice = false;
     const cached = cachedProfile(session.fid) || {};
-    rememberProfile(session.fid, { ...cached, display: name, pfp: pfp || null });
+    rememberProfile(session.fid, { ...cached, display: name,
+      pfp: pfp || null, url: url || null });
     updateProfilePreview();
     note.textContent = profileDone
       ? "Profile saved. Apps may take a moment to show it."
       : "Profile saved. Choose a picture or initials before creating your site.";
     const msg = { type: "hyperpass-profile-updated", fid: session.fid,
-      displayName: name, pfp: pfp || null };
+      displayName: name, pfp: pfp || null, url: url || null };
     try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
     try { if (window.opener) window.opener.postMessage(msg, "*"); } catch (e) {}
     try { window.postMessage(msg, location.origin); } catch (e) {}
-    // No immediate node re-read: it can lag the submit and would
-    // clobber the just-saved cache with the old profile.
+    // Node readback for the profile link only: poll briefly, never
+    // clobber cache with a lagging read. Name/picture keep the
+    // no-reread rule for the same lag reason.
+    if (fields.some(f => f[0] === 5)) {
+      let verified = false;
+      for (let i = 0; i < 4 && !verified; i++) {
+        await sleep(700);
+        try {
+          const r = await nodeProfile(session.fid);
+          verified = ((r.profile && r.profile.url) || "") === url;
+        } catch (e) {}
+      }
+      note.textContent = verified
+        ? "Profile link saved and verified on Hypersnap."
+        : "Profile link saved. Apps may take a moment to show it.";
+      renderSettingsSite();
+    }
   } catch (e) {
     fail("Profile could not be saved: " + String(e.message || e).slice(0, 160));
   } finally { btn.disabled = false; }
@@ -2644,6 +2733,10 @@ function isLegacyHelloRecord() {
 }
 let pairingReq = null;
 let siteNameFor = null, siteRecord = null, siteRecordError = false;
+// Live host-bound signal, memory only: bound=true means the site
+// was published from Croptop (ML-DSA co-signer). Derived per
+// render from /api/host-keys, never stored, never sent anywhere.
+let siteHostBoundFor = null, siteHostBound = null;
 const LEGACY_SITE_LABEL = "hyperpass/site/ipns/legacy-custody/v1/0";
 function cachedSiteName() {
   if (!session) return null;
@@ -2717,8 +2810,17 @@ function siteStateKey(name) {
   return (session && session.fid || "") + "|" + name;
 }
 function loadSiteState(name) {
-  try { return (JSON.parse(localStorage.getItem("hp-site-state") || "{}"))
-    [siteStateKey(name)] || {}; } catch (e) { return {}; }
+  try {
+    const st = (JSON.parse(localStorage.getItem("hp-site-state") || "{}"))
+      [siteStateKey(name)] || {};
+    // Privacy minimization: only local user-action timestamps are
+    // kept (marked adopted, site key saved). Starter CID/sequence
+    // baselines from older builds are dropped, not read: updated
+    // state is derived live from the host/record instead, and no
+    // other-app info is stored server-side.
+    delete st.starterCid; delete st.starterSequence;
+    return st;
+  } catch (e) { return {}; }
 }
 function saveSiteState(name, patch) {
   const all = (() => { try {
@@ -2735,14 +2837,15 @@ function siteRecordCid() {
     ? String(siteRecord.value).replace(/^\/ipfs\//, "") : null;
 }
 function siteSignals(name) {
-  let st = loadSiteState(name);
-  if (siteRecord && isHelloRecord() && !st.starterCid)
-    st = saveSiteState(name, { starterSequence: siteRecord.sequence || 0,
-      starterCid: siteRecordCid() });
-  const cid = siteRecordCid();
-  const updated = !!(siteRecord && st.starterCid &&
-    ((siteRecord.sequence || 0) > (st.starterSequence || 0) ||
-     (cid && cid !== st.starterCid)));
+  const st = loadSiteState(name);
+  // Derived live, not stored: host says bound (published from
+  // Croptop), or the public record no longer points at the hello
+  // starter and the user already saved the site key. Sequence/CID
+  // come from the signed public record read this render.
+  const updated = !!(siteRecord &&
+    ((siteHostBoundFor === name && siteHostBound === true) ||
+     (!isHelloRecord() && st.siteKeySavedAt &&
+      (siteRecord.sequence || 0) > 1)));
   const rec = load();
   const backupDone = !!(st.siteKeySavedAt ||
     (rec && (backupComplete(rec) || backupState(rec).pemDone)));
@@ -2759,7 +2862,7 @@ function renderSettingsSite() {
   link.style.display = "none"; plain.style.display = "none";
   publish.style.display = "none";
   $("settingsSiteState").style.display = "none";
-  $("settingsMarkAdopted").style.display = "none";
+  $("settingsSetProfileUrl").style.display = "none";
   if (!session) { note.textContent = "Unlock your account to see your site."; return; }
   $("settingsSiteSetup").style.display = "none";
   $("settingsSiteUnlock").style.display = "none";
@@ -2794,12 +2897,21 @@ function renderSettingsSite() {
   $("settingsSiteTitle").textContent = display || "Site";
   $("settingsSiteAddr").textContent = truncSiteName(name);
   link.href = siteLinkUrl(name); link.style.display = "flex";
+  // Derive adopted/updated live from the host, memory only.
+  if (siteHostBoundFor !== name) {
+    siteHostBoundFor = name; siteHostBound = null;
+    relay("/api/host-keys/" + name)
+      .then(h => { if (siteHostBoundFor === name) {
+        siteHostBound = !!(h && h.bound); renderSettingsSite(); } })
+      .catch(() => { if (siteHostBoundFor === name) siteHostBound = false; });
+  }
   const sig = siteSignals(name);
   const stateEl = $("settingsSiteState");
   stateEl.textContent = sig.marked ? "You marked adopted"
     : sig.updated ? "Site updated since starter" : "";
   stateEl.style.display = stateEl.textContent ? "" : "none";
-  $("settingsMarkAdopted").style.display = sig.marked ? "none" : "";
+  $("settingsSetProfileUrl").style.display =
+    (currentProfile()?.url || "") === siteLinkUrl(name) ? "none" : "";
   note.textContent = sig.marked
     ? "Your site is live."
     : sig.updated
@@ -3050,9 +3162,8 @@ async function publishHelloSite() {
     say("Publishing your site link…");
     siteRecord = await relay("/api/site-record", { method: "POST",
       body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
-    saveSiteState(key.ipnsName, {
-      starterSequence: siteRecord.sequence || sequence,
-      starterCid: siteRecordCid() || cid });
+    // No starter baseline stored: adopted/updated derives live
+    // from host bound + public record, marked state stays local.
     renderSiteState();
     if (hostNote) {
       note.textContent += hostNote;
@@ -3413,7 +3524,7 @@ function rememberProfile(fid, profile) {
   try {
     const all = JSON.parse(localStorage.getItem("hp-profiles") || "{}");
     all[fid] = { display: profile.display || null, pfp: profile.pfp || null,
-      username: profile.username || null };
+      username: profile.username || null, url: profile.url || null };
     localStorage.setItem("hp-profiles", JSON.stringify(all));
   } catch (e) {}
 }
@@ -3469,7 +3580,8 @@ function renderAccountSwitch() {
     const nm = document.createElement("span"); nm.className = "acctName";
     nm.textContent = (i === 0 ? "Continue as " : "") + name;
     const fd = document.createElement("span"); fd.className = "acctFid";
-    fd.textContent = a.fid ? "FID " + a.fid : "Not registered yet";
+    fd.textContent = (a.fid ? "FID " + a.fid : "Not registered yet") +
+      (pr && pr.url ? " · " + pr.url.replace(/^https:\/\//, "") : "");
     meta.append(nm, fd);
     b.append(av, meta);
     b.onclick = async () => {
@@ -4228,20 +4340,22 @@ for (const id of ["displayName", "bio", "ftuePfpUrl",
                   "ftuePfpInitialsChoice", "ftuePfpUrlChoice"])
   $(id).addEventListener("input", () => {
     ftueProfileDirty = true; validateFtueProfile(); });
-for (const id of ["settingsDisplayName", "settingsPfpUrl"])
+for (const id of ["settingsDisplayName", "settingsPfpUrl",
+                  "settingsProfileUrlInput"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });
 // Picture editor is progressive disclosure: the URL field stays
 // hidden until the avatar itself is tapped. Save profile moves
 // into the editor while it is open, back out on close, so there
 // is one save action in both states.
-let pfpEditorOpen = false, nameEditorOpen = false;
+let pfpEditorOpen = false, nameEditorOpen = false, urlEditorOpen = false;
 // Save profile exists only while editing name or picture. Idle
 // settings shows the card, no input, no Save.
 function syncProfileSave() {
   const save = $("settingsProfileSave");
   const host = nameEditorOpen ? $("settingsNameEditor")
-    : pfpEditorOpen ? $("settingsPfpEditor") : null;
+    : pfpEditorOpen ? $("settingsPfpEditor")
+    : urlEditorOpen ? $("settingsUrlEditor") : null;
   if (host) { host.appendChild(save); save.style.display = ""; }
   else { $("profileSettings").insertBefore(save, $("settingsProfileNote"));
     save.style.display = "none"; }
@@ -4263,6 +4377,39 @@ function setNameEditor(open) {
   if (open) { $("settingsDisplayName").focus();
     $("settingsDisplayName").select(); }
 }
+function setUrlEditor(open) {
+  urlEditorOpen = open;
+  $("settingsUrlEditor").style.display = open ? "" : "none";
+  $("settingsUrlBtn").setAttribute("aria-expanded", String(open));
+  syncProfileSave();
+  if (open) { $("settingsProfileUrlInput").focus();
+    $("settingsProfileUrlInput").select(); }
+}
+$("settingsUrlBtn").onclick = () => setUrlEditor(!urlEditorOpen);
+$("settingsUrlCancel").onclick = () => {
+  const loaded = profileSettingsLoaded || { url: "" };
+  $("settingsProfileUrlInput").value = loaded.url || "";
+  profileSettingsDirty = $("settingsDisplayName").value.trim() !==
+    (loaded.display || "") ||
+    $("settingsPfpUrl").value.trim() !== (loaded.pfp || "");
+  updateProfilePreview();
+  setUrlEditor(false);
+  $("settingsUrlBtn").focus();
+};
+$("settingsUrlRemove").onclick = () => {
+  $("settingsProfileUrlInput").value = "";
+  profileSettingsDirty = true; updateProfilePreview();
+  $("settingsProfileNote").textContent =
+    "Your profile link will be removed when you save.";
+};
+$("settingsSetProfileUrl").onclick = async () => {
+  const name = $("siteName").value;
+  if (!name || !name.startsWith("k51")) return;
+  if (!profileSettingsLoaded) await refreshProfile();
+  $("settingsProfileUrlInput").value = siteLinkUrl(name);
+  profileSettingsDirty = true; updateProfilePreview();
+  await saveProfileSettings();
+};
 $("settingsNameBtn").onclick = () => setNameEditor(!nameEditorOpen);
 $("settingsNameCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { display: "" };
@@ -4295,7 +4442,7 @@ $("settingsProfileSave").onclick = async () => {
   await saveProfileSettings();
   const note = $("settingsProfileNote").textContent;
   if (/Profile saved|No changes/.test(note)) {
-    setPfpEditor(false); setNameEditor(false); }
+    setPfpEditor(false); setNameEditor(false); setUrlEditor(false); }
 };
 if (location.hash.includes("view=profile")) {
   showPanel("stepKeys");
@@ -4306,11 +4453,15 @@ function showPanel(id) {
   renderPasskeyState();
   if (id === "stepKeys") {
     loadSigners();
+    // Re-arm Backup open/collapsed for this Settings visit.
+    const bd = $("settingsBackupDetails");
+    if (bd) bd.dataset.hidePrimary = "";
     renderSiteName();
     if (session && session.fid) {
       const cached = cachedProfile(session.fid);
       if (cached) renderProfileSettings(
-        { display: cached.display || "", pfp: cached.pfp || "" });
+        { display: cached.display || "", pfp: cached.pfp || "",
+          url: cached.url || "" });
       refreshProfile();
     }
   }
@@ -4685,9 +4836,19 @@ function renderSettingsBackupRow() {
   const name = $("siteName").value;
   const sig = name && name.startsWith("k51")
     ? siteSignals(name) : { hidePrimary: false };
-  const row = $("settingsBackupRow"), more = $("settingsMoreBackup"),
+  const row = $("settingsBackupDetails"), more = $("settingsMoreBackup"),
     choice = $("settingsSaveSiteKeyChoice"),
     adoptOpen = $("settingsAdoptOpen"), adoptHelp = $("settingsAdoptHelp");
+  // Backup lives indented under Site. Progressive: open with the
+  // Save primary before backup/adopted, collapsed after. Only
+  // auto-toggle on the state change, never fight a manual open.
+  if (row && row.dataset.hidePrimary !== String(!!sig.hidePrimary)) {
+    row.dataset.hidePrimary = String(!!sig.hidePrimary);
+    // Never slam shut mid-interaction (copy/export just finished
+    // inside it). It collapses on the next Settings open instead.
+    if (!sig.hidePrimary || !row.contains(document.activeElement))
+      row.open = !sig.hidePrimary;
+  }
   $("settingsSaveSiteKey").style.display = sig.hidePrimary ? "none" : "";
   $("settingsBackupIntro").textContent = sig.hidePrimary
     ? "Your site key export is in More backup options if you need it again. Anyone with it can publish as your site."
@@ -4695,15 +4856,8 @@ function renderSettingsBackupRow() {
   if (sig.hidePrimary) {
     if (choice.parentElement !== more) more.appendChild(choice);
     choice.style.display = "";
-    if (adoptOpen.parentElement !== more) more.appendChild(adoptOpen);
-    if (adoptHelp.parentElement !== more) more.appendChild(adoptHelp);
-  } else {
-    if (adoptOpen.parentElement !== row)
-      row.insertBefore(adoptOpen, more);
-    if (adoptHelp.parentElement !== row)
-      row.insertBefore(adoptHelp, more);
-    if (choice.parentElement !== row) {
-      row.insertBefore(choice, adoptOpen); choice.style.display = "none"; }
+  } else if (choice.parentElement !== row) {
+    row.insertBefore(choice, more); choice.style.display = "none";
   }
   for (const id of ["settingsSaveSiteKey", "settingsCopySiteKey",
       "settingsExportTxt", "settingsExportPem"])
@@ -4824,12 +4978,6 @@ $("settingsAdoptOpen").onclick = () => {
   const open = help.style.display === "none";
   help.style.display = open ? "" : "none";
   $("settingsAdoptOpen").setAttribute("aria-expanded", String(open));
-};
-$("settingsMarkAdopted").onclick = () => {
-  const name = $("siteName").value;
-  if (!name || !name.startsWith("k51")) return;
-  saveSiteState(name, { markedAdoptedAt: Date.now() });
-  renderSettingsSite();
 };
 $("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
 $("settingsExportTxt").onclick = () => settingsSiteKey("txt");

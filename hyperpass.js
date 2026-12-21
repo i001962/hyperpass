@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "7f56f13e16337b789d901930739633bb59a4b4bc80861b1f40ad1387315e85af";
+  let authHash = "e6603e9e666e599bb51fba1fc574388aa4c9a59680712b8bb30216e00020406f";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -44,14 +44,25 @@
       if (!ok) throw new Error("release manifest signature invalid");
       expected = (m.files["auth.html"] || "").replace("sha256:", "");
     }
-    const r = await fetch(origin + "/auth", { cache: "no-store" });
-    if (!r.ok) throw new Error("signer page unreachable");
-    const buf = await r.arrayBuffer();
-    const digest = await crypto.subtle.digest("SHA-256", buf);
-    const hex = [...new Uint8Array(digest)]
-      .map(b => b.toString(16).padStart(2, "0")).join("");
+    // Code assets are no-store, but a stale edge/browser copy can
+    // still answer once after a deploy. On mismatch, retry once
+    // cache-busted before refusing: stale-cache mismatch must not
+    // strand the user until a hard refresh. A real tamper still
+    // fails both fetches and refuses.
+    let hex = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(origin + "/auth" +
+        (attempt ? "?v=" + Date.now() : ""), { cache: "no-store" });
+      if (!r.ok) throw new Error("signer page unreachable");
+      const buf = await r.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", buf);
+      hex = [...new Uint8Array(digest)]
+        .map(b => b.toString(16).padStart(2, "0")).join("");
+      if (hex === expected) break;
+    }
     if (hex !== expected)
-      throw new Error("signer page hash mismatch, refusing to open");
+      throw new Error("signer page hash mismatch, refusing to open. " +
+        "Reload the page to get the current version.");
     authVerified = origin;
     return true;
   }
@@ -758,7 +769,22 @@
       try { const v = await iframeRequest({ type: "vault.pubkey" }, 6000);
         vaultPub = v.vaultPub; vaultPersistent = v.vaultPersistent !== false; }
       catch (e) {}
+      // Carry the sealed signer leaf from the stored session: it is
+      // the consent proof that survives auth-origin partitioned
+      // storage losing grants/session. Without it, reconnecting
+      // re-asked every scope (your-site permissions loop). Auth
+      // validates app + proven origin + signer liveness before
+      // trusting it; a leaf for another account/app is ignored
+      // there, and explicit chooser/create prompts skip it.
+      let sealedAppSigner = null;
+      try {
+        const prev = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+        if (prev && prev.origin === origin && prev.identity &&
+            prev.identity.app === ((opts && opts.app) || location.hostname))
+          sealedAppSigner = prev.identity.sealedAppSigner || null;
+      } catch (e) {}
       const identity = await request({ type: "identity.read", vaultPub,
+        sealedAppSigner,
         sessionOnly: !vaultPersistent,
         app: (opts && opts.app) || location.hostname,
         scopes: (opts && opts.scopes) || [],

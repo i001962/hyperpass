@@ -41,5 +41,13 @@ await writeFile(path.join(publicDir, "_headers"), `/*
   Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*
   Referrer-Policy: no-referrer
   Cache-Control: no-cache, no-transform
+/*.html
+  Cache-Control: no-store
+/*.js
+  Cache-Control: no-store
+/composer/*
+  Cache-Control: no-store
+/auth
+  Cache-Control: no-store
 `);
 console.log(`copied ${assets.length} public assets`);
