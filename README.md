@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-hQs/u9eYnXJj5TEBBadT9A4H5VhnMmNeZ8MD2X+iPUhIsi/AfWPLRzz+iUY5lncM" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-dgg2gbZVIekNrLn+BT9hVhy7BdMIVzGzsFuZEyii+scRxiG7/1eLx7RwBz9ZOdk2" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -361,7 +361,7 @@ https://hyperpass.castrater.xyz.
 ### Option A: Cloudflare (what we run)
 
 One Worker serves the static pages and SDK, Durable Objects hold
-encrypted bundles and device-pairing state, and a small HTTP/2 client
+encrypted backups and pairing-signer state, and a small HTTP/2 client
 forwards signed messages to a Hypersnap node over gRPC. No VPS, no
 Docker, no Caddy, no TLS cert management.
 
@@ -487,7 +487,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-hQs/u9eYnXJj5TEBBadT9A4H5VhnMmNeZ8MD2X+iPUhIsi/AfWPLRzz+iUY5lncM" crossorigin="anonymous"></script>
+            integrity="sha384-dgg2gbZVIekNrLn+BT9hVhy7BdMIVzGzsFuZEyii+scRxiG7/1eLx7RwBz9ZOdk2" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -496,41 +496,42 @@ denial appends `?hyperpass=denied`. Return URL must be https, no
 userinfo, no private or local hosts. Marker is a UX signal only;
 verify signer state through the poll endpoint, never trust marker.
 
-## Pairing signer for popup-less surfaces
+## Pairing signer and device pass
 
 Experimental. Unaudited. Not production.
 
-Some surfaces cannot run the consent popup: sandboxed embeds,
-agents, CLIs, TVs, kiosks. For those, Hyperpass offers a pairing
-signer, the WalletConnect pattern. The requesting app mints an
-Ed25519 signer seed locally and never sends it anywhere. It POSTs
-only the public key:
+Hierarchy: synced Apple/Google passkey plus encrypted backup is the
+default happy path. A receiver-first device pass is the guest escape
+for cross-ecosystem, webview, or shared devices. Recovery code or
+encrypted backup file is the disaster path.
+
+Device pass: the receiving device generates a non-extractable signer
+and an ephemeral ECDH key, then POSTs only public keys:
 
     POST /api/pairing-signer/request
-    { pubkey, app, context, scopes }
-    -> { id, approveUrl, expires }
+    { kind:"device", pubkey, pairingPub, scopes, durationDays }
+    -> { id, receipt, approveUrl, expires }
 
-Scopes are limited to cast.publish, reaction.like, link.follow.
-The visitor opens approveUrl in their own tab, sees the app,
-context, and scopes in plain words, and approves with passkey.
-Custody adds the public key onchain as a scoped signer, 7-day TTL.
-The app polls:
+The approving device claims with its own ephemeral ECDH public key.
+Both sides derive a 6-digit SAS; the approver must type the code
+shown on the receiver, choose scopes and 1/7/30-day duration, and
+approve with passkey. Custody signs KEY_ADD only. No custody key,
+entropy, signer seed, or sealed account payload is sent to or stored
+by the relay. Receiver polls decision single-read with its receipt:
 
-    GET /api/pairing-signer/<id>
-    -> { status: "pending"|"approved"|"denied"|"expired", fid? }
+    POST /api/pairing-signer/<id>/status { receipt }
 
-Approved is reported only after the server verifies the signer is
-live onchain for that FID with the requested scopes. Requests
-expire in 5 minutes, ids are unguessable and single use, and no
-endpoint ever receives a seed or custody material. Request creation
-is rate limited (10 per 5 minutes per IP, 3 per 5 minutes per
-signer pubkey, HTTP 429 with retryAfterSeconds past that). Revoke
-in Settings like any app signer.
+Popup-less apps use the same endpoint without `kind:"device"`: app
+mints its signer locally, POSTs `{ pubkey, app, context, scopes }`,
+visitor approves, app polls `GET /api/pairing-signer/<id>`. Approved
+is reported only after the signer is live onchain with the scopes.
+Requests expire in 5 minutes and creation is rate limited
+(10/5min per IP, 3/5min per signer pubkey). Revoke in Settings.
 
-Threat model: the seed lives only in the requesting app's memory.
-Never store a raw signer seed in host-readable storage. Stored
-artifacts may only be an encrypted seed sealed under a key the host
-cannot get, a short-lived token, or nothing.
+Encrypted backup files are portable JSON with a SHA-256 checksum
+wrapper. FTUE and Settings can share/download the file; Other ways
+in can choose/import it, then passkey, recovery code, or backup
+password opens it. Hyperpass cannot open the file.
 
 ## Client styling config
 

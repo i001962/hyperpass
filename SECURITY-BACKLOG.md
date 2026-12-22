@@ -55,6 +55,8 @@ fails closed to memory-only + reissue on consent, never plaintext.
 CSP script-src drops 'unsafe-inline' for build-computed SHA-256 hashes
 of inline scripts; style attributes remain style-src-attr
 'unsafe-inline'; frame-ancestors * is deliberate for SDK modal embeds.
-Pairing custody transfer remains the separate known issue: pairing
-still seals custody+entropy to the receiver, so a phished approval is
-whole-account compromise until the typed custody-approver lands.
+Pairing custody transfer deleted Dec 21: unified receiver-first
+device pass uses /api/pairing-signer/, ephemeral ECDH SAS typed match,
+sender-chosen scopes/duration, custody KEY_ADD only. Relay stores
+public keys and decision metadata, never custody/entropy/sealed
+account payload. Old pair-request/pair-seal/pair endpoints removed.

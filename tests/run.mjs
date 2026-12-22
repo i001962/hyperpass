@@ -84,9 +84,51 @@ const server = http.createServer((req, res) => {
   if (u.pathname.startsWith("/api/pairing-signer/")) {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => {
-      state.pairingDecision = b ? JSON.parse(b) : null;
-      json({ status: state.pairingDecision &&
-        state.pairingDecision.status || "pending" });
+      const body = b ? JSON.parse(b) : {};
+      state.pairingRecords = state.pairingRecords || {};
+      if (u.pathname === "/api/pairing-signer/request") {
+        const id = "ef".repeat(24);
+        state.pairingRecords[id] = { ...body, status: "pending",
+          receipt: "receipt-test", senderPub: null };
+        state.lastPairingId = id;
+        return json({ id, receipt: "receipt-test",
+          expires: Date.now() + 300000,
+          approveUrl: "http://localhost:" + server.address().port +
+            "/auth#pairing-approve=" + id });
+      }
+      const parts = u.pathname.split("/");
+      const id = parts[3], action = parts[4];
+      const rec = state.pairingRecords[id] ||
+        { status: "pending", scopes: ["cast.publish"], pubkey: "cd".repeat(32) };
+      if (action === "claim") {
+        if (rec.senderPub && rec.senderPub !== body.senderPub) {
+          res.writeHead(409, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ status: "claimed" }));
+        }
+        rec.senderPub = body.senderPub;
+        return json({ status: "pending", claimed: true });
+      }
+      if (action === "status") {
+        if (body.receipt !== rec.receipt) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ status: "denied" }));
+        }
+        const out = { status: rec.status, kind: rec.kind,
+          senderPub: rec.senderPub, scopes: rec.scopes,
+          durationDays: rec.durationDays,
+          ...(rec.status === "approved"
+            ? { fid: rec.fid, custody: rec.custody } : {}) };
+        if (["approved", "denied"].includes(rec.status))
+          delete state.pairingRecords[id];
+        return json(out);
+      }
+      if (req.method === "GET") return json({ status: rec.status,
+        kind: rec.kind, app: rec.app, context: rec.context,
+        scopes: rec.scopes, pubkey: rec.pubkey,
+        pairingPub: rec.pairingPub, durationDays: rec.durationDays });
+      state.pairingDecision = body;
+      Object.assign(rec, body);
+      return json({ status: body.status || "pending" });
     });
   }
   if (u.pathname === "/v1/signersByFid") {
@@ -1570,6 +1612,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         row.innerText.includes("More backup options"),
       order: [...row.querySelectorAll("button")].map(b => b.id),
       quiet: ["settingsRecoveryCheckOpen","settingsSwitch","showQr",
+        "settingsBackupFileShare","settingsBackupFileDownload",
         "settingsImportFullOpen","settingsAdoptOpen","settingsExportPem",
         "settingsBackupOpen"].every(id => vis(id) &&
         document.getElementById(id).className === "secondary"),
@@ -1587,6 +1630,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(backupIdle.order) === JSON.stringify([
       "settingsSaveSiteKey","settingsCopySiteKey","settingsExportTxt",
       "settingsRecoveryCheckOpen","settingsSwitch","showQr",
+      "settingsBackupFileShare","settingsBackupFileDownload",
       "settingsImportFullOpen","settingsImportFullGo","settingsAdoptOpen",
       "settingsExportPem","settingsBackupOpen"]) &&
     backupIdle.choice === "none" && backupIdle.hidden.length === 2 &&
@@ -2803,6 +2847,147 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.signersByFid = null;
   await pP.close();
 }
+
+{ // Unified device pass: receiver-first signer, SAS typed match,
+  // custody KEY_ADD only, no custody/entropy payload anywhere.
+  const authSrc = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  const workerSrc = fs.readFileSync(
+    path.join(ROOT, "cloudflare/src/index.js"), "utf8");
+  check("custody-seal pairing deleted from auth and Worker",
+    !/pair-seal|pair-request|\/api\/pair\//.test(authSrc + workerSrc) &&
+    !/keys:\s*\{\s*custodyPriv/.test(authSrc) &&
+    !/sealed.*custodyPriv|custodyPriv.*sealed/.test(workerSrc));
+  state.signers = []; state.signersByFid = null;
+  const ctxR = await browser.newContext();
+  const ctxS = await browser.newContext();
+  const pR = await ctxR.newPage(), pS = await ctxS.newPage();
+  pR.on("pageerror", e => { console.log("PAGEERROR receiver", e.message); failures++; });
+  pS.on("pageerror", e => { console.log("PAGEERROR sender", e.message); failures++; });
+  await pR.goto(base + "/auth", { waitUntil: "load" });
+  await pR.waitForTimeout(500);
+  await pR.evaluate(() => { startDevicePass(); });
+  await pR.waitForFunction(() =>
+    document.getElementById("copyPairLink").style.display === "block",
+    null, { timeout: 10000 });
+  const pairId = state.lastPairingId;
+  await pS.goto(base + "/auth#pairing-approve=" + pairId,
+    { waitUntil: "load" });
+  await pS.waitForFunction(() =>
+    document.getElementById("pairingDeviceControls").style.display === "block",
+    null, { timeout: 10000 });
+  await pR.waitForFunction(() =>
+    /^\d{6}$/.test(document.getElementById("devicePassCode").textContent),
+    null, { timeout: 10000 });
+  const sas = await pR.evaluate(() =>
+    document.getElementById("devicePassCode").textContent);
+  await pS.evaluate(async () => {
+    const priv = new Uint8Array(32); priv[31] = 1;
+    const custody = A.custodyAddress(priv);
+    const rec = await generateSignerRecord("signer:test-sender", {
+      kind: "device", custody, scopes: DEVICE_SCOPES, exp: 0 });
+    session = { fid: 4294967999, custody, custodyPriv: priv,
+      signerSeed: rec.privateKey, signerPub: A.unhex(rec.pub),
+      signerRef: rec.ref };
+  });
+  const submitsBeforePass = state.submits.length;
+  await pS.fill("#pairingSas", sas === "000000" ? "111111" : "000000");
+  await pS.click("#pairingApprove");
+  await pS.waitForFunction(() =>
+    /Code does not match/.test(
+      document.getElementById("pairingDone").textContent));
+  check("device pass SAS mismatch grants nothing",
+    state.submits.length === submitsBeforePass &&
+    state.pairingRecords[pairId].status === "pending");
+  await pS.fill("#pairingSas", sas);
+  await pS.evaluate(() => {
+    document.querySelector('.pairingScope[value="profile.update"]').checked = false;
+    document.getElementById("pairingDuration").value = "7";
+  });
+  await pS.click("#pairingApprove");
+  try {
+    await pR.waitForFunction(() =>
+      document.getElementById("stepPairDone").style.display === "block",
+      null, { timeout: 30000 });
+  } catch (e) {
+    console.log("DEVICE PASS DEBUG sender",
+      await pS.evaluate(() => ({
+        done: document.getElementById("pairingDone").textContent,
+        log: document.getElementById("log")?.textContent?.slice(-500),
+        fid: session && session.fid })));
+    console.log("DEVICE PASS DEBUG receiver",
+      await pR.evaluate(() => ({
+        code: document.getElementById("devicePassCode").textContent,
+        note: document.getElementById("pairNote")?.textContent,
+        log: document.getElementById("log")?.textContent?.slice(-500) })));
+    throw e;
+  }
+  const received = await pR.evaluate(async () => {
+    const rec = await loadSignerRecord(session.signerRef);
+    return { fid: session.fid, custody: session.custody,
+      devicePass: !!session.devicePass,
+      hasCustodyPriv: !!session.custodyPriv,
+      hasEntropy: !!session.entropy,
+      signerNonExtractable: !!(rec && rec.privateKey &&
+        !rec.privateKey.extractable),
+      scopes: rec && rec.scopes,
+      storage: Object.values(localStorage).join(" "),
+      note: document.getElementById("pairPasskeyNote").textContent };
+  });
+  check("device pass receiver gets scoped signer only, no custody",
+    received.fid === 4294967999 && received.devicePass &&
+    !received.hasCustodyPriv && !received.hasEntropy &&
+    received.signerNonExtractable &&
+    JSON.stringify(received.scopes) === JSON.stringify([1,2,3,4,5,6]) &&
+    !/custodyPriv|entropy/.test(received.storage) &&
+    /did not receive your custody key/.test(received.note),
+    JSON.stringify(received));
+  check("device pass decision payload has no custody material",
+    state.pairingDecision.status === "approved" &&
+    state.pairingDecision.durationDays === 7 &&
+    !("custodyPriv" in state.pairingDecision) &&
+    !("entropy" in state.pairingDecision) &&
+    !("sealed" in state.pairingDecision),
+    JSON.stringify(state.pairingDecision));
+  await ctxR.close(); await ctxS.close();
+}
+{ // Encrypted backup file: checksum wrapper, picker import,
+  // tamper rejected, legacy paste still parses.
+  const ctxB = await browser.newContext();
+  const pB = await ctxB.newPage();
+  pB.on("pageerror", e => { console.log("PAGEERROR backup file", e.message); failures++; });
+  await pB.goto(base + "/auth", { waitUntil: "load" });
+  await pB.waitForTimeout(500);
+  const backupFile = await pB.evaluate(async () => {
+    const rec = { credentialId: "file-test", custody: "0x" + "11".repeat(20),
+      fid: 4294967999, signerPub: "aa".repeat(32),
+      recoverySealed: "sealed", salt: "AAAAAAAAAAAAAAAAAAAAAA==" };
+    save(rec);
+    const text = await encryptedBackupFileText();
+    const parsed = await parseEncryptedBackupFile(text);
+    let tamper = "";
+    try {
+      const bad = JSON.parse(text); bad.record.fid = 1;
+      await parseEncryptedBackupFile(JSON.stringify(bad));
+    } catch (e) { tamper = e.message; }
+    localStorage.removeItem("hs-auth-v1");
+    const imported = await importEncryptedBackupText(text);
+    return { wrapper: JSON.parse(text).type,
+      checksum: /^[0-9a-f]{64}$/.test(JSON.parse(text).checksum),
+      parsedFid: parsed.fid, importedFid: imported.fid, tamper,
+      picker: !!document.getElementById("importFile"),
+      shareButtons: ["backupFileShare", "settingsBackupFileShare",
+        "shareBundle"].every(id => document.getElementById(id)) };
+  });
+  check("encrypted backup file checksum roundtrip + picker/share",
+    backupFile.wrapper === "hyperpass-encrypted-backup" &&
+    backupFile.checksum && backupFile.parsedFid === 4294967999 &&
+    backupFile.importedFid === 4294967999 &&
+    /checksum does not match/.test(backupFile.tamper) &&
+    backupFile.picker && backupFile.shareButtons,
+    JSON.stringify(backupFile));
+  await ctxB.close();
+}
+
 
 await browser.close();
 server.close();

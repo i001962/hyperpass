@@ -130,54 +130,13 @@ export class BundleStore extends DurableObject {
   }
 }
 
-// One Durable Object per pairing ID. Holds only public keys and the
-// sealed payload, expires by alarm, sealed payload is single-read.
+// Pairing-signer records and rate-limit buckets reuse this class.
+// The old custody-seal mailbox is deleted: no endpoint accepts or
+// stores custody, entropy, signer seeds, or sealed account payloads.
+// A device pass is only a public signer key plus ephemeral ECDH
+// public keys for the 6-digit SAS; custody signs KEY_ADD on the
+// approving device and never leaves it.
 export class PairingRoom extends DurableObject {
-  async request({ role, pub }) {
-    const pair = (await this.ctx.storage.get("pair")) || {};
-    pair.exp = Date.now() + 300000;
-    if (role === "desktop") pair.desktopPub = pub;
-    else {
-      pair.requested = true;
-      pair.pub = pub;
-    }
-    await this.ctx.storage.put("pair", pair);
-    await this.ctx.storage.setAlarm(pair.exp);
-    return { ok: true };
-  }
-
-  async seal({ sealed, pub }) {
-    const pair = (await this.ctx.storage.get("pair")) || {};
-    pair.exp = Date.now() + 300000;
-    pair.sealed = sealed;
-    pair.sealPub = pub;
-    await this.ctx.storage.put("pair", pair);
-    await this.ctx.storage.setAlarm(pair.exp);
-    return { ok: true };
-  }
-
-  async poll() {
-    const pair = await this.ctx.storage.get("pair");
-    if (!pair || pair.exp < Date.now()) {
-      await this.ctx.storage.deleteAll();
-      return null;
-    }
-    if (pair.sealed) {
-      const result = { sealed: pair.sealed, pub: pair.sealPub };
-      await this.ctx.storage.deleteAll();
-      return result;
-    }
-    return {
-      requested: Boolean(pair.requested),
-      pub: pair.pub,
-      desktopPub: pair.desktopPub,
-    };
-  }
-
-  async alarm() {
-    await this.ctx.storage.deleteAll();
-  }
-
   async pairingCreate(rec) {
     await this.ctx.storage.put("pairing", rec);
     await this.ctx.storage.setAlarm(rec.expires);
@@ -189,13 +148,46 @@ export class PairingRoom extends DurableObject {
     if (rec.expires < Date.now() && rec.status === "pending") rec.status = "expired";
     return rec;
   }
-  async pairingDecide(status, fid) {
+  async pairingClaim(senderPub) {
+    const rec = await this.pairingGet();
+    if (!rec || rec.status !== "pending" || rec.kind !== "device")
+      return { status: rec ? rec.status : "expired" };
+    if (rec.senderPub && rec.senderPub !== senderPub)
+      return { status: "claimed" };
+    rec.senderPub = senderPub;
+    await this.ctx.storage.put("pairing", rec);
+    return { status: "pending", claimed: true };
+  }
+  async pairingDecide(status, fid, decision = {}) {
     const rec = await this.pairingGet();
     if (!rec || rec.status !== "pending") return rec;
     rec.status = status;
     if (fid) rec.fid = String(fid);
+    if (rec.kind === "device") {
+      rec.custody = decision.custody || null;
+      rec.scopes = decision.scopes || rec.scopes;
+      rec.durationDays = decision.durationDays || rec.durationDays;
+    }
     await this.ctx.storage.put("pairing", rec);
     return rec;
+  }
+  async pairingStatus(receiptHash) {
+    const rec = await this.pairingGet();
+    if (!rec) return { status: "expired" };
+    if (rec.kind !== "device" || !receiptHash ||
+        rec.receiptHash !== receiptHash) return { status: "denied" };
+    const out = { status: rec.status, kind: rec.kind,
+      senderPub: rec.senderPub || null, scopes: rec.scopes,
+      durationDays: rec.durationDays, expires: rec.expires,
+      ...(rec.status === "approved" ? { fid: rec.fid,
+        custody: rec.custody } : {}) };
+    // Decision is single-read by the receiver holding the receipt.
+    if (["approved", "denied", "fresh-signer"].includes(rec.status))
+      await this.ctx.storage.deleteAll();
+    return out;
+  }
+  async alarm() {
+    await this.ctx.storage.deleteAll();
   }
 
   // Rate-limit buckets reuse this class under "ratelimit:" names, one
@@ -327,31 +319,22 @@ export default {
         }
         if (request.method === "PUT") return bundleWrite(request, env, cid, hypersnap);
       }
-      if (url.pathname === "/api/pair-request" && request.method === "POST") {
-        const body = await readJson(request);
-        return json(200, await env.PAIRS.getByName(String(body.id).slice(0, 128)).request(body));
-      }
-      if (url.pathname === "/api/pair-seal" && request.method === "POST") {
-        const body = await readJson(request);
-        return json(200, await env.PAIRS.getByName(String(body.id).slice(0, 128)).seal(body));
-      }
-      if (url.pathname.startsWith("/api/pair/") && request.method === "GET") {
-        const pid = decodeURIComponent(url.pathname.slice("/api/pair/".length));
-        const pair = await env.PAIRS.getByName(pid).poll();
-        return pair ? json(200, pair) : json(404, { error: "pairing expired" });
-      }
       if (url.pathname === "/api/pairing-signer/request" && request.method === "POST") {
         const body = await readJson(request);
-        const allowed = ["cast.publish", "reaction.like", "reaction.remove", "link.follow", "link.unfollow"];
+        const allowed = ["cast.publish", "cast.remove", "reaction.like",
+          "reaction.remove", "link.follow", "link.unfollow", "profile.update"];
         const scopes = Array.isArray(body.scopes) ? body.scopes : [];
+        const kind = body.kind === "device" ? "device" : "app";
+        const durationDays = [1, 7, 30].includes(body.durationDays)
+          ? body.durationDays : 7;
         if (!/^[0-9a-fA-F]{64}$/.test(String(body.pubkey || "")) ||
-            !scopes.length || scopes.some(x => !allowed.includes(x)))
-          return json(400, { error: "bad pubkey or scope" });
+            !scopes.length || scopes.some(x => !allowed.includes(x)) ||
+            (kind === "device" &&
+              !/^[A-Za-z0-9+/=]{80,120}$/.test(String(body.pairingPub || ""))))
+          return json(400, { error: "bad pubkey, scope, or pairing key" });
         // Unauthenticated endpoint, so cap request creation: 10 per
-        // 5 minutes per IP, 3 per 5 minutes per signer pubkey. The
-        // pubkey cap doubles as the pending-request cap, since
-        // requests expire in 5 minutes. Raw IPs are never stored,
-        // only their hash names the bucket.
+        // 5 minutes per IP, 3 per 5 minutes per signer pubkey. Raw
+        // IPs are never stored, only their hash names the bucket.
         const ip = request.headers.get("cf-connecting-ip") ||
           String(request.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
           "unknown";
@@ -365,46 +348,82 @@ export default {
             retryAfterSeconds: Math.ceil(peek.retryAfterMs / 1000) });
         }
         for (const bucket of buckets) await bucket.stub.rateRecord({ windowMs: 300000 });
-        const id = [...crypto.getRandomValues(new Uint8Array(24))]
+        const randHex = n => [...crypto.getRandomValues(new Uint8Array(n))]
           .map(b => b.toString(16).padStart(2, "0")).join("");
-        const rec = { status: "pending", pubkey: String(body.pubkey).toLowerCase(),
-          app: String(body.app || "an app").replace(/[<>"']/g, "").slice(0, 64),
+        const id = randHex(24);
+        const receipt = kind === "device" ? randHex(24) : null;
+        const rec = { status: "pending", kind,
+          pubkey: String(body.pubkey).toLowerCase(),
+          pairingPub: kind === "device" ? String(body.pairingPub) : null,
+          senderPub: null, receiptHash: receipt ? await sha256Hex(receipt) : null,
+          app: String(body.app || (kind === "device" ? "Hyperpass device" : "an app"))
+            .replace(/[<>"']/g, "").slice(0, 64),
           context: String(body.context || body.site || "").slice(0, 200),
-          postId: String(body.postId || "").slice(0, 100), scopes,
+          postId: String(body.postId || "").slice(0, 100), scopes, durationDays,
           expires: Date.now() + 300000 };
         await env.PAIRS.getByName("pairing:" + id).pairingCreate(rec);
-        return json(200, { id, expires: rec.expires,
+        return json(200, { id, receipt, expires: rec.expires,
           approveUrl: url.origin + "/auth#pairing-approve=" + id });
       }
       if (url.pathname.startsWith("/api/pairing-signer/")) {
-        const id = decodeURIComponent(url.pathname.slice("/api/pairing-signer/".length));
+        const rest = decodeURIComponent(url.pathname.slice("/api/pairing-signer/".length));
+        const [id, action] = rest.split("/");
         if (!/^[0-9a-f]{48}$/.test(id)) return json(404, { error: "not found" });
         const stub = env.PAIRS.getByName("pairing:" + id);
+        if (action === "claim" && request.method === "POST") {
+          const body = await readJson(request);
+          if (!/^[A-Za-z0-9+/=]{80,120}$/.test(String(body.senderPub || "")))
+            return json(400, { error: "bad sender key" });
+          const claimed = await stub.pairingClaim(String(body.senderPub));
+          return json(claimed.status === "claimed" ? 409 : 200, claimed);
+        }
+        if (action === "status" && request.method === "POST") {
+          const body = await readJson(request);
+          const receipt = String(body.receipt || "");
+          const out = await stub.pairingStatus(
+            receipt ? await sha256Hex(receipt) : "");
+          return json(out.status === "denied" && !out.kind ? 403 : 200, out);
+        }
+        if (action) return json(404, { error: "not found" });
         if (request.method === "GET") {
           const rec = await stub.pairingGet();
           if (!rec) return json(200, { status: "expired" });
           if (rec.status === "approved" && rec.fid) {
-            const typeMap = { "cast.publish": 1, "reaction.like": 3, "reaction.remove": 4, "link.follow": 5, "link.unfollow": 6 };
+            const typeMap = { "cast.publish": 1, "cast.remove": 2,
+              "reaction.like": 3, "reaction.remove": 4,
+              "link.follow": 5, "link.unfollow": 6, "profile.update": 11 };
             const live = await hypersnap.signers(rec.fid);
             const ok = live.some(x => x.key === rec.pubkey &&
               rec.scopes.every(sc => (x.scopes || []).includes(typeMap[sc])) &&
               (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
-            if (!ok) return json(200, { status: "pending", app: rec.app,
-              context: rec.context, postId: rec.postId, scopes: rec.scopes, pubkey: rec.pubkey });
+            if (!ok) return json(200, { status: "pending", kind: rec.kind,
+              app: rec.app, context: rec.context, postId: rec.postId,
+              scopes: rec.scopes, pubkey: rec.pubkey,
+              pairingPub: rec.pairingPub, durationDays: rec.durationDays });
           }
-          return json(200, { status: rec.status, app: rec.app, context: rec.context,
-            postId: rec.postId, scopes: rec.scopes, pubkey: rec.pubkey,
+          return json(200, { status: rec.status, kind: rec.kind, app: rec.app,
+            context: rec.context, postId: rec.postId, scopes: rec.scopes,
+            pubkey: rec.pubkey, pairingPub: rec.pairingPub,
+            durationDays: rec.durationDays,
             ...(rec.status === "approved" || rec.status === "fresh-signer"
               ? { fid: rec.fid } : {}) });
         }
         if (request.method === "POST") {
           const body = await readJson(request);
-          // fresh-signer: approver's account switched and this
-          // signer key is claimed by another account; the app must
-          // mint a fresh signer and request again.
           const status = ["approved", "fresh-signer"].includes(body.status)
             ? body.status : "denied";
-          const rec = await stub.pairingDecide(status, body.fid);
+          const allowed = ["cast.publish", "cast.remove", "reaction.like",
+            "reaction.remove", "link.follow", "link.unfollow", "profile.update"];
+          const decision = {
+            custody: /^0x[0-9a-fA-F]{40}$/.test(String(body.custody || ""))
+              ? String(body.custody) : null,
+            scopes: Array.isArray(body.scopes) &&
+              body.scopes.length && body.scopes.every(x => allowed.includes(x))
+              ? body.scopes : null,
+            durationDays: [1, 7, 30].includes(body.durationDays)
+              ? body.durationDays : null,
+          };
+          const rec = await stub.pairingDecide(status, body.fid, decision);
           return json(200, { status: rec ? rec.status : "expired" });
         }
       }

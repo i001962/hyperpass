@@ -13,7 +13,7 @@ keys. No app ever sees custody. No popup ever does two jobs.
 2. Account panel. Settings only, opened from connected state.
    Sections dev can toggle in v1040: account (verified X handle,
    re-verify), security (passkey, recovery, passphrase, seed export),
-   move (QR pairing, encrypted bundle). Close affordance always.
+   move (device pass, encrypted backup file). Close affordance always.
    Back means close. Never asks connect, never casts.
    Target, not yet built: profile, devices, permissions sections
    under those names. Do not document them as available until they
@@ -37,7 +37,7 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
 - GET|PUT /api/bundle/<credentialId> signer-signed writes
 - POST /api/submit signed Hypersnap message
 - POST /api/x-verify stateless proof check
-- Pairing mailbox ephemeral ECDH, 5 min, single read
+- Pairing-signer receiver-first device pass: ephemeral ECDH SAS, 5 min, decision single-read, no custody payload
 
 ## SDK
 - Hyperpass.bar({el, app, scopes, sections}) standard Connect /
