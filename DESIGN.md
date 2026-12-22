@@ -25,7 +25,7 @@ keys. No app ever sees custody. No popup ever does two jobs.
 
 ## Lifecycle states
 - No account: Create account primary, Continue with passkey secondary,
-  Other ways in collapsed (recovery code, passphrase, bundle import).
+  Can't use your passkey here? collapsed: Bring my ID from another device first, then Recover your account instead with one chosen unlock method; seed import advanced.
 - Has account, signed out: Continue with passkey primary, auto-fire in
   SDK connect, create/recover only after cancel.
 - Connected: app bar shows Disconnect + Settings. Nothing else.
@@ -37,7 +37,7 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
 - GET|PUT /api/bundle/<credentialId> signer-signed writes
 - POST /api/submit signed Hypersnap message
 - POST /api/x-verify stateless proof check
-- Pairing-signer receiver-first device pass: ephemeral ECDH SAS, 5 min, decision single-read, no custody payload. Guest is a persistent access level across success, home, settings, reload, and switch; Continue names its destination. Full access is a guided upgrade: unlock the same ID's encrypted backup (synced passkey first, then recovery code, backup password, or backup file), then create a passkey on that device. Wrong-ID unlocks are refused without replacing the guest pass. Diagnostics are opt-in only.
+- Pairing-signer receiver-first device pass: ephemeral ECDH SAS, 5 min, decision single-read, no custody payload. Guest is a persistent access level across success, home, settings, reload, and switch. In a requesting app, Continue returns to that app; approved guest scopes satisfy app consent and pending actions without custody, while excess scopes or site.publish open full access with app intent preserved. Full access is a guided upgrade: unlock the same ID's encrypted backup (synced passkey first, then recovery code, backup password, or backup file), create a passkey on that device, save your backup, then continue to the app. Wrong-ID unlocks are refused without replacing the guest pass. Diagnostics are opt-in only.
 
 ## SDK
 - Hyperpass.bar({el, app, scopes, sections}) standard Connect /
@@ -80,3 +80,5 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
 - Demo page uses only public SDK surface, same as any app.
 - Security: custody passkey sealed, app signers scoped expiring revocable,
   relay never plaintext, recovery seed standard BIP39 exit.
+
+- Backup is one artifact: Save your backup shares/downloads one encrypted file containing account and site recovery, including sealed bound-site material when present. Passkey opens it normally; recovery code or optional backup password opens it when passkey is unavailable. Site-key and seed exports are advanced leaving/Croptop/CLI tools, not backup steps.

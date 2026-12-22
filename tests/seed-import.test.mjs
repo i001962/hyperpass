@@ -87,6 +87,9 @@ async function newPage() {
   await page.goto(base + "/auth");
   await page.waitForTimeout(600);
   await page.click("#otherWays summary");
+  await page.click("#recoverAccount summary");
+  await page.evaluate(() => {
+    document.getElementById("seedImportAdvanced").open = true; });
   await page.click("#seedImportOpen");
   return { ctx, page };
 }
@@ -178,30 +181,39 @@ async function newPage() {
     state.bundles.length > 0 &&
     !state.bundles.join("").includes("abandon abandon"));
 
-  // Backup password + recovery verification on the imported account.
+  // Recovery verification first, then one Save your backup.
+  // Backup password is optional inside that step.
   await page.evaluate(() => { profileDone = true; openBackup(); });
   await page.waitForFunction(() =>
     document.getElementById("stepBackup").style.display !== "none" &&
-    document.getElementById("backupPass").style.display !== "none",
-    null, { timeout: 15000 }).catch(() => {});
-  await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
-  await page.fill("#backupPassphrase2", "lantern velvet harbor cactus");
-  await page.click("#backupPassSet");
-  await page.waitForFunction(() =>
     document.getElementById("backupCode").style.display !== "none",
-    null, { timeout: 30000 }).catch(() => {});
+    null, { timeout: 15000 });
   const code = await page.evaluate(() =>
     document.getElementById("backupCodeOut").textContent.trim());
   await page.fill("#backupCodeInput", code);
   await page.click("#backupCodeCheck");
   await page.waitForFunction(() =>
-    document.getElementById("backupPem").style.display !== "none",
-    null, { timeout: 30000 }).catch(() => {});
-  check("backup password set, recovery verified, site-key step next",
+    document.getElementById("backupSave").style.display !== "none",
+    null, { timeout: 30000 });
+  await page.click("#backupPasswordOptional summary");
+  await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
+  await page.fill("#backupPassphrase2", "lantern velvet harbor cactus");
+  await page.click("#backupPassSet");
+  await page.waitForFunction(() =>
+    /Save your backup file now/.test(
+      document.getElementById("backupPassNote").textContent),
+    null, { timeout: 30000 });
+  const dlPromise = page.waitForEvent("download", { timeout: 10000 });
+  await page.click("#backupSaveFile");
+  await dlPromise;
+  await page.waitForFunction(() =>
+    document.getElementById("backupDone").style.display !== "none",
+    null, { timeout: 10000 });
+  check("recovery verified, optional password, one backup file saved",
     await page.evaluate(() => {
       const rec = JSON.parse(localStorage.getItem("hs-auth-v1"));
       return !!rec.passphraseSealed && !!rec.recoveryVerifiedAt &&
-        document.getElementById("backupPem").style.display !== "none";
+        !!rec.backup?.fileSavedAt && !!rec.backup?.completedAt;
     }));
 
   // Duplicate import of the same phrase is refused plainly.

@@ -55,7 +55,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    proof post URL. No server is trusted.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   seed phrase export, and 12/24-word seed phrase import under Other ways in (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey, recovery code, and backup password protect a new encrypted backup. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
+   seed phrase export, and 12/24-word seed phrase import under Can't use your passkey here? (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## SDK: drop-in script for any app
@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-9CbvLmshA0pzTDJ1C+sUEM18iKOntuH2QszwDQMjkVELAmHO8PZwrov80GgwvBMl" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-OAYHreEghtakdXpCpQetGy34pWMFoDlcmMxzcBUCYx8n2EYASLZblJ5jEsMGM1ZL" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -487,7 +487,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-9CbvLmshA0pzTDJ1C+sUEM18iKOntuH2QszwDQMjkVELAmHO8PZwrov80GgwvBMl" crossorigin="anonymous"></script>
+            integrity="sha384-OAYHreEghtakdXpCpQetGy34pWMFoDlcmMxzcBUCYx8n2EYASLZblJ5jEsMGM1ZL" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -538,7 +538,7 @@ Requests expire in 5 minutes and creation is rate limited
 (10/5min per IP, 3/5min per signer pubkey). Revoke in Settings.
 
 Encrypted backup files are portable JSON with a SHA-256 checksum
-wrapper. FTUE and Settings can share/download the file; Other ways
+wrapper. FTUE, Settings, and full-access setup expose one Save your backup action (native share sheet when available, otherwise download); the one encrypted file contains account and site recovery, including sealed Croptop bound-site material when present. Can't use your passkey here?
 in can choose/import it, then passkey, recovery code, or backup
 password opens it. Hyperpass cannot open the file.
 

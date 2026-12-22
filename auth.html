@@ -163,22 +163,40 @@ and unlock there, or use your recovery code below.</p>
 <button id="copyAppLink" class="quiet">Copy link instead</button>
 </div>
 
-<details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Other ways in</summary>
-<button id="haveElsewhere" class="secondary">Bring my ID from another device</button>
-<input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
-<button id="recover" class="secondary">Continue with recovery code</button>
-<form autocomplete="off"><input id="passphrase" type="password" placeholder="Backup password (if you set one)" autocomplete="current-password"></form>
-<button id="passUnlock" class="secondary">Continue with backup password</button>
+<details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Can't use your passkey here?</summary>
+<p id="otherWaysIntro">Stay here. Your other device can give this device a guest pass, then you return to the app that asked you to sign in.</p>
+<button id="haveElsewhere">Bring my ID from another device</button>
+<details id="recoverAccount"><summary style="cursor:pointer;margin:14px 0">Recover your account instead</summary>
+<p>Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.</p>
+<div class="methodGrid" role="group" aria-label="Ways to recover your account">
+<button id="recoverMethodCode" class="secondary" aria-pressed="false">Recovery code</button>
+<button id="recoverMethodPassword" class="secondary" aria-pressed="false">Backup password</button>
+<button id="recoverMethodFile" class="secondary" aria-pressed="false">Backup file</button>
+</div>
+<div id="recoverCodeBox" style="display:none">
+<label class="field" for="code">Recovery code</label>
+<input id="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+<button id="recover">Continue with recovery code</button>
+</div>
+<div id="recoverPasswordBox" style="display:none">
+<label class="field" for="passphrase">Backup password</label>
+<form autocomplete="off"><input id="passphrase" type="password" placeholder="Backup password" autocomplete="current-password"></form>
+<button id="passUnlock">Continue with backup password</button>
+</div>
+<div id="recoverFileBox" style="display:none">
+<p>Choose your one encrypted backup file. It contains your account and site recovery. You will still open it with your recovery code or backup password.</p>
 <button id="importFilePick" class="secondary">Choose encrypted backup file</button>
 <input id="importFile" type="file" accept=".json,application/json" style="display:none">
 <details><summary>Paste encrypted backup instead</summary>
 <input id="importJson" placeholder="Paste your encrypted backup">
 <button id="import" class="secondary">Import encrypted backup</button></details>
+</div>
 <p id="importNote" aria-live="polite"></p>
+<details id="seedImportAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced: import a seed phrase</summary>
 <button id="seedImportOpen" class="secondary" aria-expanded="false">Import seed phrase</button>
 <div id="seedImportBox" style="display:none">
 <p><b>Import a 12 or 24 word seed phrase</b></p>
-<p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey, recovery code, and backup password.</p>
+<p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey and recovery code; a backup password is optional.</p>
 <p>Importing does not cancel copies of this phrase anywhere else. Anyone who still has it controls this account. Your site gets a separate site key sealed in the encrypted backup: this seed phrase alone will not restore your site.</p>
 <p>Import adopts the FID this phrase already controls, Hypersnap native or older Farcaster. It does not create a new FID when one already exists.</p>
 <form autocomplete="off"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
@@ -190,6 +208,8 @@ and unlock there, or use your recovery code below.</p>
 </div>
 <p id="seedImportNote" aria-live="polite"></p>
 </div>
+</details>
+</details>
 </details>
 </div>
 <div id="stepDevicePass" style="display:none">
@@ -250,7 +270,6 @@ account once, then registration continues.</p>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
 <button id="publishSite" style="display:none">Publish starter page</button>
 <button id="openSite" class="secondary" style="display:none">View site</button>
-<button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
 <div id="guestAccessCard" class="accessCard" style="display:none">
 <span class="accessBadge">Guest pass</span>
@@ -258,42 +277,36 @@ account once, then registration continues.</p>
 <p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup, passkey, and site key are not on this device.</p>
 <button id="homeFullAccess" class="secondary">Add full access to this device</button>
 </div>
-<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
+<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Save your backup.</b> One encrypted file contains your account and site recovery. Save it somewhere you trust.</p><button id="backupOpenHome">Save your backup</button></div>
 <button id="menuKeys">Manage your Hypersnap ID</button>
-<button id="menuVerify" class="secondary">Verify my X account</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
-<button id="menuLock" class="secondary">Lock</button>
-<button id="returnIndex" class="secondary">About Hyperpass</button>
+<button id="menuLock" class="quiet">Lock</button>
 </div>
 <div id="stepBackup" style="display:none">
-<p><b>Back up your Hypersnap ID</b></p>
-<p>One step at a time. Your account keys live in an encrypted backup. Hyperpass holds a copy for convenience and cannot open it. Store each secret below in a place you trust, not only on this device. There is no reset if you lose these.</p>
-<div id="backupPass">
-<p><b>1. Set a backup password</b><br>You choose this password: 16+ characters or 4 random words. With your encrypted backup, it opens this account without your passkey. It is never sent to Hyperpass.</p>
-<form autocomplete="off"><input id="backupPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
-<form autocomplete="off"><input id="backupPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
-<button id="backupPassSet">Set backup password</button><p id="backupPassNote"></p></div>
+<p><b>Save your backup</b></p>
+<p>One encrypted file contains your account and site recovery. Hyperpass cannot open it. Save it somewhere you trust, not only on this device.</p>
+<p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 <div id="backupCode" style="display:none">
-<p><b>2. Save your recovery code</b><br>With your encrypted backup, this code opens this account without your passkey or backup password.</p>
+<p><b>First, check your recovery code</b><br>This is your backup unlock if your passkey is unavailable. Save it separately from the backup file.</p>
 <b id="backupCodeOut"></b>
 <p>Type it back to prove you saved it right:</p>
 <form autocomplete="off"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
-<div id="backupPem" style="display:none">
-<p><b>3. Save your site key</b><br>Anyone with it can publish as your site. Save it somewhere you trust.</p>
-<p id="backupPemAddr" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all"></p>
-<button id="backupPemDownload">Verify and download site-key.txt</button>
-<button id="backupPemCopy" class="secondary">Verify and copy site key</button>
-<button id="backupPemSaved" class="secondary" disabled>I saved my site key in a place I trust</button>
-<p id="backupPemNote"></p></div>
-<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup verified.</b> Backup password, recovery code and site key file are saved. This reminder will not show again.</p>
-<p><b>Save your encrypted backup file too.</b> It is portable and Hyperpass cannot open it. Your recovery code or backup password opens it on another device.</p>
-<button id="backupFileShare">Share encrypted backup file</button>
-<button id="backupFileDownload" class="secondary">Download encrypted backup file</button>
+<div id="backupSave" style="display:none">
+<button id="backupSaveFile">Save your backup</button>
 <p id="backupFileNote" aria-live="polite"></p>
+<details id="backupPasswordOptional"><summary style="cursor:pointer;margin:14px 0">Add a backup password (optional)</summary>
+<p>A password you choose can open the backup if you lose your recovery code. Set it before saving the file, or save the file again afterward.</p>
+<form autocomplete="off"><input id="backupPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
+<form autocomplete="off"><input id="backupPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
+<button id="backupPassSet" class="secondary">Set backup password</button><p id="backupPassNote"></p>
+</details>
+</div>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup saved.</b> Your account and site recovery are in that one encrypted file.</p>
+<p>Keep your recovery code separately. Your passkey opens the backup normally; the recovery code or backup password is for when your passkey is unavailable.</p>
 <button id="backupFinish">Done</button></div>
-<button id="backupSkip" class="secondary">Skip for now</button>
+<button id="backupSkip" class="quiet">Skip for now</button>
 <p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
@@ -305,6 +318,8 @@ account once, then registration continues.</p>
 </div>
 <button id="pairPasskey" style="display:none">Create a passkey on this device</button>
 <button id="pairContinue">Go to my Hypersnap ID</button>
+<button id="pairSaveBackup" class="secondary" style="display:none">Save your backup</button>
+<p id="pairBackupNote" aria-live="polite"></p>
 <button id="pairFullAccessBtn" class="secondary">Add full access to this device</button>
 <button id="pairSkipPasskey" class="quiet" style="display:none">Skip for now</button>
 </div>
@@ -313,6 +328,7 @@ account once, then registration continues.</p>
 <ol class="handoffSteps">
 <li id="fullStepUnlock"><b>Unlock your encrypted backup here.</b> Use your synced passkey first, or a recovery method below.</li>
 <li id="fullStepPasskey"><b>Create a passkey for this device.</b> Then this device can unlock full access next time.</li>
+<li id="fullStepBackup"><b>Save your backup.</b> One encrypted file contains your account and site recovery for future recovery.</li>
 </ol>
 <button id="fullAccessPasskey">Continue with synced passkey</button>
 <p style="text-align:center;margin:14px 0 4px">No synced passkey here?</p>
@@ -426,7 +442,7 @@ no server record, anyone can re-check it.</p>
 </div>
 <button id="settingsProfileSave" style="display:none">Save profile</button>
 <p id="settingsProfileNote" aria-live="polite"></p>
-<p id="xStatus" style="display:none">X: checking…</p><button id="reverify" style="display:none">Re-verify X account</button>
+<p id="xStatus" style="display:none">X: checking…</p><button id="menuVerify" class="secondary">Verify my X account</button><button id="reverify" style="display:none">Re-verify X account</button>
 </div>
 <div id="settingsSite" class="settingsSection">
 <details id="settingsSiteDetails" open><summary><span>Site</span><span id="settingsSiteSummaryMeta"></span></summary>
@@ -436,25 +452,16 @@ no server record, anyone can re-check it.</p>
 <p id="settingsSiteState" aria-live="polite" style="display:none"></p>
 <button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
 <button id="settingsPublishSite" style="display:none">Publish starter page</button>
-<button id="settingsSiteSetup" style="display:none">Set up your site key</button>
+<button id="settingsSiteSetup" style="display:none">Set up your site</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
-<button id="settingsSiteFullAccess" class="secondary" style="display:none">Add full access to this device</button>
-</details>
-<div id="settingsBackupRow" style="margin-left:16px;padding-left:14px;border-left:2px solid var(--hp-border)">
-<details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
-<p id="settingsBackupIntro">Save your site key somewhere you trust. Anyone with it can publish as your site.</p>
-<button id="settingsSaveSiteKey" aria-expanded="false">Save site key</button>
-<div id="settingsSaveSiteKeyChoice" style="display:none">
-<p>Copy it, or save it as a file.</p>
-<button id="settingsCopySiteKey" class="secondary">Copy site key</button>
+<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
+<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
+<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
-</div>
-<p id="settingsBackupNote" aria-live="polite"></p>
-<button id="settingsBackupFileShare" class="secondary">Share encrypted backup file</button>
-<button id="settingsBackupFileDownload" class="secondary">Download encrypted backup file</button>
+<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
-<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. It stays on this device, sealed to your account.</p>
+<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. After importing, save your backup again so the one file contains it.</p>
 <textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off"></textarea>
 <button id="settingsImportFullGo">Import full backup</button>
 <p id="settingsImportFullNote" aria-live="polite"></p>
@@ -464,19 +471,26 @@ no server record, anyone can re-check it.</p>
 <p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
 <p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
 </div>
-<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
-<button id="settingsBackupOpen" class="secondary">Back up this account</button>
-<button id="settingsBackupFullAccess" class="secondary" style="display:none">Add full access to this device</button>
+</details>
 </details>
 </div>
+<div id="settingsBackupRow" class="settingsSection">
+<details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
+<p id="settingsBackupIntro">One encrypted file contains your account and site recovery. Hyperpass cannot open it.</p>
+<p id="backupStatus"></p>
+<button id="settingsSaveBackup">Save your backup</button>
+<button id="settingsBackupFullAccess" style="display:none">Add full access to this device</button>
+<p id="settingsBackupNote" aria-live="polite"></p>
+<p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
+</details>
 </div>
 <div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div>
 <div id="siteDelegationList"></div>
 <p id="siteDelegationNote" aria-live="polite"></p></details></div>
-<div class="settingsSection"><details id="settingsCustody"><summary>Custody and recovery</summary>
+<div class="settingsSection"><details id="settingsCustody"><summary>Passkey and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
-<button id="settingsSwitch" class="secondary">Switch account</button>
+<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <button id="showQr" class="secondary" aria-expanded="false">Add another device</button>
 <div id="addDeviceBox" style="display:none">
 <ol class="handoffSteps">
@@ -487,29 +501,29 @@ no server record, anyone can re-check it.</p>
 <button id="copyDevicePassLink" class="secondary">Copy start link</button>
 <p id="devicePassSettingsNote" aria-live="polite">The other device gets a scoped guest pass. Your account keys and encrypted backup stay here.</p>
 </div>
-<button id="settingsFullAccess" style="display:none">Add full access to this device</button>
-<button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
-<p>These belong to the account itself, not this device. Your backup password and recovery code open the encrypted backup. The seed phrase and private key are exports for another wallet or client. You rarely need them.</p>
-<p id="backupStatus"></p>
+<button id="settingsSwitch" class="secondary">Switch account</button>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
 <details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
 <p>Type your recovery code or backup password. This only checks it opens this account. Nothing is sent anywhere.</p>
 <form autocomplete="off"><input id="recoveryCheckInput" type="password" placeholder="Recovery code or backup password" autocomplete="off"></form>
 <button id="recoveryCheck" class="secondary">Check recovery</button>
 <p id="recoveryCheckNote"></p></details>
+<details id="settingsRecoveryAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced recovery</summary>
+<p>Change these only if you lost a recovery method or need to leave Hyperpass. After a change, save your backup again.</p>
 <button id="newRecovery" class="secondary">Lost your recovery code? Generate a new one</button>
 <form autocomplete="off"><input id="settingsPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <form autocomplete="off"><input id="settingsPassphrase2" type="password" placeholder="Type the backup password again" autocomplete="new-password"></form>
 <button id="setPassphraseSettings" class="secondary">Set or change backup password</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another wallet or client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
+</details>
 </details></div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
 <div id="noPrf" style="display:none;background:var(--hp-warn-bg);border:1px dashed var(--hp-warn-fg);border-radius:12px;padding:14px;margin:12px 0">
 <p><b>This passkey cannot unlock your encrypted backup by itself.</b>
-Set a backup password now, or rely on the recovery code below.
+Optional: add another way to open your one backup file.
 The backup password is never sent to Hyperpass.</p>
 <form autocomplete="off"><input id="newPassphrase" type="password" placeholder="Backup password, 16+ characters or 4 random words" autocomplete="new-password"></form>
 <button id="setPassphrase">Save with backup password</button>
@@ -540,7 +554,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-2245";
+const APP_VERSION = "v2026.12.21-2305";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -694,7 +708,6 @@ let siteRevokeConfirmedFor = null; // cert ids already confirmed
 let localCreateIntent = false;
 let createdInFlow = false;
 let backupSkippedThisFlow = false;
-let backupPemVerified = false;
 let switchChooser = false;
 let switchChooserDone = false;
 let selectChooser = false;
@@ -848,7 +861,7 @@ function readSdkReq() {
   if (location.hash.includes("sections=")) {
     const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
     const map = { account:["reverify"], security:["reseal","newRecovery","settingsPassphrase","setPassphraseSettings","exportKeys"],
-      move:["showQr","settingsBackupFileDownload"] };
+      move:["showQr","settingsSaveBackup"] };
     for (const [name, ids] of Object.entries(map))
       if (!secs.includes(name)) for (const id of ids) { const el=$(id); if (el) el.style.display="none"; }
     if (!secs.includes("profile") && !secs.includes("account"))
@@ -2061,7 +2074,8 @@ function askScopeConsent(app, scopes, labels, reason) {
         "After that, Hyperpass will ask again. " +
         (newChecks.length && newChecks.length < checks.length
           ? "Permissions already allowed keep their current expiry. " : "") +
-        (newChecks.length ? "Your passkey confirms this next. " : "") +
+        (newChecks.length && !isGuestSession()
+          ? "Your passkey confirms this next. " : "") +
         "Revoke anytime in Hyperpass settings.";
       dur.appendChild(note); box.appendChild(dur);
     }
@@ -2247,6 +2261,17 @@ async function handleSdkReqInner() {
       "link.unfollow": 6, "profile.update": 11 };
     const hsScopesReq = scopes.filter(x => TYPE[x]);
     const typeScopes = [...new Set(hsScopesReq.map(x => TYPE[x]))];
+    const guest = isGuestSession();
+    const guestScopes = guest ? hsScopesReq.filter(x =>
+      (session.guestScopes || []).includes(TYPE[x])) : [];
+    const guestCan = guest && !siteWanted &&
+      hsScopesReq.every(x => guestScopes.includes(x));
+    if (guest && !guestCan) {
+      if (SDK_SILENT) return sdkReply(null, "consent-required:full-access");
+      openFullAccess();
+      sdkReady();
+      return;
+    }
     // Sealed leaf = prior consent proof held by the app. Auth-origin
     // partitioned storage can lose grants/signer cache/session
     // between visits (cross-origin iframe jar); the leaf survives
@@ -2292,6 +2317,20 @@ async function handleSdkReqInner() {
     // Reuse any cached signer whose scopes cover the request. A connect
     // asking only cast.publish must not re-consent because the live
     // signer was issued for cast+like+follow.
+    if (!cachedSigner && guestCan) {
+      const rec = session.signerRef
+        ? await loadSignerRecord(session.signerRef) : null;
+      const sessionPub = typeof session.signerPub === "string"
+        ? session.signerPub : A.hex(session.signerPub || new Uint8Array());
+      if (rec && rec.pub === sessionPub) {
+        cachedSigner = { key: rec.privateKey, signerRef: rec.ref,
+          pub: rec.pub, scopes: guestScopes,
+          exp: session.exp || rec.exp, issuedAt: rec.issuedAt || null };
+        cacheKey = rec.ref;
+      } else if (!SDK_SILENT) {
+        openFullAccess(); sdkReady(); return;
+      } else return sdkReply(null, "consent-required:full-access");
+    }
     if (!cachedSigner) {
       await migratePlaintextSigners();
       const rec = (await listSignerRecords()).find(v =>
@@ -2306,7 +2345,7 @@ async function handleSdkReqInner() {
         cacheKey = rec.ref;
       }
     }
-    let cachedLive = cachedSigner === leafSigner && !!leafSigner;
+    let cachedLive = !!cachedSigner && (cachedSigner === leafSigner || guestCan);
     let signerState = cachedLive ? "live"
       : cachedSigner ? "expiring" : "none";
     if (!cachedLive && cachedSigner &&
@@ -2422,7 +2461,10 @@ async function handleSdkReqInner() {
             " is asking for a new permission: " +
             names(fresh) + "." : "",
         ].filter(Boolean).join("\n");
-        const consent = await askScopeConsent(app, scopes, LABEL, reason);
+        const consent = await askScopeConsent(app, scopes, LABEL,
+          guest ? (reason ? reason + "\n" : "") +
+            "Guest pass: this uses the permission your other device approved, until " +
+            new Date(session.guestExpiresAt || session.exp).toLocaleDateString() + "." : reason);
         if (consent === "switch") { switchAccount(); return; }
         if (consent === null) return sdkReply(null, "user rejected");
         chosen = consent.scopes; chosenDays = consent.days;
@@ -2468,13 +2510,15 @@ async function handleSdkReqInner() {
       // extend (or, by unchecking, revoke) an existing grant. A
       // resumed intent restores the identity grant only up to the
       // scope grants it was consented with, never beyond.
+      const grantCap = guest ? (session.guestExpiresAt || session.exp || Infinity) : Infinity;
       if (!sdkGranted(app, "identity.read"))
-        grants[sdkGrantKey(app, "identity.read")] = pendingResume
-          ? Math.min(...scopeState.map(x => x.exp))
-          : Date.now() + chosenDays * 24 * 3600 * 1000;
+        grants[sdkGrantKey(app, "identity.read")] = Math.min(grantCap,
+          pendingResume ? Math.min(...scopeState.map(x => x.exp))
+          : Date.now() + chosenDays * 24 * 3600 * 1000);
       for (const scope of chosen)
         if (!sdkGranted(app, scope))
-          grants[sdkGrantKey(app, scope)] = Date.now() + chosenDays * 24 * 3600 * 1000;
+          grants[sdkGrantKey(app, scope)] = Math.min(grantCap,
+            Date.now() + chosenDays * 24 * 3600 * 1000);
       localStorage.setItem("hp-grants", JSON.stringify(grants));
     } catch (e) {}
     let profile = {};
@@ -2532,7 +2576,10 @@ async function handleSdkReqInner() {
       // passkey. Custody is only for issuing a new signer.
       if (cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x))) {
         log("reusing app signer for " + app);
-        appSigner = cachedSigner;
+        appSigner = guest ? { ...cachedSigner, scopes: hsChosen,
+          exp: Math.min(cachedSigner.exp || Infinity,
+            ...hsChosen.map(x => sdkGrantExpiry(app, x) || Infinity)) }
+          : cachedSigner;
       } else {
       // Pending signer was prepared and persisted before KEY_ADD.
       // Same non-extractable key/pub across every attempt and
@@ -2821,7 +2868,7 @@ function showStep() {
     ? "A separate Hypersnap ID in Hyperpass, with its " +
       "own passkey. Your existing ID stays as it is."
     : choosingAny ? "Use your synced passkey first. Another device " +
-      "can give this device a guest pass under Other ways in."
+      "can give this device a guest pass under Can't use your passkey here?."
     : known ? "Pick a Hypersnap ID from Hyperpass, " +
       "or create a separate one."
     : "Powered by Hyperpass. Your passkey unlocks your encrypted backup.";
@@ -2837,7 +2884,7 @@ function showStep() {
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
   $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
-  $("otherWays").querySelector("summary").textContent = "Other ways in";
+  $("otherWays").querySelector("summary").textContent = "Can't use your passkey here?";
   $("startTitle").innerHTML = creating || choosingAny ? ""
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
@@ -2868,8 +2915,8 @@ function showStep() {
   } else if (stage === "stepFullAccess") {
     $("authHeadline").textContent = "Add full access";
     $("authIntro").textContent =
-      "Two steps: unlock your encrypted backup, then create a " +
-      "passkey for this device.";
+      "Unlock your encrypted backup, create a passkey for this " +
+      "device, then save your backup.";
   } else if (stage === "stepHome" && session && session.fid) {
     $("authHeadline").textContent = "Your Hypersnap ID";
     $("authIntro").textContent = "Signed in as " +
@@ -3090,8 +3137,7 @@ function renderAccessState() {
       " with a guest pass" + guestUntilText() +
       ". Your encrypted backup, passkey, and site key are not on this device.";
   }
-  for (const id of ["menuVerify", "returnIndex"])
-    if ($(id)) $(id).style.display = guest ? "none" : "";
+  if ($("menuVerify")) $("menuVerify").style.display = guest ? "none" : "";
   if (guest) {
     $("siteBox").style.display = "none";
     $("backupReminder").style.display = "none";
@@ -3107,26 +3153,22 @@ function renderAccessState() {
       ? "Signed in · Guest pass" + guestUntilText() : "Signed in"));
     signed.setAttribute("aria-label", guest ? "Signed in with guest pass" : "Signed in");
   }
-  for (const id of ["settingsSiteFullAccess", "settingsBackupFullAccess",
-                    "settingsFullAccess"])
-    if ($(id)) $(id).style.display = guest ? "" : "none";
+  if ($("settingsBackupFullAccess"))
+    $("settingsBackupFullAccess").style.display = guest ? "" : "none";
+  if ($("settingsSaveBackup"))
+    $("settingsSaveBackup").style.display = guest ? "none" : "";
   if (guest) {
     for (const id of ["settingsPublishSite", "settingsSiteSetup",
-        "settingsSiteUnlock", "settingsSetProfileUrl", "settingsSaveSiteKey",
-        "settingsSaveSiteKeyChoice", "settingsBackupFileShare",
-        "settingsBackupFileDownload", "settingsImportFullOpen",
-        "settingsAdoptOpen", "settingsExportPem", "settingsBackupOpen",
+        "settingsSiteUnlock", "settingsSetProfileUrl", "settingsSiteAdvanced",
         "showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
-        "newRecovery", "settingsPassphrase", "settingsPassphrase2",
-        "setPassphraseSettings", "exportKeys"])
+        "settingsRecoveryAdvanced", "exportKeys"])
       if ($(id)) $(id).style.display = "none";
     $("settingsSiteNote").textContent =
       "Your site key is not on this device. Add full access to manage your site here.";
     $("settingsSiteNote").style.display = "";
     $("settingsBackupIntro").textContent =
-      "Your encrypted backup and site key are not on this device.";
-    $("settingsBackupNote").textContent =
-      "A guest pass cannot back up or export this account.";
+      "Your encrypted backup is not on this device. Add full access to unlock it here, create a passkey, and save your backup.";
+    $("settingsBackupNote").textContent = "";
     $("passkeyState").textContent =
       "Guest pass only. No passkey or encrypted backup is attached to this device.";
     $("backupStatus").textContent = "";
@@ -3169,8 +3211,11 @@ function finishFullAccessUnlock(method) {
   showPanel("stepPairDone");
   $("pairPasskey").style.display = hasPasskey ? "none" : "";
   $("pairContinue").style.display = hasPasskey ? "" : "none";
-  $("pairContinue").textContent = "Go to my Hypersnap ID";
+  $("pairContinue").textContent = sdkReq
+    ? "Continue to " + callerNameFor(sdkReq.app)
+    : "Go to my Hypersnap ID";
   $("pairContinue").className = "";
+  $("pairSaveBackup").style.display = hasPasskey ? "" : "none";
   $("pairFullAccessBtn").style.display = "none";
   $("pairSkipPasskey").style.display = hasPasskey ? "none" : "";
   renderAccessState(); showStep();
@@ -3201,6 +3246,7 @@ function renderPasskeyState() {
   if (pairBtn && session && isGuestSession()) {
     pairBtn.style.display = "none";
     if (pairFull) pairFull.style.display = "";
+    if ($("pairSaveBackup")) $("pairSaveBackup").style.display = "none";
     if (pairSkip) pairSkip.style.display = "none";
     if (pairContinue) {
       pairContinue.style.display = "";
@@ -3211,11 +3257,15 @@ function renderPasskeyState() {
     }
   } else if (pairBtn && session && session.fullAccess) {
     if (pairFull) pairFull.style.display = "none";
+    if ($("pairSaveBackup"))
+      $("pairSaveBackup").style.display = has ? "" : "none";
     pairBtn.style.display = has ? "none" : "";
     if (pairSkip) pairSkip.style.display = has ? "none" : "";
     if (pairContinue) {
       pairContinue.style.display = has ? "" : "none";
-      pairContinue.textContent = "Go to my Hypersnap ID";
+      pairContinue.textContent = sdkReq
+        ? "Continue to " + callerNameFor(sdkReq.app)
+        : "Go to my Hypersnap ID";
       pairContinue.className = "";
     }
   } else if (pairBtn) {
@@ -3810,14 +3860,12 @@ async function renderSiteName() {
         catch (e) { siteRecord = null;
           siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
       }
-      $("exportSiteKey").style.display = "";
       renderSiteState();
       return;
     }
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
-    $("exportSiteKey").style.display = "none";
     note.textContent = session.entropyKnown && !session.entropy
       ? "This account was created before site keys. Set up your site key in Settings."
       : "Unlock with your passkey to see your site address.";
@@ -3835,7 +3883,6 @@ async function renderSiteName() {
     cacheSiteName(ipnsName, mat.derivation);
     siteNameFor = entropy;
     input.value = ipnsName; copy.disabled = false;
-    $("exportSiteKey").style.display = "";
     try { const rec = await relay("/api/site-record/" + ipnsName);
       siteRecord = rec && rec.published === false ? null : rec;
       siteRecordError = false; }
@@ -4507,7 +4554,7 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
       log("this encrypted backup has no passkey seal. Use your backup password or recovery code.");
       $("startHint").textContent =
         "This passkey cannot unlock the account on this device. " +
-        "Open Other ways in and use your backup password or recovery code.";
+        "Open Can't use your passkey here? and use your backup password or recovery code.";
       return false;
     }
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
@@ -4540,7 +4587,7 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
     showPanel("stepStart"); showStep();
     if (typeof isInAppBrowser === "function" && isInAppBrowser()) {
       $("startHint").textContent =
-        "No passkey found here. Open this in your browser, or use Other ways in to bring your ID from another device or recover it. Creating a new Hypersnap ID makes a second FID.";
+        "No passkey found here. Open this in your browser, or use Can't use your passkey here? to bring your ID from another device or recover it. Creating a new Hypersnap ID makes a second FID.";
       $("stranded").style.display = "block";
     } else {
       $("startHint").textContent = "";
@@ -4580,6 +4627,20 @@ $("haveElsewhere").onclick = () => {
   $("otherWays").open = false;
   startDevicePass();
 };
+function setRecoverMethod(method) {
+  const map = { code: ["recoverMethodCode", "recoverCodeBox"],
+    password: ["recoverMethodPassword", "recoverPasswordBox"],
+    file: ["recoverMethodFile", "recoverFileBox"] };
+  for (const [name, [btn, box]] of Object.entries(map)) {
+    $(btn).setAttribute("aria-pressed", String(method === name));
+    $(box).style.display = method === name ? "block" : "none";
+  }
+  if (method === "code") $("code").focus();
+  if (method === "password") $("passphrase").focus();
+}
+$("recoverMethodCode").onclick = () => setRecoverMethod("code");
+$("recoverMethodPassword").onclick = () => setRecoverMethod("password");
+$("recoverMethodFile").onclick = () => setRecoverMethod("file");
 // Account labels: name + avatar from profile reads, cached so the
 // chooser renders instantly next time. Raw FID is never the label.
 const profileFetchTried = new Set();
@@ -4703,9 +4764,11 @@ function switchAccount() {
 $("menuSwitch").onclick = switchAccount;
 $("settingsSwitch").onclick = switchAccount;
 async function requireCustody(expectedCustody) {
-  if (isGuestSession() && !sdkReq) {
+  if (isGuestSession()) {
     openFullAccess("That needs full access. Unlock your encrypted " +
-      "backup here first; your guest pass stays saved if you back out.");
+      "backup here first; your guest pass stays saved if you back out." +
+      (sdkReq ? " Then you will continue to " +
+        callerNameFor(sdkReq.app) + "." : ""));
     return false;
   }
   const want = expectedCustody || (session && session.custody) ||
@@ -4755,6 +4818,7 @@ async function sealWithPassphrase(passphrase) {
   await sealPassphraseInto(rec, passphrase, plain);
   plain.fill(0);
   save(rec);
+  if (backupState(rec).fileSavedAt) markBackupFileStale();
   await uploadBundle(rec);
   log("encrypted backup sealed with backup password (the password itself never leaves this popup)");
 }
@@ -4762,18 +4826,18 @@ $("setPassphrase").onclick = async () => {
   try {
     await sealWithPassphrase($("newPassphrase").value);
     $("newPassphrase").value = "";
-    $("passNote").textContent = "Backup password set. You can unlock with it under Other ways in.";
+    $("passNote").textContent = "Backup password set. You can unlock with it under Can't use your passkey here?.";
   } catch (e) { $("passNote").textContent = e.message; }
 };
 $("setPassphraseSettings").onclick = async () => {
   try {
     if ($("settingsPassphrase").value !== $("settingsPassphrase2").value)
-      return $("keysNote").textContent = "Passphrases do not match. Type the same one twice.";
+      return $("keysNote").textContent = "Backup passwords do not match. Type the same one twice.";
     if (!(await requireCustody())) return;
     await sealWithPassphrase($("settingsPassphrase").value);
     $("settingsPassphrase").value = ""; $("settingsPassphrase2").value = "";
     markBackup({ passphraseDoneAt: new Date().toISOString() });
-    $("keysNote").textContent = "Backup password set. It unlocks under Other ways in and is never sent to Hyperpass.";
+    $("keysNote").textContent = "Backup password set. Save your updated backup above so the one file includes this way in.";
     showPanel("stepKeys");
   } catch (e) { $("keysNote").textContent = e.message; }
 };
@@ -5491,35 +5555,59 @@ $("profile").onclick = async () => {
 
 async function encryptedBackupFileText() {
   const rec = load(); if (!rec) throw new Error("no encrypted backup here yet");
-  const record = { ...rec, exportedAt: new Date().toISOString(),
-    recoveryGen: rec.recoveryGen || 1 };
+  const exportedAt = new Date().toISOString();
+  const record = { ...rec, exportedAt,
+    recoveryGen: rec.recoveryGen || 1,
+    backup: { ...(rec.backup || {}), fileSavedAt: exportedAt,
+      fileStaleAt: null } };
+  // One artifact: account + site recovery. The encrypted backup
+  // already seals custody and site material; include the sealed
+  // Croptop bound-site material too when this device holds it.
+  try {
+    const bound = localStorage.getItem(boundStorageKey(rec.custody));
+    if (bound) record.siteBoundSealed = JSON.parse(bound);
+  } catch (e) {}
   const checksum = A.hex(new Uint8Array(await crypto.subtle.digest(
     "SHA-256", A.enc.encode(JSON.stringify(record)))));
   return JSON.stringify({ type: "hyperpass-encrypted-backup", version: 1,
     exportedAt: record.exportedAt, checksum, record }, null, 2);
 }
-async function shareEncryptedBackupFile(noteEl) {
+function markBackupFileSaved() {
+  const rec = load(); if (!rec) return;
+  rec.backup = { ...(rec.backup || {}),
+    fileSavedAt: new Date().toISOString(), fileStaleAt: null };
+  if (recoveryVerifiedNow(rec) && !rec.backup.completedAt)
+    rec.backup.completedAt = rec.backup.fileSavedAt;
+  save(rec);
+  renderBackupReminder(); renderSettingsBackupRow();
+}
+function markBackupFileStale() {
+  const rec = load(); if (!rec) return;
+  rec.backup = { ...(rec.backup || {}),
+    fileStaleAt: new Date().toISOString() };
+  delete rec.backup.completedAt;
+  save(rec);
+  renderBackupReminder(); renderSettingsBackupRow();
+}
+async function saveEncryptedBackup(noteEl) {
   const text = await encryptedBackupFileText();
   const rec = load();
   const name = "hyperpass-encrypted-backup-fid-" + (rec.fid || "pending") + ".json";
   const file = new File([text], name, { type: "application/json" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     await navigator.share({ title: "Hyperpass encrypted backup", files: [file] });
-    if (noteEl) noteEl.textContent = "Encrypted backup file shared. Hyperpass cannot open it; your recovery code or backup password does.";
-    return;
+    markBackupFileSaved();
+    if (noteEl) noteEl.textContent =
+      "Backup saved. Keep your recovery code separately; your passkey opens it normally.";
+    return text;
   }
-  await downloadEncryptedBackupFile(noteEl);
-}
-async function downloadEncryptedBackupFile(noteEl) {
-  const text = await encryptedBackupFileText();
-  const rec = load();
-  const name = "hyperpass-encrypted-backup-fid-" + (rec.fid || "pending") + ".json";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  markBackupFileSaved();
   if (noteEl) noteEl.textContent = "Downloaded " + name +
-    ". Store it somewhere you trust. Hyperpass cannot open it; your recovery code or backup password does.";
+    ". Store it somewhere you trust and keep your recovery code separately.";
   return text;
 }
 async function parseEncryptedBackupFile(text) {
@@ -5544,6 +5632,11 @@ async function importEncryptedBackupText(text, expectedCustody) {
   if (expectedCustody && rec.custody !== expectedCustody)
     throw new Error("That backup file belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
   save(rec);
+  try {
+    if (rec.siteBoundSealed)
+      localStorage.setItem(boundStorageKey(rec.custody),
+        JSON.stringify(rec.siteBoundSealed));
+  } catch (e) {}
   if (!expectedCustody) localStorage.removeItem("hs-session");
   const note = $("importNote");
   if (note) note.textContent = "Encrypted backup imported for FID " +
@@ -5602,7 +5695,7 @@ $("reseal").onclick = async () => {
     plain.fill(0);
     if (prf) prf.fill(0);
     rec.fid = session.fid || rec.fid;
-    save(rec);
+    save(rec); markBackupFileStale();
     log("encrypted backup re-sealed with passkey for " + location.hostname);
     renderPasskeyState();
     await uploadBundle(rec);
@@ -6282,15 +6375,21 @@ $("pairContinue").onclick = () => {
   else { showPanel("stepHome"); window.scrollTo({ top: 0 }); }
 };
 $("pairSkipPasskey").onclick = () => {
-  showPanel("stepHome"); window.scrollTo({ top: 0 });
+  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
+  else { showPanel("stepHome"); window.scrollTo({ top: 0 }); }
+};
+$("pairSaveBackup").onclick = async () => {
+  try { await saveEncryptedBackup($("pairBackupNote")); }
+  catch (e) { if (e.name !== "AbortError")
+    $("pairBackupNote").textContent = e.message; }
 };
 $("pairFullAccessBtn").onclick = () => openFullAccess();
-for (const id of ["homeFullAccess", "settingsSiteFullAccess",
-                  "settingsBackupFullAccess", "settingsFullAccess"])
+for (const id of ["homeFullAccess", "settingsBackupFullAccess"])
   $(id).onclick = () => openFullAccess();
 $("fullAccessBack").onclick = () => {
   fullAccessTarget = null;
-  showPanel("stepHome"); window.scrollTo({ top: 0 });
+  showPanel(sdkReq ? "stepPairDone" : "stepHome");
+  renderAccessState(); showStep(); window.scrollTo({ top: 0 });
 };
 $("fullMethodRecovery").onclick = () => setFullAccessMethod("recovery");
 $("fullMethodPassword").onclick = () => setFullAccessMethod("password");
@@ -6335,10 +6434,6 @@ $("fullFile").onchange = async () => {
   $("fullFile").value = "";
 };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
-$("returnIndex").onclick = () => {
-  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
-  else location.href = "index.html";
-};
 $("copySiteName").onclick = async () => {
   const input = $("siteName");
   if (!input.value) return;
@@ -6348,35 +6443,6 @@ $("copySiteName").onclick = async () => {
   $("siteNote").textContent = "Site link copied: " + link;
 };
 $("publishSite").onclick = publishHelloSite;
-let exportArmed = false;
-$("exportSiteKey").onclick = async () => {
-  const btn = $("exportSiteKey"), note = $("siteNote");
-  if (!session) return;
-  if (!siteMaterial() && !(await requireCustody())) return;
-  const mat = siteMaterial();
-  if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
-  if (!exportArmed) {
-    exportArmed = true;
-    btn.textContent = "Tap again to download site.pem";
-    note.textContent = "This file is full control of your site address. Anyone with it can publish as your site. Keep it private.";
-    setTimeout(() => { exportArmed = false; btn.textContent = "Export site key file (.pem)"; }, 10000);
-    return;
-  }
-  exportArmed = false; btn.textContent = "Export site key file (.pem)";
-  try {
-    const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
-    const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
-    const parsed = await parseSiteKeyPem(pem);
-    const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
-    if (parsed.ipnsName !== ipnsName) throw new Error("site key file does not match your site address");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([pem], { type: "application/x-pem-file" }));
-    a.download = "site.pem"; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    note.textContent = "Verified against your site address and downloaded as site.pem. Store it in a place you trust. Import it into another provider to publish under the same address.";
-  } catch (e) { note.textContent = "Export failed: " + e.message; }
-};
-
 $("openSite").onclick = () => {
   const name = $("siteName").value;
   if (name) window.open("/site/" + name, "_blank");
@@ -6402,22 +6468,16 @@ $("xReset").onclick = () => {
   $("xInstructions").textContent = "Start again: enter your handle and get a code.";
   verifyState();
 };
-$("settingsBackupFileDownload").onclick = async () => {
-  try { await downloadEncryptedBackupFile($("settingsBackupNote")); }
-  catch (e) { $("settingsBackupNote").textContent = e.message; }
-};
-$("settingsBackupFileShare").onclick = async () => {
-  try { await shareEncryptedBackupFile($("settingsBackupNote")); }
+$("settingsSaveBackup").onclick = async () => {
+  try { await saveEncryptedBackup($("settingsBackupNote")); }
   catch (e) { if (e.name !== "AbortError")
     $("settingsBackupNote").textContent = e.message; }
 };
-$("backupFileDownload").onclick = async () => {
-  try { await downloadEncryptedBackupFile($("backupFileNote")); }
-  catch (e) { $("backupFileNote").textContent = e.message; }
-};
-$("backupFileShare").onclick = async () => {
-  try { await shareEncryptedBackupFile($("backupFileNote")); }
-  catch (e) { if (e.name !== "AbortError")
+$("backupSaveFile").onclick = async () => {
+  try {
+    await saveEncryptedBackup($("backupFileNote"));
+    renderBackupStep();
+  } catch (e) { if (e.name !== "AbortError")
     $("backupFileNote").textContent = e.message; }
 };
 // Guided recovery check: prove the saved code/passphrase opens
@@ -6476,46 +6536,6 @@ $("recoveryCheck").onclick = async () => {
 };
 // ---- Backup state: verified, not just shown. Completed steps
 // disappear; skipping leaves a gentle reminder until done. ----
-function renderSettingsBackupRow() {
-  const pem = $("settingsExportPem"), note = $("settingsBackupNote");
-  if (!pem) return;
-  const ready = !!(cachedSiteName() || siteMaterial());
-  const name = $("siteName").value;
-  const sig = name && name.startsWith("k51")
-    ? siteSignals(name) : { hidePrimary: false };
-  const row = $("settingsBackupDetails"),
-    choice = $("settingsSaveSiteKeyChoice");
-  // Backup lives indented under Site, one flat disclosure: Save
-  // primary first, quiet actions after. Progressive: open before
-  // backup/adopted, collapsed after. Only auto-toggle on the state
-  // change, never fight a manual open.
-  if (row && row.dataset.hidePrimary !== String(!!sig.hidePrimary)) {
-    row.dataset.hidePrimary = String(!!sig.hidePrimary);
-    // Never slam shut mid-interaction (copy/export just finished
-    // inside it). It collapses on the next Settings open instead.
-    if (!sig.hidePrimary || !row.contains(document.activeElement))
-      row.open = !sig.hidePrimary;
-    // Completed setup: the Save primary disappears and the
-    // copy/export choice sits flat in Backup. Before that, the
-    // choice opens from the Save primary.
-    choice.style.display = sig.hidePrimary ? "" : "none";
-    $("settingsSaveSiteKey").setAttribute("aria-expanded",
-      String(!!sig.hidePrimary));
-  }
-  $("settingsSaveSiteKey").style.display = sig.hidePrimary ? "none" : "";
-  $("settingsBackupIntro").textContent = sig.hidePrimary
-    ? "Anyone with your site key can publish as your site."
-    : "Save your site key somewhere you trust. Anyone with it can publish as your site.";
-  for (const id of ["settingsSaveSiteKey", "settingsCopySiteKey",
-      "settingsExportTxt", "settingsExportPem"])
-    $(id).disabled = !ready;
-  if (!ready) note.textContent =
-    session && session.entropyKnown && !session.entropy
-      ? "Set up your site key above first."
-      : "Unlock to save your site key.";
-  else if (/Set up your site key|Unlock to save/.test(note.textContent))
-    note.textContent = "";
-}
 function backupState(rec) { return (rec && rec.backup) || {}; }
 function recoveryVerifiedNow(rec) {
   return !!(rec && rec.recoveryVerifiedAt &&
@@ -6524,7 +6544,9 @@ function recoveryVerifiedNow(rec) {
 function backupComplete(rec) {
   rec = rec || load(); if (!rec) return true;
   const b = backupState(rec);
-  return !!(b.completedAt || (rec.passphraseSealed && recoveryVerifiedNow(rec) && b.pemDone));
+  if (b.fileStaleAt) return false;
+  return !!(b.completedAt ||
+    (recoveryVerifiedNow(rec) && b.fileSavedAt));
 }
 function markBackup(patch) {
   const rec = load(); if (!rec) return;
@@ -6534,26 +6556,51 @@ function markBackup(patch) {
   save(rec); if (session && session.signerSeed) uploadBundle(rec);
   renderBackupReminder(); renderSettingsBackupRow();
 }
+function renderSettingsBackupRow() {
+  const row = $("settingsBackupDetails");
+  if (!row) return;
+  const rec = load(), b = backupState(rec), guest = isGuestSession();
+  const done = backupComplete(rec);
+  if (row.dataset.done !== String(done)) {
+    row.dataset.done = String(done);
+    if (!done || !row.contains(document.activeElement)) row.open = !done;
+  }
+  if (!guest) {
+    $("settingsBackupIntro").textContent =
+      "One encrypted file contains your account and site recovery. Hyperpass cannot open it.";
+    $("settingsSaveBackup").textContent = b.fileStaleAt
+      ? "Save your updated backup" : "Save your backup";
+  }
+  for (const id of ["settingsCopySiteKey", "settingsExportTxt",
+      "settingsExportPem"])
+    if ($(id)) $(id).disabled = !(cachedSiteName() || siteMaterial());
+  renderBackupReminder();
+}
 function renderBackupReminder() {
-  const rec = load(), done = backupComplete(rec);
-  const r = $("backupReminder"); if (r) r.style.display = done || !rec || !rec.fid ? "none" : "block";
+  const rec = load(), done = backupComplete(rec), b = backupState(rec);
+  const r = $("backupReminder");
+  if (r) r.style.display =
+    done || !rec || !rec.fid || isGuestSession() ? "none" : "block";
   const st = $("backupStatus");
-  if (st) st.textContent = done
-    ? "Backup verified" + (backupState(rec).completedAt ? " " + backupState(rec).completedAt.slice(0,10) : "") + ". Backup password, recovery code and site key file saved."
-    : "Backup not finished. Verify your backup password, recovery code and site key file before this device is your only copy.";
-  const btn = $("backupOpen"); if (btn) btn.style.display = done ? "none" : "";
+  if (st && !isGuestSession()) st.textContent = done
+    ? "Backup saved" + (b.fileSavedAt
+        ? " " + b.fileSavedAt.slice(0, 10) : "") +
+      ". Recovery code checked."
+    : b.fileStaleAt
+      ? "Your backup changed. Save your updated backup."
+      : !recoveryVerifiedNow(rec)
+        ? "Check your recovery code, then save your backup."
+        : "Save your one encrypted backup file.";
 }
 function renderBackupStep() {
   const rec = load(); if (!rec) return;
-  const b = backupState(rec);
-  const step = !rec.passphraseSealed ? "backupPass"
-    : !recoveryVerifiedNow(rec) ? "backupCode"
-    : siteMaterial() && !b.pemDone ? "backupPem" : "backupDone";
-  for (const id of ["backupPass","backupCode","backupPem","backupDone"])
+  const step = !recoveryVerifiedNow(rec) ? "backupCode"
+    : backupComplete(rec) ? "backupDone" : "backupSave";
+  for (const id of ["backupCode", "backupSave", "backupDone"])
     $(id).style.display = id === step ? "block" : "none";
   $("backupSkip").style.display = step === "backupDone" ? "none" : "";
-  if (step === "backupCode") $("backupCodeOut").textContent = $("codeOut").textContent || "";
-  if (step === "backupDone") markBackup({});
+  if (step === "backupCode")
+    $("backupCodeOut").textContent = $("codeOut").textContent || "";
   renderBackupReminder();
 }
 async function openBackup() {
@@ -6564,7 +6611,6 @@ async function openBackup() {
   showPanel("stepBackup"); renderBackupStep();
   $("stepBackup").scrollIntoView({ behavior: "smooth", block: "start" });
 }
-$("settingsBackupOpen").onclick = openBackup;
 // Settings site key: copy for Croptop adopt paste, site-key.txt for
 // TextEdit, site.pem for CLI. Verified parse + k51 match before any
 // copy or download. Two-tap arm so a stray tap never puts the key on
@@ -6572,10 +6618,10 @@ $("settingsBackupOpen").onclick = openBackup;
 // paste it, so the status says to clear it after.
 let settingsKeyArmed = null;
 async function settingsSiteKey(action) {
-  const note = $("settingsBackupNote");
+  const note = $("keysNote");
   const btns = { copy: $("settingsCopySiteKey"), txt: $("settingsExportTxt"),
     pem: $("settingsExportPem") };
-  const labels = { copy: "Copy site key", txt: "Export site-key.txt",
+  const labels = { copy: "Copy site key for Croptop", txt: "Export site-key.txt",
     pem: "Export site.pem (CLI)" };
   const reset = () => { settingsKeyArmed = null;
     for (const k in btns) btns[k].textContent = labels[k]; };
@@ -6613,12 +6659,6 @@ async function settingsSiteKey(action) {
     renderSettingsSite();
   } catch (e) { note.textContent = "Site key export failed: " + e.message; }
 }
-$("settingsSaveSiteKey").onclick = () => {
-  const choice = $("settingsSaveSiteKeyChoice");
-  const open = choice.style.display === "none";
-  choice.style.display = open ? "" : "none";
-  $("settingsSaveSiteKey").setAttribute("aria-expanded", String(open));
-};
 $("settingsAdoptOpen").onclick = () => {
   const help = $("settingsAdoptHelp");
   const open = help.style.display === "none";
@@ -6666,9 +6706,8 @@ $("settingsImportFullGo").onclick = async () => {
       saveSiteDelegationRegistry(siteDelegationRegistry()
         .map(x => ({ ...x, bound: false })));
       $("settingsImportFullText").value = "";
-      note.textContent = "Imported. The site composer can now " +
-        "publish this bound site. Sign in there again so the " +
-        "permission picks up the second key, then Publish.";
+      markBackupFileStale();
+      note.textContent = "Imported. Save your backup again so the one file contains it. Then sign in to the site composer again and Publish.";
       log("full site key backup imported for " + mine.ipnsName);
     } finally {
       parsed.edSeed.fill(0); parsed.mlDsaSeed.fill(0);
@@ -6695,11 +6734,14 @@ $("settingsSiteSetup").onclick = async () => {
 $("backupOpenHome").onclick = openBackup;
 $("backupPassSet").onclick = async () => {
   const a = $("backupPassphrase").value, b = $("backupPassphrase2").value;
-  if (a !== b) { $("backupPassNote").textContent = "Passphrases do not match. Type the same one twice."; return; }
+  if (a !== b) { $("backupPassNote").textContent = "Backup passwords do not match. Type the same one twice."; return; }
   try {
     await sealWithPassphrase(a);
     $("backupPassphrase").value = ""; $("backupPassphrase2").value = "";
     markBackup({ passphraseDoneAt: new Date().toISOString() });
+    if (backupState(load()).fileSavedAt) markBackupFileStale();
+    $("backupPassNote").textContent =
+      "Backup password set. Save your backup file now so it includes this way in.";
     renderBackupStep();
   } catch (e) { $("backupPassNote").textContent = e.message; }
 };
@@ -6722,37 +6764,8 @@ async function verifiedSiteKeyPem() {
   if (parsed.ipnsName !== ipnsName) throw new Error("site key does not match your site address");
   return { pem, ipnsName };
 }
-async function verifiedSitePem() {
-  const { pem, ipnsName } = await verifiedSiteKeyPem();
-  $("backupPemAddr").textContent = ipnsName;
-  backupPemVerified = true;
-  $("backupPemSaved").disabled = false;
-  return pem;
-}
-$("backupPemDownload").onclick = async () => {
-  try {
-    const pem = await verifiedSitePem();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([pem], { type: "text/plain" }));
-    a.download = "site-key.txt"; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    $("backupPemNote").textContent = "Verified: this site key matches your site address. Downloaded as site-key.txt. Open it in TextEdit, or paste the whole text into Croptop adopt. Confirm below once it is stored in a place you trust.";
-  } catch (e) { $("backupPemNote").textContent = "Export failed: " + e.message; }
-};
-$("backupPemCopy").onclick = async () => {
-  try {
-    const pem = await verifiedSitePem();
-    await navigator.clipboard.writeText(pem);
-    $("backupPemNote").textContent = "Verified and copied. Paste the whole text into Croptop adopt, or into TextEdit and save as site-key.txt, then confirm below. Your clipboard is not auto-cleared, clear it after pasting.";
-  } catch (e) { $("backupPemNote").textContent = "Copy failed: " + e.message; }
-};
-$("backupPemSaved").onclick = () => {
-  if (!backupPemVerified) return;
-  markBackup({ pemDone: true, pemDoneAt: new Date().toISOString() });
-  renderBackupStep();
-};
 $("backupSkip").onclick = async () => {
-  if (!(await askConfirm("Skip backup for now?\n\nIf this device and its passkey are lost before backup is verified, your encrypted backup cannot be opened and your account and site are lost. Hyperpass cannot reset them. A reminder stays in Settings until backup is done."))) return;
+  if (!(await askConfirm("Skip saving your backup for now?\n\nIf this device and its passkey are lost before you save the one encrypted backup file, your account and site can be lost. Hyperpass cannot reset them. A reminder stays until you save it."))) return;
   backupSkippedThisFlow = true;
   markBackup({ skippedAt: new Date().toISOString() });
   showPanel("stepHome"); showStep(); renderBackupReminder();
@@ -6793,14 +6806,13 @@ $("newRecovery").onclick = async () => {
   plain.fill(0);
   delete rec.recoveryVerifiedAt; delete rec.recoveryVerifiedGen;
   rec.recoveryGen = (rec.recoveryGen || 1) + 1;
-  save(rec); uploadBundle(rec);
+  save(rec); uploadBundle(rec); markBackupFileStale();
   $("codeOut").textContent = code;
   $("codeCheckNote").textContent = "";
   $("recovery").style.display = "block";
   renderRecoveryCheck();
   showPanel("stepKeys");
-  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh encrypted backup file too: older files need the older code. Generation " + rec.recoveryGen + ".";
-  $("settingsBackupFileDownload").click();
+  $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Then save your updated backup above: older files need the older code.";
   $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
@@ -6825,7 +6837,7 @@ $("exportKeys").onclick = async () => {
   $("keysNote").textContent = session.entropy
     ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Hypersnap client recovers this custody account. Keep it secret." +
       (session.custodySource === "seed-import"
-        ? " This account was imported from a seed phrase and its site uses a separate site key sealed in your encrypted backup, so the phrase alone does not restore your site. Save the site key file too."
+        ? " This account was imported from a seed phrase and its site uses a separate site key sealed in your encrypted backup, so the phrase alone does not restore your site. Save your backup: the one encrypted file contains account and site recovery."
         : "")
     : "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. This account predates standard derivation: " +
       "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
@@ -6886,6 +6898,13 @@ async function startDevicePass() {
   const note = $("bringNote");
   try {
     showPanel("stepDevicePass");
+    if (sdkReq) {
+      $("deviceStepShare").innerHTML =
+        "<b>Stay in " + callerNameFor(sdkReq.app) + ".</b> Open the approval link on the device that has your Hypersnap ID.";
+      $("deviceStepCode").innerHTML =
+        "<b>Type the code below</b> on that device, then approve. You will return to " +
+        callerNameFor(sdkReq.app) + " signed in as a guest.";
+    }
     $("deviceStepShare").className = "";
     $("deviceStepCode").className = "";
     $("bringQr").style.display = "none";

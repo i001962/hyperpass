@@ -29,18 +29,18 @@ footer{display:flex;gap:18px;justify-content:center;margin:36px 0 0;font-size:13
 <h2 style="margin-top:12px">Words we use</h2>
 <dl>
 <dt>Passkey</dt><dd>Device sign-in: Face ID, fingerprint, or PIN. Unlocks your encrypted backup here.</dd>
-<dt>Encrypted backup</dt><dd>Locked file holding your account keys. Hyperpass keeps a copy and cannot open it.</dd>
-<dt>Backup password</dt><dd>Password you choose. Opens the encrypted backup without your passkey.</dd>
-<dt>Recovery code</dt><dd>Code Hyperpass generates. Opens the encrypted backup without passkey or backup password.</dd>
+<dt>Encrypted backup</dt><dd>One locked file with account and site recovery. Hyperpass cannot open it.</dd>
+<dt>Backup password</dt><dd>Optional password. Opens backup without passkey.</dd>
+<dt>Recovery code</dt><dd>Generated code. Opens backup without passkey. Keep separate from file.</dd>
 <dt>Seed phrase</dt><dd>12/24-word account export or import. Not needed for everyday sign-in.</dd>
 <dt>Private key</dt><dd>Raw account-key export for another wallet or client. Anyone with it controls the account.</dd>
-<dt>Site key file</dt><dd>A text file, saved as site-key.txt or site.pem. It controls your site address only, not your account.</dd>
+<dt>Site key file</dt><dd>Advanced Croptop/CLI export. Normal site recovery is inside encrypted backup.</dd>
 </dl>
-<p>You need your passkey, backup password, or recovery code to open the
-encrypted backup. You do not need all three. Store the backup password,
-recovery code, seed phrase, private key, and site key file in a place you
-trust. Treat each one like a key: anyone who has it can use it. If you lose
-them, Hyperpass cannot reset or recover your account or site for you.</p>
+<p>Your passkey opens the encrypted backup normally. If your passkey is
+unavailable, use your recovery code or optional backup password. You do not
+need all three. Save the one backup file somewhere you trust, and keep the
+recovery code separately. If you lose the file and every way to open it,
+Hyperpass cannot reset or recover your account or site for you.</p>
 <h2>One ID, many apps</h2>
 <p>Your Hypersnap ID works in every app that offers Sign into Hypersnap. It is not an ID for any one app or site. You sign in once
 with your passkey, and each app asks separately for the permissions it
@@ -57,11 +57,11 @@ takes effect on the network, not just on this device.</p>
 <p>Open Settings from your account menu in any app. You can change your
 display name and set a profile picture from a link.</p>
 <h2>Importing a seed phrase</h2>
-<p>Paste a 12 or 24 word phrase only on the Hyperpass page, under Other ways in. Hyperpass checks it on your device and shows the custody address and FID it controls before saving anything. Confirming creates an encrypted backup protected by a new passkey, recovery code, and backup password. Importing does not cancel copies of the phrase anywhere else: anyone who still has it controls the account. Your site uses a separate site key sealed in the encrypted backup, so the phrase alone will not restore your site. Save the site key file too.</p>
+<p>Paste a 12 or 24 word phrase only on the Hyperpass page, under Can't use your passkey here?. Hyperpass checks it on your device and shows the custody address and FID it controls before saving anything. Confirming creates an encrypted backup protected by a new passkey and recovery code; a backup password is optional. Importing does not cancel copies of the phrase anywhere else: anyone who still has it controls the account. Your site uses a separate site key sealed in the encrypted backup, so the phrase alone will not restore your site. Save your backup: the one encrypted file contains account and site recovery.</p>
 <h2>Another device</h2>
-<p>Use your synced passkey first. If that is not available, start a device pass on the new device and approve it on a device that already has your ID. You will type the 6-digit code shown on the new device and choose permissions and duration. The new device gets a scoped guest pass only; it does not receive your encrypted backup, a passkey, or your site key. Continue takes you to your Hypersnap ID as a guest. To add full access on that device, tap Add full access, unlock the same ID's encrypted backup with your synced passkey, recovery code, backup password, or backup file, then create a passkey for that device.</p>
+<p>Use your synced passkey first. If that is not available, start a device pass on the new device and approve it on a device that already has your ID. You will type the 6-digit code shown on the new device and choose permissions and duration. The new device gets a scoped guest pass only; it does not receive your encrypted backup, a passkey, or your site key. If an app asked you to sign in, Continue returns to that app as a guest and uses the approved guest permissions. To add full access on that device, tap Add full access, unlock the same ID's encrypted backup with your synced passkey, recovery code, backup password, or backup file, create a passkey for that device, save your backup, then continue to the app.</p>
 <h2>Encrypted backup file</h2>
-<p>Share or download your encrypted backup file during setup or in Settings. On another device, choose it under Other ways in, then unlock with your passkey, recovery code, or backup password. Hyperpass cannot open the file.</p>
+<p>Tap Save your backup during setup or in Settings. That one encrypted file contains your account and site recovery. Your passkey opens it normally; your recovery code or optional backup password opens it when your passkey is unavailable. Keep the recovery code separately from the file. On another device, choose the file under Can't use your passkey here? > Recover your account instead. Hyperpass cannot open the file.</p>
 <h2>Open and portable</h2>
 <p>Hyperpass is open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase, private key, or site key file and leave anytime.</p>
 <p><a href="/auth.html">Back to Sign into Hypersnap</a>. If you came from an app,

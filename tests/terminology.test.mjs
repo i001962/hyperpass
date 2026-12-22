@@ -26,7 +26,10 @@ const help = copy["help.html"];
 for (const term of ["Passkey", "Encrypted backup", "Backup password",
   "Recovery code", "Seed phrase", "Private key", "Site key file"])
   assert(help.includes(`<dt>${term}</dt>`), `help glossary: ${term}`);
-assert(help.includes("site-key.txt or site.pem"));
+assert(help.includes("One locked file with account and site recovery"));
+assert(help.includes("Normal site recovery is inside encrypted backup"));
+assert(copy["auth.html"].includes("Save your backup"));
+assert(!copy["auth.html"].includes("settingsBackupFileDownload"));
 assert(help.includes("Not needed for everyday sign-in"));
 assert(copy["auth.html"].includes("Continue with backup password"));
 assert(copy["auth.html"].includes("Import encrypted backup"));

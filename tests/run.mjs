@@ -235,7 +235,7 @@ const ftueDoors = await page.evaluate(() => ({
   duplicateDoors: ["recoverRow", "switchAccount", "bringRow"]
     .filter(id => document.getElementById(id)),
 }));
-check("FTUE two doors, Other ways collapsed",
+check("FTUE two doors, passkey-help collapsed",
   JSON.stringify(ftueDoors.visibleButtons) ===
     JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
   ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
@@ -256,10 +256,10 @@ check("FTUE two doors, Other ways collapsed",
     otherWaysOpen: document.getElementById("otherWays").open,
     summary: document.querySelector("#otherWays summary").textContent.trim(),
   }));
-  check("mobile FTUE two doors + collapsed Other ways",
+  check("mobile FTUE two doors + collapsed passkey help",
     JSON.stringify(mobile.visibleButtons) ===
       JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
-    !mobile.otherWaysOpen && mobile.summary === "Other ways in",
+    !mobile.otherWaysOpen && mobile.summary === "Can't use your passkey here?",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-mobile.png" });
@@ -268,18 +268,31 @@ check("FTUE two doors, Other ways collapsed",
     open: document.getElementById("otherWays").open,
     bring: document.getElementById("haveElsewhere").offsetParent !== null,
     bringText: document.getElementById("haveElsewhere").textContent.trim(),
-    recovery: document.getElementById("recover").offsetParent !== null,
-    passphrase: document.getElementById("passUnlock").offsetParent !== null,
-    importBundle: document.getElementById("importFilePick").offsetParent !== null && !!document.getElementById("import"),
+    bringPrimary: !document.getElementById("haveElsewhere").className,
+    recoverClosed: !document.getElementById("recoverAccount").open,
+    recoveryHidden: document.getElementById("recover").offsetParent === null,
     bringCount: [...document.querySelectorAll("button")]
       .filter(b => /another device/.test(b.textContent) &&
         b.offsetParent !== null).length,
   }));
-  check("Other ways merges recover + another device once",
-    other.open && other.bring && other.recovery && other.passphrase &&
-    other.importBundle && other.bringCount === 1 &&
+  check("passkey help: Bring ID primary, recovery nested once",
+    other.open && other.bring && other.bringPrimary && other.recoverClosed &&
+    other.recoveryHidden && other.bringCount === 1 &&
     other.bringText === "Bring my ID from another device",
     JSON.stringify(other));
+  await pM.click("#recoverAccount summary");
+  await pM.click("#recoverMethodPassword");
+  const recoverMethods = await pM.evaluate(() => ({
+    code: document.getElementById("recoverCodeBox").style.display,
+    password: document.getElementById("recoverPasswordBox").style.display,
+    file: document.getElementById("recoverFileBox").style.display,
+    seedClosed: !document.getElementById("seedImportAdvanced").open }));
+  check("recovery chooses one unlock method at a time",
+    recoverMethods.code === "none" && recoverMethods.password === "block" &&
+    recoverMethods.file === "none" && recoverMethods.seedClosed,
+    JSON.stringify(recoverMethods));
+  await pM.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-cant-use-passkey-mobile.png" });
   await pM.click("#haveElsewhere");
   await pM.waitForFunction(() =>
     document.getElementById("stepDevicePass").style.display === "block" &&
@@ -485,17 +498,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("recovery verified stamp persists in bundle record",
     verified.stamp && verified.status.includes("Recovery checked"));
 
-  // 3b2. FTUE backup: skip keeps reminder, passphrase confirm +
-  // quality gate, PEM verified parse/k51, completed clears reminder.
+  // 3b2. One backup artifact: recovery already verified, so the
+  // step is Save your backup. Password is optional inside a
+  // disclosure; saving the one file completes backup.
   {
-    await page.evaluate(() => { showPanel("stepKeys"); });
-    await page.evaluate(() => document.getElementById("settingsBackupOpen").click());
+    await page.evaluate(() => openBackup());
     await page.waitForFunction(() =>
       document.getElementById("stepBackup").style.display !== "none" &&
-      document.getElementById("backupPass").style.display !== "none",
-      null, { timeout: 10000 }).catch(() => {});
-    check("backup opens at passphrase step", await page.evaluate(() =>
-      document.getElementById("backupPass").style.display !== "none"));
+      document.getElementById("backupSave").style.display !== "none",
+      null, { timeout: 10000 });
+    check("backup opens at Save your backup, no password/site-key step",
+      await page.evaluate(() =>
+        document.getElementById("backupSaveFile").textContent.trim() ===
+          "Save your backup" &&
+        !document.getElementById("backupPasswordOptional").open));
     await page.screenshot({ path: process.env.HOME +
       "/workspace/your_files/croptop-extensions/hyperpass-backup-ftue.png" });
     await page.click("#backupSkip");
@@ -507,50 +523,48 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       !!JSON.parse(localStorage.getItem("hs-auth-v1")).backup?.skippedAt));
     await page.evaluate(() => document.getElementById("backupOpenHome").click());
     await page.waitForTimeout(300);
+    await page.click("#backupPasswordOptional summary");
     await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
     await page.fill("#backupPassphrase2", "lantern velvet harbor different");
     await page.click("#backupPassSet");
-    check("passphrase mismatch fails", await page.evaluate(() =>
+    check("backup password mismatch fails", await page.evaluate(() =>
       document.getElementById("backupPassNote").textContent.includes("do not match")));
     await page.fill("#backupPassphrase", "short");
     await page.fill("#backupPassphrase2", "short");
     await page.click("#backupPassSet");
     await page.waitForTimeout(300);
-    check("weak passphrase fails quality gate", await page.evaluate(() =>
+    check("weak backup password fails quality gate", await page.evaluate(() =>
       /16\+|too common/.test(document.getElementById("backupPassNote").textContent)));
     await page.fill("#backupPassphrase", "lantern velvet harbor cactus");
     await page.fill("#backupPassphrase2", "lantern velvet harbor cactus");
     await page.click("#backupPassSet");
     await page.waitForFunction(() =>
-      document.getElementById("backupPem").style.display !== "none",
-      null, { timeout: 15000 }).catch(() => {});
-    check("passphrase set advances to PEM (recovery already verified)",
+      /Save your backup file now/.test(
+        document.getElementById("backupPassNote").textContent),
+      null, { timeout: 15000 });
+    check("optional backup password set, still one save step",
       await page.evaluate(() =>
-        document.getElementById("backupPem").style.display !== "none"));
+        document.getElementById("backupSave").style.display !== "none"));
     const dlPromise = page.waitForEvent("download", { timeout: 10000 });
-    await page.click("#backupPemDownload");
+    await page.click("#backupSaveFile");
     const dl = await dlPromise;
-    check("backup download filename is site-key.txt",
-      dl.suggestedFilename() === "site-key.txt", dl.suggestedFilename());
-    const pemPath = "/tmp/hyperpass-harness-site.pem";
-    await dl.saveAs(pemPath);
-    const pem = fs.readFileSync(pemPath, "utf8");
-    const { parseSiteKeyPem } = await import("../site-key.js");
-    const parsed = await parseSiteKeyPem(pem);
-    const shown = await page.evaluate(() =>
-      document.getElementById("backupPemAddr").textContent.trim());
-    check("PEM parses and k51 matches displayed site address",
-      parsed.ipnsName === shown && /^k51/.test(shown), shown.slice(0, 16));
-    check("wrong PEM rejected", await parseSiteKeyPem(
-      "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n")
-      .then(() => false, () => true));
-    await page.screenshot({ path: process.env.HOME +
-      "/workspace/your_files/croptop-extensions/hyperpass-backup-pem.png" });
-    await page.click("#backupPemSaved");
-    await page.waitForTimeout(300);
+    check("Save your backup downloads one encrypted backup file",
+      /^hyperpass-encrypted-backup-fid-\d+\.json$/.test(dl.suggestedFilename()),
+      dl.suggestedFilename());
+    const backupPath = "/tmp/hyperpass-harness-backup.json";
+    await dl.saveAs(backupPath);
+    const wrapper = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+    check("one file contains account+site recovery and saved stamp",
+      wrapper.type === "hyperpass-encrypted-backup" &&
+      !!wrapper.record.recoverySealed && !!wrapper.record.passphraseSealed &&
+      !!wrapper.record.backup.fileSavedAt && !wrapper.record.backup.fileStaleAt,
+      JSON.stringify(wrapper.record.backup));
+    await page.waitForFunction(() =>
+      document.getElementById("backupDone").style.display !== "none",
+      null, { timeout: 10000 });
     check("backup completed clears reminder", await page.evaluate(() => {
       const rec = JSON.parse(localStorage.getItem("hs-auth-v1"));
-      return !!rec.backup?.completedAt && !!rec.backup?.pemDone &&
+      return !!rec.backup?.completedAt && !!rec.backup?.fileSavedAt &&
         document.getElementById("backupReminder").style.display === "none" &&
         document.getElementById("backupDone").style.display !== "none";
     }));
@@ -1617,60 +1631,52 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(settingsOrder));
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-organized.png"), fullPage: true });
-  // Settings backup flat: one Backup disclosure, primary Save site
-  // key first, then quiet check/switch/send/import/adopt actions.
-  // No nested More disclosure. Copy/txt choice lives inside the
-  // primary flow.
+  // Settings Backup is its own section with one primary action.
+  // Site-key exports are advanced Site tools, collapsed by default.
   const backupIdle = await pP.evaluate(() => {
+    document.getElementById("settingsBackupDetails").open = true;
     document.getElementById("settingsBackupRow")
       .scrollIntoView({ block: "center" });
     const vis = id => document.getElementById(id).checkVisibility();
     const row = document.getElementById("settingsBackupRow");
-    return { primary: vis("settingsSaveSiteKey"),
-      primaryClass: document.getElementById("settingsSaveSiteKey").className,
-      primaryText: document.getElementById("settingsSaveSiteKey").textContent,
-      adopt: vis("settingsAdoptOpen"),
-      adoptClass: document.getElementById("settingsAdoptOpen").className,
-      nested: !!document.getElementById("settingsMoreBackup") ||
-        row.querySelectorAll("details").length !== 1 ||
-        row.innerText.includes("More backup options"),
+    return { primary: vis("settingsSaveBackup"),
+      primaryClass: document.getElementById("settingsSaveBackup").className,
+      primaryText: document.getElementById("settingsSaveBackup").textContent.trim(),
       order: [...row.querySelectorAll("button")].map(b => b.id),
-      quiet: ["settingsBackupFileShare","settingsBackupFileDownload",
-        "settingsImportFullOpen","settingsAdoptOpen","settingsExportPem",
-        "settingsBackupOpen"].every(id => vis(id) &&
-        document.getElementById(id).className === "secondary"),
-      choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
-      hidden: ["settingsCopySiteKey","settingsExportTxt"]
-        .filter(id => !vis(id)),
+      advancedOpen: document.getElementById("settingsSiteAdvanced").open,
+      advancedHidden: ["settingsCopySiteKey","settingsExportTxt",
+        "settingsExportPem","settingsImportFullOpen","settingsAdoptOpen"]
+        .every(id => !vis(id)),
+      duplicateDoors: ["settingsSaveSiteKey","settingsBackupFileShare",
+        "settingsBackupFileDownload","settingsBackupOpen"]
+        .filter(id => document.getElementById(id)),
       upfront: document.getElementById("settingsBackupIntro").textContent,
+      status: document.getElementById("backupStatus").textContent,
       rowText: row.innerText };
   });
-  check("settings backup flat: Save primary, then quiet actions, no nesting",
+  check("settings backup: one Save your backup primary, no duplicate doors",
     backupIdle.primary && backupIdle.primaryClass === "" &&
-    backupIdle.primaryText === "Save site key" && backupIdle.adopt &&
-    backupIdle.adoptClass === "secondary" && !backupIdle.nested &&
-    backupIdle.quiet &&
-    JSON.stringify(backupIdle.order) === JSON.stringify([
-      "settingsSaveSiteKey","settingsCopySiteKey","settingsExportTxt",
-      "settingsBackupFileShare","settingsBackupFileDownload",
-      "settingsImportFullOpen","settingsImportFullGo","settingsAdoptOpen",
-      "settingsExportPem","settingsBackupOpen","settingsBackupFullAccess"]) &&
-    backupIdle.choice === "none" && backupIdle.hidden.length === 2 &&
-    /Anyone with it can publish as your site/.test(backupIdle.upfront) &&
-    !/Ed25519|Keychain/.test(backupIdle.rowText),
+    backupIdle.primaryText === "Save your backup" &&
+    JSON.stringify(backupIdle.order) === JSON.stringify(
+      ["settingsSaveBackup","settingsBackupFullAccess"]) &&
+    !backupIdle.advancedOpen && backupIdle.advancedHidden &&
+    !backupIdle.duplicateDoors.length &&
+    /One encrypted file contains your account and site recovery/.test(backupIdle.upfront) &&
+    /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
     JSON.stringify(backupIdle));
   await pP.locator("#settingsBackupRow").screenshot({ path:
-    path.join(shotDirP, "hyperpass-settings-backup-flat.png") });
-  await pP.click("#settingsSaveSiteKey");
-  const saveChoice = await pP.evaluate(() => ({
-    choice: document.getElementById("settingsSaveSiteKeyChoice").style.display,
-    expanded: document.getElementById("settingsSaveSiteKey")
-      .getAttribute("aria-expanded"),
-    copy: document.getElementById("settingsCopySiteKey").offsetParent !== null,
-    txt: document.getElementById("settingsExportTxt").offsetParent !== null }));
-  check("save site key opens copy/txt choice inside one flow",
-    saveChoice.choice !== "none" && saveChoice.expanded === "true" &&
-    saveChoice.copy && saveChoice.txt, JSON.stringify(saveChoice));
+    path.join(shotDirP, "hyperpass-settings-backup-one-file.png") });
+  await pP.evaluate(() => {
+    document.getElementById("settingsSiteDetails").open = true;
+    document.getElementById("settingsSiteAdvanced").open = true;
+  });
+  const advancedSite = await pP.evaluate(() => ({
+    copy: document.getElementById("settingsCopySiteKey").checkVisibility(),
+    txt: document.getElementById("settingsExportTxt").checkVisibility(),
+    pem: document.getElementById("settingsExportPem").checkVisibility() }));
+  check("advanced site tools open only on demand",
+    advancedSite.copy && advancedSite.txt && advancedSite.pem,
+    JSON.stringify(advancedSite));
   const keyHelp = await pP.evaluate(() => {
     document.getElementById("settingsAdoptOpen").click();
     return document.getElementById("settingsAdoptHelp").textContent; });
@@ -1683,11 +1689,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
     /Anyone with this key can publish as your site\. Tap again/.test(
-      document.getElementById("settingsBackupNote").textContent));
+      document.getElementById("keysNote").textContent));
   await pP.click("#settingsCopySiteKey");
   await pP.waitForFunction(() =>
     /^Copied and verified/.test(
-      document.getElementById("settingsBackupNote").textContent),
+      document.getElementById("keysNote").textContent),
     null, { timeout: 10000 });
   const keyCopied = await pP.evaluate(() => navigator.clipboard.readText());
   const { parseSiteKeyPem: parseKey2 } = await import("../site-key.js");
@@ -1696,17 +1702,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("settings copy site key: clipboard PEM parses, k51 matches site, status warns clipboard",
     keyParsed.ipnsName === siteK51 &&
     /Clear your clipboard after pasting/.test(await pP.evaluate(() =>
-      document.getElementById("settingsBackupNote").textContent)));
-  // Flat Backup: check/switch/send/import/adopt + CLI export are
-  // already visible inside the one disclosure, no second layer.
+      document.getElementById("keysNote").textContent)));
   const flatOpen = await pP.evaluate(() =>
-    ["settingsExportPem","settingsBackupOpen",
-     "settingsImportFullOpen","settingsAdoptOpen"]
+    ["settingsExportPem","settingsImportFullOpen","settingsAdoptOpen"]
       .every(id => document.getElementById(id).checkVisibility()) &&
     ["settingsSwitch","showQr","recoveryCheckBox"]
       .every(id => document.getElementById("settingsCustody")
         .contains(document.getElementById(id))));
-  check("flat backup actions; switch/device/recovery in Custody", flatOpen);
+  check("advanced site tools; switch/device/recovery in Passkey and recovery", flatOpen);
   for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
       ["#settingsExportPem", "site.pem"]]) {
     const dlP = pP.waitForEvent("download", { timeout: 10000 });
@@ -1721,6 +1724,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   }
   // Profile card: name top, signed-in dot with text label, FID once.
   const card = await pP.evaluate(() => {
+    document.getElementById("settingsBackupDetails").open = true;
     renderProfileSettings({ display: "New Name", pfp: "" });
     const keys = document.getElementById("stepKeys").textContent;
     return { who: document.getElementById("settingsProfileWho").textContent,
@@ -1728,35 +1732,37 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       aria: document.getElementById("settingsSignedIn").getAttribute("aria-label"),
       fid: document.getElementById("settingsProfileFid").textContent,
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
-      savePrimaryHidden: !document.getElementById("settingsSaveSiteKey")
+      savePrimary: document.getElementById("settingsSaveBackup")
         .checkVisibility(),
-      exportFlat: document.getElementById("settingsSaveSiteKeyChoice")
-        .parentElement.id === "settingsBackupDetails",
-      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen" ]
+      exportAdvanced: document.getElementById("settingsSite")
+        .contains(document.getElementById("settingsSiteAdvanced")),
+      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem"]
         .every(id => document.getElementById(id).checkVisibility()) };
   });
-  check("profile card: name, signed-in label, FID once, export flat in Backup after save",
+  check("profile card: name, signed-in label, FID once, one backup primary",
     card.who === "New Name" && card.status === "Signed in" &&
     card.aria === "Signed in" && card.fid === "FID 4294967999" &&
-    card.fidCount === 1 && card.backupRow && card.savePrimaryHidden &&
-    card.exportFlat, JSON.stringify(card));
+    card.fidCount === 1 && card.backupRow && card.savePrimary &&
+    card.exportAdvanced, JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
   // Adopted state, honest labels: starter+no backup keeps Save
   // primary; backup done / sequence advanced / user marked hide
   // the Save primary, export flat in collapsed Backup.
   {
     const HELLO = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
-    const probeState = () => pP.evaluate(() => ({
-      save: document.getElementById("settingsSaveSiteKey").checkVisibility(),
-      saveClass: document.getElementById("settingsSaveSiteKey").className,
+    const probeState = () => pP.evaluate(() => {
+      document.getElementById("settingsBackupDetails").open = true;
+      return {
+      save: document.getElementById("settingsSaveBackup").checkVisibility(),
+      saveClass: document.getElementById("settingsSaveBackup").className,
       label: document.getElementById("settingsSiteState").textContent,
       labelVis: document.getElementById("settingsSiteState").checkVisibility(),
       markVis: !!document.getElementById("settingsMarkAdopted"),
       linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
       siteOpen: document.getElementById("settingsSiteDetails").open,
       summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
-      exportFlat: document.getElementById("settingsSaveSiteKeyChoice")
-        .parentElement.id === "settingsBackupDetails",
+      exportFlat: document.getElementById("settingsSite")
+        .contains(document.getElementById("settingsSiteAdvanced")),
       backupInSite: document.getElementById("settingsSite")
         .contains(document.getElementById("settingsBackupRow")),
       backupOpen: document.getElementById("settingsBackupDetails").open,
@@ -1766,8 +1772,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         .contains(document.getElementById("settingsSetProfileUrl")),
       profileUrlText: document.getElementById("settingsProfileUrl")
         .textContent,
-      note: document.getElementById("settingsSiteNote").textContent }));
+      note: document.getElementById("settingsSiteNote").textContent }; });
     const setRecord = (seq, cid) => pP.evaluate(({ seq, cid }) => {
+      const d = document.getElementById("settingsSiteDetails");
+      d.dataset.complete = ""; d.open = false;
+      document.getElementById("settingsSiteAdvanced").open = false;
       siteRecord = { sequence: seq, value: "/ipfs/" + cid };
       renderSettingsSite();
     }, { seq, cid });
@@ -1777,13 +1786,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     });
     await setRecord(1, HELLO);
     const starter = await probeState();
-    check("adopted state starter+no backup: Save site key primary, Backup open under Site",
+    check("adopted state starter+no backup: Save your backup primary, Backup separate",
       starter.save && starter.saveClass === "" && !starter.labelVis &&
       !starter.markVis && !starter.siteOpen && !starter.linkVis &&
       starter.summaryMeta.includes("New Name") && !starter.note &&
       starter.exportFlat &&
-      starter.backupInSite && starter.backupOpen &&
-      starter.backupIndent === "16px" && starter.setProfileUrl &&
+      !starter.backupInSite && starter.setProfileUrl &&
       starter.profileUrlText === sitePub.href,
       JSON.stringify(starter));
     await pP.evaluate(() => {
@@ -1796,10 +1804,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.getElementById("settingsBackupDetails")
         .dataset.hidePrimary = ""; renderSettingsSite(); });
     const backedUp = await probeState();
-    check("adopted state backup done: site primary, Backup collapsed under Site, no adopted claim",
-      !backedUp.save && !backedUp.siteOpen && !backedUp.linkVis && !backedUp.note &&
+    check("adopted state backup done: Backup collapsed separate, no adopted claim",
+      backedUp.save && !backedUp.siteOpen && !backedUp.linkVis && !backedUp.note &&
       backedUp.exportFlat && !backedUp.labelVis &&
-      backedUp.backupInSite && !backedUp.backupOpen,
+      !backedUp.backupInSite,
       JSON.stringify(backedUp));
     await pP.evaluate(() => {
       localStorage.removeItem("hs-auth-v1");
@@ -1821,7 +1829,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     check("adopted state sequence advanced: Site updated since starter, never Adopted",
       advanced.label === "Site updated since starter" && !advanced.labelVis &&
       !advanced.siteOpen && !advanced.note &&
-      !advanced.save && advanced.exportFlat && !advanced.backupOpen,
+      advanced.exportFlat,
       JSON.stringify(advanced));
     // Legacy local mark only; no prominent adopt CTA in UI.
     await pP.evaluate(() => {
@@ -1839,7 +1847,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     check("adopted state user marked: You marked adopted, persisted per site/FID",
       marked.label === "You marked adopted" && !marked.markVis &&
       !marked.siteOpen && !marked.note &&
-      !marked.save && !marked.backupOpen &&
+      marked.exportFlat &&
       Object.keys(persisted).some(k =>
         k.startsWith("4294967999|k51") && persisted[k].markedAdoptedAt &&
         !persisted[k].starterCid && !persisted[k].starterSequence),
@@ -3073,13 +3081,70 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     guestReload.saved.devicePass === true &&
     JSON.stringify(guestReload.saved.guestScopes) ===
       JSON.stringify([1,2,3,4,5,6]), JSON.stringify(guestReload));
+  // Guest return to requesting app: approved guest scopes satisfy
+  // app consent, pending post signs with guest signer, no custody.
+  const submitsBeforeGuestApp = state.submits.length;
+  await pR.evaluate(async () => {
+    provenOrigin = location.origin; helloWaited = true;
+    const kp = await vaultKeyPair();
+    sdkReq = { type: "identity.read", app: "guest-app",
+      scopes: ["cast.publish", "reaction.like"],
+      vaultPub: A.b64(new Uint8Array(
+        await crypto.subtle.exportKey("raw", kp.publicKey))),
+      pendingAction: { type: "cast.publish", app: "guest-app",
+        text: "guest return post" } };
+    sdkHandling = false; handleSdkReq();
+  });
+  await pR.waitForFunction(() =>
+    document.getElementById("confirmBox").style.display === "block" &&
+    /Guest pass/.test(document.getElementById("confirmText").textContent),
+    null, { timeout: 10000 });
+  await pR.click("#confirmYes");
+  await pR.waitForFunction(() => {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    return Object.keys(grants).some(k => k.includes("guest-app"));
+  }, null, { timeout: 15000 });
+  for (let i = 0; i < 30 &&
+      state.submits.length === submitsBeforeGuestApp; i++)
+    await pR.waitForTimeout(500);
+  const guestApp = await pR.evaluate(() => ({
+    guest: isGuestSession(), custody: !!session.custodyPriv,
+    grants: JSON.parse(localStorage.getItem("hp-grants") || "{}") }));
+  check("guest app consent + pending post, no custody KEY_ADD",
+    guestApp.guest && !guestApp.custody &&
+    state.submits.length === submitsBeforeGuestApp + 1 &&
+    Object.entries(guestApp.grants).filter(([k]) =>
+      k.includes("guest-app")).every(([, exp]) =>
+        exp <= Date.now() + 7 * 86400000 + 60000),
+    JSON.stringify({ guestApp, submits: state.submits.length }));
+  // Excess scope opens full access and preserves app intent.
+  await pR.evaluate(() => {
+    sdkReq = { type: "identity.read", app: "guest-app",
+      scopes: ["profile.update"] };
+    sdkHandling = false; handleSdkReq();
+  });
+  await pR.waitForFunction(() =>
+    document.getElementById("stepFullAccess").style.display === "block",
+    null, { timeout: 10000 });
+  await pR.click("#fullAccessBack");
+  const guestBack = await pR.evaluate(() => ({
+    panel: document.getElementById("stepPairDone").style.display,
+    primary: document.getElementById("pairContinue").textContent.trim(),
+    sdkApp: sdkReq && sdkReq.app }));
+  check("guest excess scope: full access, back returns to app intent",
+    guestBack.panel === "block" &&
+    guestBack.primary === "Continue to Guest App" &&
+    guestBack.sdkApp === "guest-app", JSON.stringify(guestBack));
+  await pR.evaluate(() => { sdkReq = null; showPanel("stepHome"); showStep(); });
   await pR.click("#menuKeys");
   await pR.waitForTimeout(300);
   const guestSettings = await pR.evaluate(() => ({
     signed: document.getElementById("settingsSignedIn").textContent,
     siteNote: document.getElementById("settingsSiteNote").textContent,
     backupIntro: document.getElementById("settingsBackupIntro").textContent,
-    custodyFull: document.getElementById("settingsFullAccess").style.display,
+    custodyFull: document.getElementById("settingsBackupFullAccess").style.display,
+    saveBackup: document.getElementById("settingsSaveBackup").style.display,
+    advanced: document.getElementById("settingsSiteAdvanced").style.display,
     reseal: document.getElementById("reseal").style.display,
     exportKeys: document.getElementById("exportKeys").style.display,
     addDevice: document.getElementById("showQr").style.display }));
@@ -3088,12 +3153,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /site key is not on this device/.test(guestSettings.siteNote) &&
     /not on this device/.test(guestSettings.backupIntro) &&
     guestSettings.custodyFull !== "none" &&
+    guestSettings.saveBackup === "none" &&
+    guestSettings.advanced === "none" &&
     guestSettings.reseal === "none" &&
     guestSettings.exportKeys === "none" &&
     guestSettings.addDevice === "none", JSON.stringify(guestSettings));
   await pR.evaluate(() => {
-    document.getElementById("settingsCustody").open = true; });
-  await pR.click("#settingsFullAccess");
+    document.getElementById("settingsBackupDetails").open = true; });
+  await pR.click("#settingsBackupFullAccess");
   const fullUx = await pR.evaluate(() => ({
     headline: document.getElementById("authHeadline").textContent,
     panel: document.getElementById("stepFullAccess").style.display,
@@ -3190,6 +3257,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       fid: 4294967999, signerPub: "aa".repeat(32),
       recoverySealed: "sealed", salt: "AAAAAAAAAAAAAAAAAAAAAA==" };
     save(rec);
+    localStorage.setItem("hp-site-bound:" + rec.custody,
+      JSON.stringify({ sealed: "bound-test" }));
     const text = await encryptedBackupFileText();
     const parsed = await parseEncryptedBackupFile(text);
     let tamper = "";
@@ -3198,20 +3267,29 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       await parseEncryptedBackupFile(JSON.stringify(bad));
     } catch (e) { tamper = e.message; }
     localStorage.removeItem("hs-auth-v1");
+    localStorage.removeItem("hp-site-bound:" + rec.custody);
     const imported = await importEncryptedBackupText(text);
+    const boundRestored = localStorage.getItem(
+      "hp-site-bound:" + rec.custody);
     return { wrapper: JSON.parse(text).type,
       checksum: /^[0-9a-f]{64}$/.test(JSON.parse(text).checksum),
       parsedFid: parsed.fid, importedFid: imported.fid, tamper,
       picker: !!document.getElementById("importFile"),
-      shareButtons: ["backupFileShare", "settingsBackupFileShare",
-        "settingsBackupFileDownload"].every(id => document.getElementById(id)) };
+      boundInFile: JSON.parse(text).record.siteBoundSealed?.sealed,
+      boundRestored: boundRestored && JSON.parse(boundRestored).sealed,
+      oneSaveButtons: ["backupSaveFile", "settingsSaveBackup", "pairSaveBackup"]
+        .every(id => document.getElementById(id)) &&
+        !document.getElementById("backupFileShare") &&
+        !document.getElementById("settingsBackupFileDownload") };
   });
-  check("encrypted backup file checksum roundtrip + picker/share",
+  check("one backup file checksum + bound site roundtrip, one save action",
     backupFile.wrapper === "hyperpass-encrypted-backup" &&
     backupFile.checksum && backupFile.parsedFid === 4294967999 &&
     backupFile.importedFid === 4294967999 &&
     /checksum does not match/.test(backupFile.tamper) &&
-    backupFile.picker && backupFile.shareButtons,
+    backupFile.picker && backupFile.oneSaveButtons &&
+    backupFile.boundInFile === "bound-test" &&
+    backupFile.boundRestored === "bound-test",
     JSON.stringify(backupFile));
   await ctxB.close();
 }
