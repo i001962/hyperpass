@@ -11,8 +11,10 @@ keys. No app ever sees custody. No popup ever does two jobs.
    Approves app + scopes, issues or reuses app signer, closes.
    Never shows settings, cast, profile editing.
 2. Account panel. Settings only, opened from connected state.
-   Sections dev can toggle in v1040: account (verified X handle,
-   re-verify), security (passkey, recovery, passphrase, seed export),
+   Sections dev can toggle: account (collapsed optional X row;
+   Hypersnap twitter field is a saved handle claim, verified only
+   with this device's proof-check record for that FID + handle),
+   security (passkey, recovery, passphrase, seed export),
    move (device pass, encrypted backup file). Close affordance always.
    Back means close. Never asks connect, never casts.
    Target, not yet built: profile, devices, permissions sections

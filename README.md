@@ -52,7 +52,12 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    user posts it from X, anyone can verify author + signature against
    the FID's registered signers. The relay check is stateless; durable
    record is UserData TWITTER (lowercase handle) plus a cast of the
-   proof post URL. No server is trusted.
+   proof post URL. No server is trusted. The profile field alone is a
+   saved handle claim, not proof: Settings and the SDK `verified`
+   flag say verified only when this device holds the proof-check
+   record for that FID + handle. Settings keeps X as a collapsed
+   optional row and Backup collapsed by default, with any stale
+   backup warning visible in the Backup summary.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
    seed phrase export, and 12/24-word seed phrase import under Can't use your passkey here? (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
@@ -64,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-bv8DpDLolbwBgGr7kLMvsQNeryz0hYJlYOl5afa1mADrsVcNRR9imklfTyYNPYBJ" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-sejPlQGPalgasZ48OdJTWxM/xBEx/8yb/df6brMEAPJtxgVfmBNWK9e/2dAPJR+t" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -487,7 +492,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-bv8DpDLolbwBgGr7kLMvsQNeryz0hYJlYOl5afa1mADrsVcNRR9imklfTyYNPYBJ" crossorigin="anonymous"></script>
+            integrity="sha384-sejPlQGPalgasZ48OdJTWxM/xBEx/8yb/df6brMEAPJtxgVfmBNWK9e/2dAPJR+t" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

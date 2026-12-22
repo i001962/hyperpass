@@ -1776,9 +1776,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("settings social-first order profile backup permissions custody optional site last",
     settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
     settingsOrder.headings[0] === "Profile" &&
-    settingsOrder.headings.includes("Backup") &&
+    settingsOrder.headings.some(h => h.startsWith("Backup")) &&
+    settingsOrder.headings.some(h => h.startsWith("X account")) &&
     settingsOrder.headings.some(h => h.startsWith("Your site")) &&
-    settingsOrder.headings.includes("Backup") &&
     settingsOrder.resealInCustody &&
     /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
     /Add another passkey|Create a passkey/.test(settingsOrder.resealText),
@@ -2006,6 +2006,95 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     card.fidCount === 1 && card.backupRow && card.savePrimary &&
     card.exportAdvanced, JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
+  // Settings panel subtraction: X is a collapsed optional row, Backup
+  // collapsed by default. A Hypersnap twitter field alone is a saved
+  // handle claim, not proof; verified needs this FID's proof record.
+  // Stale backup warning stays visible in the collapsed summary.
+  const panelQuiet = await pP.evaluate(() => {
+    const keepAuth = localStorage.getItem("hs-auth-v1");
+    const keepX = localStorage.getItem("hs-x-verify");
+    showPanel("stepKeys");
+    const collapsed = {
+      xOpen: document.getElementById("settingsXDetails").open,
+      backupOpen: document.getElementById("settingsBackupDetails").open,
+      verifyVis: document.getElementById("menuVerify").checkVisibility(),
+      saveVis: document.getElementById("settingsSaveBackup").checkVisibility() };
+    localStorage.setItem("hs-x-verify", JSON.stringify(
+      { verified: true, handle: "publicproof" }));
+    renderXSettings("publicproof");
+    const claim = {
+      meta: document.getElementById("settingsXSummaryMeta").textContent,
+      status: document.getElementById("xStatus").textContent,
+      verifyText: document.getElementById("menuVerify").textContent,
+      verifyDisplay: document.getElementById("menuVerify").style.display,
+      reverifyDisplay: document.getElementById("reverify").style.display };
+    localStorage.setItem("hs-x-verify", JSON.stringify(
+      { verified: true, handle: "publicproof", fid: String(session.fid),
+        postUrl: "https://x.com/publicproof/status/1" }));
+    renderXSettings("publicproof");
+    const proven = {
+      status: document.getElementById("xStatus").textContent,
+      verifyDisplay: document.getElementById("menuVerify").style.display,
+      reverifyDisplay: document.getElementById("reverify").style.display,
+      sdkVerified: xProofVerified(session.fid, "publicproof") };
+    const rec = load() || { fid: session.fid, custody: session.custody };
+    rec.backup = { ...(rec.backup || {}),
+      fileSavedAt: new Date().toISOString(),
+      fileStaleAt: new Date().toISOString() };
+    delete rec.backup.completedAt;
+    localStorage.setItem("hs-auth-v1", JSON.stringify(rec));
+    document.getElementById("settingsBackupDetails").open = false;
+    renderSettingsBackupRow();
+    const stale = {
+      open: document.getElementById("settingsBackupDetails").open,
+      meta: document.getElementById("settingsBackupSummaryMeta").textContent,
+      metaVis: document.getElementById("settingsBackupSummaryMeta")
+        .checkVisibility(),
+      warn: document.getElementById("settingsBackupSummaryMeta")
+        .classList.contains("warn"),
+      saveText: document.getElementById("settingsSaveBackup").textContent };
+    if (keepAuth === null) localStorage.removeItem("hs-auth-v1");
+    else localStorage.setItem("hs-auth-v1", keepAuth);
+    if (keepX === null) localStorage.removeItem("hs-x-verify");
+    else localStorage.setItem("hs-x-verify", keepX);
+    renderSettingsBackupRow();
+    return { collapsed, claim, proven, stale };
+  });
+  check("settings panel: X + Backup collapsed, accurate X state, stale warning visible",
+    !panelQuiet.collapsed.xOpen && !panelQuiet.collapsed.backupOpen &&
+    !panelQuiet.collapsed.verifyVis && !panelQuiet.collapsed.saveVis &&
+    panelQuiet.claim.meta === "@publicproof" &&
+    /handle saved on your Hypersnap profile/.test(panelQuiet.claim.status) &&
+    !/^X verified/.test(panelQuiet.claim.status) &&
+    panelQuiet.claim.verifyText === "Verify this X account" &&
+    panelQuiet.claim.verifyDisplay !== "none" &&
+    panelQuiet.claim.reverifyDisplay === "none" &&
+    /^X verified: @publicproof/.test(panelQuiet.proven.status) &&
+    panelQuiet.proven.verifyDisplay === "none" &&
+    panelQuiet.proven.reverifyDisplay !== "none" &&
+    panelQuiet.proven.sdkVerified &&
+    !panelQuiet.stale.open && panelQuiet.stale.metaVis && panelQuiet.stale.warn &&
+    panelQuiet.stale.meta === "Save updated backup" &&
+    panelQuiet.stale.saveText === "Save your updated backup",
+    JSON.stringify(panelQuiet));
+  // showPanel refreshed the mock profile (Old Name); restore the
+  // profile-card fixture name for later editor checks.
+  await pP.waitForTimeout(750);
+  await pP.evaluate(() => renderProfileSettings(
+    { display: "New Name", pfp: "",
+      url: document.getElementById("settingsProfileUrlInput").value }));
+  await pP.evaluate(() => { renderXSettings("publicproof");
+    document.getElementById("profileSettings")
+      .scrollIntoView({ block: "start" }); });
+  await pP.waitForTimeout(250);
+  await pP.screenshot({ path: path.join(shotDirP,
+    "hyperpass-settings-x-backup-desktop.png") });
+  await pP.setViewportSize({ width: 390, height: 844 });
+  await pP.evaluate(() => document.getElementById("profileSettings")
+    .scrollIntoView({ block: "start" }));
+  await pP.screenshot({ path: path.join(shotDirP,
+    "hyperpass-settings-x-backup-mobile.png") });
+  await pP.setViewportSize({ width: 1280, height: 720 });
   // Adopted state, honest labels: starter+no backup keeps Save
   // primary; backup done / sequence advanced / user marked hide
   // the Save primary, export flat in collapsed Backup.

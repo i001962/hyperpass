@@ -65,6 +65,14 @@ details:not([open])>:not(summary){display:none!important}
 #settingsSiteDetails[open]>summary::before{transform:rotate(90deg)}
 #settingsSiteDetails>summary>span:first-of-type{flex:1}
 #settingsSiteSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settingsXDetails{margin:10px 0 0}
+#settingsXDetails>summary,#settingsBackupDetails>summary{display:flex;align-items:baseline;gap:8px;list-style:none}
+#settingsXDetails>summary::before,#settingsBackupDetails>summary::before{content:"▸";color:var(--hp-muted);font-size:13px;transition:transform .15s}
+#settingsXDetails[open]>summary::before,#settingsBackupDetails[open]>summary::before{transform:rotate(90deg)}
+#settingsXDetails>summary>span:first-of-type,#settingsBackupDetails>summary>span:first-of-type{flex:1}
+#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
+#settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
  border-radius:14px;padding:10px 14px}
 .acctAvatar{width:36px;height:36px;border-radius:50%;flex:none;
@@ -454,10 +462,13 @@ no server record, anyone can re-check it.</p>
 </div>
 <button id="settingsProfileSave" style="display:none">Save profile</button>
 <p id="settingsProfileNote" aria-live="polite"></p>
-<p id="xStatus" style="display:none">X: checking…</p><button id="menuVerify" class="secondary">Verify my X account</button><button id="reverify" style="display:none">Re-verify X account</button>
+<details id="settingsXDetails"><summary><span>X account</span><span id="settingsXSummaryMeta">Optional</span></summary>
+<p id="xStatus">Optional. Link an X handle to this Hypersnap ID.</p>
+<button id="menuVerify" class="quiet">Verify my X account</button><button id="reverify" class="quiet" style="display:none">Re-verify X account</button>
+</details>
 </div>
 <div id="settingsBackupRow" class="settingsSection">
-<details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
+<details id="settingsBackupDetails"><summary><span>Backup</span><span id="settingsBackupSummaryMeta"></span></summary>
 <p id="settingsBackupIntro">One encrypted file for recovery. Hyperpass cannot open it.</p>
 <p id="backupStatus"></p>
 <button id="settingsSaveBackup">Save your backup</button>
@@ -570,7 +581,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1317";
+const APP_VERSION = "v2026.12.22-1340";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -586,7 +597,8 @@ function originGuard() {
   log("Not file://, not 127.0.0.1, not an in-app preview. Or use HTTPS.");
   return false;
 }
-let session = null; // signerSeed is a non-extractable CryptoKey (legacy bytes only in memory if import unsupported)
+let session = null;
+let lastXHandle = ""; // signerSeed is a non-extractable CryptoKey (legacy bytes only in memory if import unsupported)
 // Bundle plaintext lifetime: custody key + root entropy live in
 // memory only while needed. They are zeroed on lock/switch/pagehide
 // and after a 5-minute TTL from unlock; custody actions after that
@@ -937,7 +949,7 @@ function callerNameFor(app) {
 function readSdkReq() {
   if (location.hash.includes("sections=")) {
     const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
-    const map = { account:["reverify"], security:["reseal","newRecovery","settingsPassphrase","setPassphraseSettings","exportKeys"],
+    const map = { account:["settingsXDetails"], security:["reseal","newRecovery","settingsPassphrase","setPassphraseSettings","exportKeys"],
       move:["showQr","settingsSaveBackup"] };
     for (const [name, ids] of Object.entries(map))
       if (!secs.includes(name)) for (const id of ids) { const el=$(id); if (el) el.style.display="none"; }
@@ -2790,7 +2802,7 @@ async function handleSdkReqInner() {
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null,
       url: profile.url || null, handle: profile.twitter || null,
-      verified: !!profile.twitter, app, appSigner: appSignerMeta(appSigner),
+      verified: xProofVerified(session.fid, profile.twitter), app, appSigner: appSignerMeta(appSigner),
       sitePublish: sitePublish || undefined,
       pendingResult: await runPending(appSigner),
       sealedAppSigner: await sealAppSigner(appSigner, app, sdkReq.vaultPub) });
@@ -3250,7 +3262,9 @@ function renderAccessState() {
       ". Your encrypted backup, passkey, and site key are not on " +
       "this device, and no backup is needed here.";
   }
-  if ($("menuVerify")) $("menuVerify").style.display = guest ? "none" : "";
+  if ($("settingsXDetails")) $("settingsXDetails").style.display = guest ? "none" : "";
+  if ($("menuVerify") && guest) $("menuVerify").style.display = "none";
+  if (!guest && typeof renderXSettings === "function") renderXSettings(lastXHandle);
   if (guest) {
     $("siteBox").style.display = "none";
     $("backupReminder").style.display = "none";
@@ -3706,6 +3720,36 @@ async function syncProfileLinkToSite(name, say, opts) {
   const verified = await writeProfileUrl(url, say);
   return { status: "set", url, verified };
 }
+// X storage, accurately: verification writes the lowercase handle
+// to Hypersnap UserData TWITTER (type 8) and posts a link cast with
+// the proof-post URL. The profile field alone is a claim any profile
+// signer could set, so "verified" here requires this device's proof
+// check record for this FID + handle. Otherwise say handle saved.
+function xProofRecord() {
+  try { return JSON.parse(localStorage.getItem("hs-x-verify") || "null"); }
+  catch (e) { return null; }
+}
+function xProofVerified(fid, handle) {
+  const sv = xProofRecord();
+  return !!(sv && sv.verified && handle &&
+    String(sv.fid || "") === String(fid || "") &&
+    String(sv.handle || "").toLowerCase() === String(handle).toLowerCase());
+}
+function renderXSettings(handle) {
+  const clean = String(handle || "").trim().replace(/^@/, "").toLowerCase();
+  const fid = session && session.fid;
+  const proven = xProofVerified(fid, clean);
+  lastXHandle = clean;
+  $("settingsXSummaryMeta").textContent = clean ? "@" + clean : "Optional";
+  $("xStatus").textContent = proven
+    ? "X verified: @" + clean + ". The handle is saved on your Hypersnap profile; the proof is your signed X post."
+    : clean
+      ? "X handle saved on your Hypersnap profile: @" + clean + ". The signed-post proof has not been checked on this device for this account."
+      : "Optional. Link an X handle to this Hypersnap ID. The handle is saved on your Hypersnap profile; the proof is a signed post on X.";
+  $("menuVerify").style.display = proven ? "none" : "";
+  $("menuVerify").textContent = clean ? "Verify this X account" : "Verify my X account";
+  $("reverify").style.display = proven ? "" : "none";
+}
 async function refreshProfile() {
   if (!session || !session.fid) return;
   try {
@@ -3715,18 +3759,7 @@ async function refreshProfile() {
     renderProfileSettings(r.profile);
     profileDone = isProfileComplete(r.profile, session.fid);
     syncFtueProfile(r.profile);
-    const xs = $("xStatus");
-    if (xs) xs.textContent = r.profile && r.profile.twitter
-      ? "X verified: @" + r.profile.twitter : "X: not verified";
-    if (r.profile && r.profile.twitter) {
-      $("menuVerify").style.display = "none";
-      $("xVerifiedNote").style.display = "block";
-      $("xVerifiedNote").textContent = "X verified: @" + r.profile.twitter +
-        ". Re-verify lives in Settings.";
-      try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
-        sv.verified = true; sv.handle = r.profile.twitter;
-        localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
-    }
+    renderXSettings(r.profile && r.profile.twitter);
     if (r.profile.display && !$("displayName").value)
       syncFtueProfile(r.profile);
   } catch (e) { /* relay offline: keep current stage */ }
@@ -5997,7 +6030,8 @@ $("xCheck").onclick = async () => {
       body: JSON.stringify({ fid, url: $("xPostUrl").value.trim() }) });
     log("X account verified: @" + r.handle + " for FID " + r.fid);
     try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "{}");
-      sv.verified = true; sv.handle = r.handle;
+      sv.verified = true; sv.handle = r.handle; sv.fid = String(r.fid);
+      sv.postUrl = r.postUrl || $("xPostUrl").value.trim();
       localStorage.setItem("hs-x-verify", JSON.stringify(sv)); } catch (e) {}
     if (!session) {
       $("stepVerify").innerHTML = "<p><b>X account verified: @" + r.handle +
@@ -6009,6 +6043,7 @@ $("xCheck").onclick = async () => {
       userDataType: 8, value: r.handle.toLowerCase() });
     await submit(m.message);
     log("twitter handle written to profile: " + r.handle);
+    renderXSettings(r.handle);
     await sleep(1100);
     const cast = await H.buildCast({ network: NETWORK, signerSeed: session.signerSeed,
       signerPub: session.signerPub, fid: BigInt(session.fid),
@@ -6024,11 +6059,7 @@ $("xCheck").onclick = async () => {
   }
 };
 
-function goHome() {
-  try { const sv = JSON.parse(localStorage.getItem("hs-x-verify") || "null");
-    if (sv && sv.verified) $("menuVerify").style.display = "none"; } catch (e) {}
-  showStep();
-}
+function goHome() { showStep(); }
 document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
   if (location.hash.includes("account=1")) closePanel(); else goHome();
 });
@@ -6270,13 +6301,19 @@ function showPanel(id) {
     loadSigners();
     // Re-arm Backup open/collapsed for this Settings visit.
     const bd = $("settingsBackupDetails");
-    if (bd) bd.dataset.hidePrimary = "";
+    if (bd) { bd.dataset.hidePrimary = ""; bd.open = false; }
+    const xd = $("settingsXDetails");
+    if (xd) xd.open = false;
+    renderSettingsBackupRow();
     renderSiteName();
     if (session && session.fid) {
       const cached = cachedProfile(session.fid);
-      if (cached) renderProfileSettings(
-        { display: cached.display || "", pfp: cached.pfp || "",
-          url: cached.url || "" });
+      if (cached) {
+        renderProfileSettings(
+          { display: cached.display || "", pfp: cached.pfp || "",
+            url: cached.url || "" });
+        renderXSettings(cached.twitter || "");
+      }
       refreshProfile();
     }
   }
@@ -6761,9 +6798,9 @@ function verifyState() {
   $("xHandle").style.display = codeOut ? "none" : "block";
   $("xStart").style.display = codeOut ? "none" : "block";
   $("xReset").style.display = codeOut ? "block" : "none";
-  if (saved && saved.verified) {
+  if (saved && xProofVerified(session && session.fid, saved.handle)) {
     $("stepVerify").querySelector("p").innerHTML =
-      "<b>X account verified: @" + saved.handle + "</b><br>Linked to your FID.";
+      "<b>X account verified: @" + saved.handle + "</b><br>Linked to your FID. The handle is on your Hypersnap profile.";
   }
 }
 $("xReset").onclick = () => {
@@ -6865,9 +6902,13 @@ function renderSettingsBackupRow() {
   if (!row) return;
   const rec = load(), b = backupState(rec), guest = isGuestSession();
   const done = backupComplete(rec);
-  if (row.dataset.done !== String(done)) {
-    row.dataset.done = String(done);
-    if (!done || !row.contains(document.activeElement)) row.open = !done;
+  row.dataset.done = String(done);
+  const meta = $("settingsBackupSummaryMeta");
+  if (meta) {
+    meta.textContent = guest ? "No backup needed here"
+      : done ? "Saved"
+      : b.fileStaleAt ? "Save updated backup" : "Save your backup";
+    meta.classList.toggle("warn", !guest && !done);
   }
   if (!guest) {
     $("settingsBackupIntro").textContent = done
