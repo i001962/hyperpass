@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "e0d2f8ba58cc6c12f751ce5d3c2cc99793816e6fc189be5805b1838cc9ce8ecf";
+  let authHash = "96edbf44687220b858c322a05d0333786789240bb1e14351635d38e0806ec94a";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site

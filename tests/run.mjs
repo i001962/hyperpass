@@ -1709,6 +1709,57 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible &&
     !tapLink.siteOpen && !tapLink.note,
     JSON.stringify(tapLink));
+  await pP.evaluate(() => document.getElementById("profileSettings")
+    .scrollIntoView({ block: "start" }));
+  await pP.locator("#profileSettings").screenshot({ path:
+    path.join(shotDirP, "hyperpass-profile-site-link-desktop.png") });
+  await pP.setViewportSize({ width: 390, height: 844 });
+  await pP.evaluate(() => document.getElementById("profileSettings")
+    .scrollIntoView({ block: "start" }));
+  await pP.locator("#profileSettings").screenshot({ path:
+    path.join(shotDirP, "hyperpass-profile-site-link-mobile.png") });
+  await pP.setViewportSize({ width: 1280, height: 720 });
+  await ctxP.route(sitePub.href, route => route.fulfill({
+    status: 200, contentType: "text/html", body: "<h1>Site</h1>" }));
+  const popupPromise = ctxP.waitForEvent("page");
+  await pP.click("#settingsProfileUrlLink");
+  const sitePopup = await popupPromise;
+  await sitePopup.waitForURL(sitePub.href, { timeout: 10000 });
+  const profileLinkTap = await pP.evaluate(() => {
+    const link = document.getElementById("settingsProfileUrlLink");
+    return { href: link.href, title: link.title,
+      aria: link.getAttribute("aria-label"), target: link.target,
+      rel: link.rel,
+      editorOpen: document.getElementById("settingsUrlEditor")
+        .style.display !== "none",
+      pencilLabel: document.getElementById("settingsUrlBtn")
+        .getAttribute("aria-label") };
+  });
+  await sitePopup.close();
+  await ctxP.unroute(sitePub.href);
+  check("profile site link tap opens full URL new tab, editor stays closed",
+    profileLinkTap.href === sitePub.href &&
+    profileLinkTap.title === sitePub.href &&
+    profileLinkTap.aria.includes(sitePub.href) &&
+    profileLinkTap.target === "_blank" &&
+    profileLinkTap.rel.includes("noopener") &&
+    !profileLinkTap.editorOpen &&
+    profileLinkTap.pencilLabel === "Change profile link",
+    JSON.stringify(profileLinkTap));
+  await pP.click("#settingsUrlBtn");
+  const profileLinkEdit = await pP.evaluate(() => ({
+    editorOpen: document.getElementById("settingsUrlEditor")
+      .style.display !== "none",
+    input: document.getElementById("settingsProfileUrlInput").value,
+    focused: document.activeElement.id,
+    expanded: document.getElementById("settingsUrlBtn")
+      .getAttribute("aria-expanded") }));
+  check("profile site link pencil opens editor with full URL",
+    profileLinkEdit.editorOpen && profileLinkEdit.input === sitePub.href &&
+    profileLinkEdit.focused === "settingsProfileUrlInput" &&
+    profileLinkEdit.expanded === "true",
+    JSON.stringify(profileLinkEdit));
+  await pP.click("#settingsUrlCancel");
   const settingsOrder = await pP.evaluate(() => {
     const ids = ["profileSettings", "settingsBackupRow",
       "settingsPermissions", "settingsCustody", "settingsSite"];
@@ -1780,6 +1831,113 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("advanced site tools open only on demand",
     advancedSite.copy && advancedSite.txt && advancedSite.pem,
     JSON.stringify(advancedSite));
+  await pP.click("#settingsImportFullOpen");
+  const importPanel = await pP.evaluate(() => {
+    document.getElementById("settingsImportFull")
+      .scrollIntoView({ block: "center" });
+    const pick = document.getElementById("settingsImportFullPick");
+    const file = document.getElementById("settingsImportFullFile");
+    return { pickVisible: pick.checkVisibility(),
+      pickPrimary: pick.className === "",
+      pickText: pick.textContent.trim(),
+      accept: file.accept,
+      pasteOpen: document.getElementById("settingsImportFullPaste").open,
+      pasteVisible: document.getElementById("settingsImportFullText")
+        .checkVisibility(),
+      copy: document.getElementById("settingsImportFull").innerText };
+  });
+  check("full site key import: .pem picker primary, paste collapsed",
+    importPanel.pickVisible && importPanel.pickPrimary &&
+    importPanel.pickText === "Choose .pem file" &&
+    importPanel.accept.includes(".pem") &&
+    importPanel.accept.includes(".txt") &&
+    importPanel.accept.includes("text/plain") &&
+    !importPanel.pasteOpen && !importPanel.pasteVisible &&
+    /read on this device only/.test(importPanel.copy) &&
+    /save your backup again/.test(importPanel.copy),
+    JSON.stringify(importPanel));
+  await pP.locator("#settingsImportFull").screenshot({ path:
+    path.join(shotDirP, "hyperpass-site-key-import-desktop.png") });
+  await pP.setViewportSize({ width: 390, height: 844 });
+  await pP.evaluate(() => document.getElementById("settingsImportFull")
+    .scrollIntoView({ block: "center" }));
+  await pP.locator("#settingsImportFull").screenshot({ path:
+    path.join(shotDirP, "hyperpass-site-key-import-mobile.png") });
+  await pP.setViewportSize({ width: 1280, height: 720 });
+  await pP.evaluate(() => { session.custodyPriv = A.rand(32); });
+  await pP.setInputFiles("#settingsImportFullFile", {
+    name: "site.pem", mimeType: "application/x-pem-file",
+    buffer: Buffer.from("not a pem") });
+  await pP.waitForFunction(() =>
+    /not a full site key backup/.test(
+      document.getElementById("settingsImportFullNote").textContent));
+  const invalidFile = await pP.evaluate(() => ({
+    note: document.getElementById("settingsImportFullNote").textContent,
+    fileValue: document.getElementById("settingsImportFullFile").value,
+    textValue: document.getElementById("settingsImportFullText").value }));
+  check("full site key import: invalid .pem plain error, input cleared",
+    /export both site keys/.test(invalidFile.note) &&
+    !invalidFile.fileValue && !invalidFile.textValue,
+    JSON.stringify(invalidFile));
+  await pP.evaluate(() => {
+    document.getElementById("settingsImportFullPaste").open = true;
+    document.getElementById("settingsImportFullText").value = "paste secret";
+  });
+  await pP.click("#settingsImportFullGo");
+  await pP.waitForFunction(() =>
+    /not a full site key backup/.test(
+      document.getElementById("settingsImportFullNote").textContent) &&
+    document.getElementById("settingsImportFullText").value === "");
+  const validBackupText = await pP.evaluate(async () => {
+    const SK = await import("/site-key.js");
+    const M = await import("/site-mldsa.js");
+    const { ml_dsa65 } = await import("/ml-dsa65.js");
+    const mat = siteMaterial();
+    const siteKey = await SK.deriveSiteKey(mat.material, 0,
+      { label: mat.label });
+    const mlDsaKey = await M.deriveSiteMlDsaKey(mat.material, 0, ml_dsa65);
+    const binding = await M.createSiteBinding({ siteKey, mlDsaKey,
+      mlDsa65: ml_dsa65, created: 1797810074, sequence: 1 });
+    const edSeed = await SK.deriveSiteKeySeed(mat.material, 0,
+      { label: mat.label });
+    const mlSeed = await M.deriveMlDsaSeed(mat.material, 0);
+    const pemBlock = (label, der) => "-----BEGIN " + label + "-----\n" +
+      btoa(String.fromCharCode(...der)).replace(/(.{64})/g, "$1\n") +
+      "\n-----END " + label + "-----\n";
+    const text = pemBlock("PRIVATE KEY", new Uint8Array([
+        ...Uint8Array.from("302e020100300506032b657004220420"
+          .match(/../g), h => parseInt(h, 16)), ...edSeed])) +
+      pemBlock("PRIVATE KEY", new Uint8Array([...new Uint8Array(22),
+        ...mlSeed])) +
+      pemBlock("CROPTOP BINDING", binding.cbor);
+    edSeed.fill(0); mlSeed.fill(0);
+    return text;
+  });
+  await pP.evaluate(() => save({ fid: session.fid, custody: session.custody,
+    recoveryVerifiedAt: new Date().toISOString(),
+    backup: { fileSavedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString() } }));
+  await pP.setInputFiles("#settingsImportFullFile", {
+    name: "site-key.txt", mimeType: "text/plain",
+    buffer: Buffer.from(validBackupText) });
+  await pP.waitForFunction(() =>
+    /^Imported\. Save your backup again/.test(
+      document.getElementById("settingsImportFullNote").textContent),
+    null, { timeout: 15000 });
+  const importedFile = await pP.evaluate(() => ({
+    note: document.getElementById("settingsImportFullNote").textContent,
+    fileValue: document.getElementById("settingsImportFullFile").value,
+    textValue: document.getElementById("settingsImportFullText").value,
+    boundStored: !!localStorage.getItem(
+      "hp-site-bound:" + session.custody),
+    backupStale: !!load()?.backup?.fileStaleAt,
+    saveLabel: document.getElementById("settingsSaveBackup").textContent }));
+  check("full site key import: valid file stores bound material, prompts updated backup, clears input",
+    importedFile.boundStored && importedFile.backupStale &&
+    importedFile.saveLabel === "Save your updated backup" &&
+    !importedFile.fileValue && !importedFile.textValue &&
+    /sign in to the site composer again and Publish/.test(importedFile.note),
+    JSON.stringify(importedFile));
   const keyHelp = await pP.evaluate(() => {
     document.getElementById("settingsAdoptOpen").click();
     return document.getElementById("settingsAdoptHelp").textContent; });

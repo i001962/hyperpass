@@ -83,6 +83,11 @@ details{margin:10px 0}
 button.nameEdit{display:flex;align-items:center;gap:6px;width:auto;margin:0;padding:2px 4px 2px 0;background:transparent;border:none;color:var(--hp-fg);font-weight:600;text-align:left;cursor:pointer;border-radius:8px}
 button.nameEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2px}
 button.nameEdit .namePencil{color:var(--hp-muted);flex:none;display:flex}
+#settingsProfileUrlRow{display:flex;align-items:center;gap:2px;margin:2px 0 6px;min-width:0}
+#settingsProfileUrlLink{color:var(--hp-accent,#0b57d0);font-size:14px;overflow-wrap:anywhere;text-decoration:none;min-width:0}
+#settingsProfileUrlLink:hover{text-decoration:underline}
+#settingsProfileUrlLink:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2px;border-radius:6px}
+button#settingsUrlBtn{flex:none;min-width:36px;min-height:36px;justify-content:center;padding:6px;color:var(--hp-muted)}
 #settingsNameEditor{background:var(--hp-surface2);border-radius:14px;padding:4px 14px 10px;margin:8px 0}
 #settingsNameEditor .row{display:flex;gap:8px}
 #settingsNameEditor .row button{width:auto;flex:1}
@@ -422,7 +427,7 @@ no server record, anyone can re-check it.</p>
 <span id="settingsSignedIn" role="status" aria-label="Signed in" style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--hp-muted)"><span aria-hidden="true" style="width:9px;height:9px;border-radius:50%;background:var(--hp-ok);display:inline-block"></span>Signed in</span>
 <span id="settingsProfileFid" style="display:block;font-size:12px;color:var(--hp-muted)"></span></span>
 </div>
-<button type="button" id="settingsUrlBtn" class="nameEdit" aria-label="Change profile link" aria-expanded="false" aria-controls="settingsUrlEditor" style="display:block;margin:2px 0 6px;color:var(--hp-accent,#0b57d0);font-size:14px;overflow-wrap:anywhere;text-align:left"><span id="settingsProfileUrl">Add a link</span></button>
+<div id="settingsProfileUrlRow"><a id="settingsProfileUrlLink" target="_blank" rel="noopener noreferrer"><span id="settingsProfileUrl">Add a link</span></a><button type="button" id="settingsUrlBtn" class="nameEdit" aria-label="Change profile link" title="Change profile link" aria-expanded="false" aria-controls="settingsUrlEditor"><span class="namePencil" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span></button></div>
 <div id="settingsUrlEditor" style="display:none">
 <label for="settingsProfileUrlInput">Profile link</label>
 <input id="settingsProfileUrlInput" placeholder="https://example.com" maxlength="256" autocomplete="off" inputmode="url">
@@ -513,9 +518,12 @@ no server record, anyone can re-check it.</p>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
-<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. After importing, save your backup again so the one file contains it.</p>
-<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off"></textarea>
-<button id="settingsImportFullGo">Import full backup</button>
+<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys as a .pem file, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
+<button id="settingsImportFullPick">Choose .pem file</button>
+<input id="settingsImportFullFile" type="file" accept=".pem,.txt,text/plain,application/x-pem-file" style="display:none">
+<details id="settingsImportFullPaste"><summary>Paste instead</summary>
+<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+<button id="settingsImportFullGo" class="secondary">Import pasted backup</button></details>
 <p id="settingsImportFullNote" aria-live="polite"></p>
 </div>
 <button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
@@ -562,7 +570,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1224";
+const APP_VERSION = "v2026.12.22-1317";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3438,6 +3446,18 @@ function displayProfileUrl(url) {
 function updateProfilePreview() {
   const url = $("settingsProfileUrlInput").value.trim();
   $("settingsProfileUrl").textContent = url ? displayProfileUrl(url) : "Add a link";
+  const profileLink = $("settingsProfileUrlLink");
+  if (url && !validProfileUrl(url)) {
+    profileLink.href = url;
+    profileLink.title = url;
+    profileLink.setAttribute("aria-label",
+      "Open profile link " + url + " in a new tab");
+  } else {
+    profileLink.removeAttribute("href");
+    profileLink.removeAttribute("title");
+    profileLink.setAttribute("aria-label", url
+      ? "Change profile link" : "Add a profile link");
+  }
   $("settingsPfpRemove").textContent =
     $("settingsPfpUrl").value.trim() || profileSettingsLoaded?.pfp
       ? "Remove picture" : "Use initials";
@@ -6160,6 +6180,10 @@ function setUrlEditor(open) {
     $("settingsProfileUrlInput").select(); }
 }
 $("settingsUrlBtn").onclick = () => setUrlEditor(!urlEditorOpen);
+$("settingsProfileUrlLink").onclick = e => {
+  if ($("settingsProfileUrlLink").getAttribute("href")) return;
+  e.preventDefault(); setUrlEditor(true);
+};
 $("settingsUrlCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { url: "" };
   $("settingsProfileUrlInput").value = loaded.url || "";
@@ -6955,38 +6979,42 @@ $("settingsImportFullOpen").onclick = () => {
   box.style.display = open ? "" : "none";
   $("settingsImportFullOpen").setAttribute("aria-expanded", String(open));
 };
-$("settingsImportFullGo").onclick = async () => {
+async function importFullSiteKeyBackup(text) {
   const note = $("settingsImportFullNote");
+  const pick = $("settingsImportFullPick");
+  const go = $("settingsImportFullGo");
+  pick.disabled = true; go.disabled = true;
+  note.textContent = "Checking that site key backup…";
   try {
+    if (!String(text || "").trim())
+      throw new Error("Choose the .pem file Croptop exported, or paste the full site key backup instead.");
     if (!(await requireCustody()))
-      return note.textContent = "Unlock your account first.";
+      throw new Error("Unlock your account first, then choose the .pem file again.");
     const B = await import("./site-bound.js");
     const { ml_dsa65 } = await import("./ml-dsa65.js");
     const SK = await import("./site-key.js");
-    const parsed = B.parseFullSiteKeyBackup(
-      $("settingsImportFullText").value);
+    const parsed = B.parseFullSiteKeyBackup(text);
     try {
       const edKey = await SK.siteKeyFromSeed(parsed.edSeed);
       const mat = siteMaterial();
-      if (!mat) throw new Error("set up your site key first");
+      if (!mat) throw new Error("Set up your site key first, then import this backup.");
       const mine = await SK.deriveSiteKey(mat.material, 0,
         { label: mat.label });
       if (edKey.ipnsName !== mine.ipnsName)
-        throw new Error("that backup is for a different site (" +
-          edKey.ipnsName.slice(0, 18) + "…), not this account's site");
+        throw new Error("That backup is for a different site (" +
+          edKey.ipnsName.slice(0, 18) + "…), not this account's site.");
       const binding = await B.verifyBinding(parsed.binding, ml_dsa65);
-      if (!binding) throw new Error("that binding does not verify");
+      if (!binding)
+        throw new Error("That backup's site binding does not verify. Export both site keys from Croptop again.");
       const mlKey = ml_dsa65.keygen(parsed.mlDsaSeed);
       if (B.bytesToHex(mlKey.publicKey) !==
           B.bytesToHex(binding.mlDsaPublicKey))
-        throw new Error("the second key in that backup does not " +
-          "match its binding");
+        throw new Error("The second key in that backup does not match its site binding. Export both site keys from Croptop again.");
       await storeBoundMaterial(parsed.mlDsaSeed, parsed.binding);
       // Existing delegations reseal with the bound material on
       // their next connect; mark them stale for that check.
       saveSiteDelegationRegistry(siteDelegationRegistry()
         .map(x => ({ ...x, bound: false })));
-      $("settingsImportFullText").value = "";
       markBackupFileStale();
       note.textContent = "Imported. Save your backup again so the one file contains it. Then sign in to the site composer again and Publish.";
       log("full site key backup imported for " + mine.ipnsName);
@@ -6994,7 +7022,31 @@ $("settingsImportFullGo").onclick = async () => {
       parsed.edSeed.fill(0); parsed.mlDsaSeed.fill(0);
     }
   } catch (e) { note.textContent = e.message; }
+  finally {
+    text = "";
+    $("settingsImportFullText").value = "";
+    $("settingsImportFullFile").value = "";
+    pick.disabled = false; go.disabled = false;
+  }
+}
+$("settingsImportFullPick").onclick = () =>
+  $("settingsImportFullFile").click();
+$("settingsImportFullFile").onchange = async () => {
+  const input = $("settingsImportFullFile");
+  const file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    if (file.size > 262144)
+      throw new Error("That file is too large to be a site key backup. Choose the .pem file Croptop exported.");
+    await importFullSiteKeyBackup(await file.text());
+  } catch (e) {
+    $("settingsImportFullNote").textContent = e.message;
+    input.value = "";
+    $("settingsImportFullText").value = "";
+  }
 };
+$("settingsImportFullGo").onclick = () =>
+  importFullSiteKeyBackup($("settingsImportFullText").value);
 $("settingsSiteUnlock").onclick = async () => {
   if (await requireCustody()) renderSiteName();
 };

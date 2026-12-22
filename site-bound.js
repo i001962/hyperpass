@@ -132,12 +132,12 @@ export function parseFullSiteKeyBackup(text) {
   const keys = blocks.filter(b => b.label === "PRIVATE KEY");
   const binding = blocks.find(b => b.label === "CROPTOP BINDING");
   if (keys.length < 2 || !binding)
-    throw new Error("that is not a full site key backup. In Croptop, " +
-      "export both site keys and paste the whole text, all three blocks.");
+    throw new Error("That is not a full site key backup. In Croptop, " +
+      "export both site keys, then choose that .pem file or paste the whole text, all three blocks.");
   const ed = keys.find(k => k.der.length === 48);
   const ml = keys.find(k => k.der.length === 54);
   if (!ed || !ml)
-    throw new Error("that backup does not hold both site keys");
+    throw new Error("That backup does not hold both site keys. Export both site keys from Croptop again.");
   return {
     edSeed: ed.der.subarray(ed.der.length - 32).slice(),
     mlDsaSeed: ml.der.subarray(ml.der.length - 32).slice(),
