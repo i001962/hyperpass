@@ -86,7 +86,17 @@ const server = http.createServer((req, res) => {
     return req.on("end", () => {
       const body = b ? JSON.parse(b) : {};
       state.pairingRecords = state.pairingRecords || {};
+      // Mirror Worker pairing-key validation (base64url, no padding):
+      // a mock that accepts anything hid the live claim 400.
+      const pairingPubOk = s =>
+        /^(?:[A-Za-z0-9_-]{87}|[A-Za-z0-9+/]{87}=)$/.test(String(s || ""));
+      const badPairingKey = () => {
+        res.writeHead(400, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ error: "bad pairing key" }));
+      };
       if (u.pathname === "/api/pairing-signer/request") {
+        if (body.kind === "device" && !pairingPubOk(body.pairingPub))
+          return badPairingKey();
         const id = "ef".repeat(24);
         state.pairingRecords[id] = { ...body, status: "pending",
           receipt: "receipt-test", senderPub: null };
@@ -101,6 +111,7 @@ const server = http.createServer((req, res) => {
       const rec = state.pairingRecords[id] ||
         { status: "pending", scopes: ["cast.publish"], pubkey: "cd".repeat(32) };
       if (action === "claim") {
+        if (!pairingPubOk(body.senderPub)) return badPairingKey();
         if (rec.senderPub && rec.senderPub !== body.senderPub) {
           res.writeHead(409, { "content-type": "application/json" });
           return res.end(JSON.stringify({ status: "claimed" }));

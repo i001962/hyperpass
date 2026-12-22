@@ -13,7 +13,9 @@
     let i = 0; for (const a of as) { o.set(a, i); i += a.length; } return o; };
   const rand = n => crypto.getRandomValues(new Uint8Array(n));
   const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const unb64 = s => { const t = s.replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(atob(t + "=".repeat((4 - (t.length % 4)) % 4)),
+      c => c.charCodeAt(0)); };
   async function sha512(b) {
     if (crypto.subtle) return new Uint8Array(await crypto.subtle.digest("SHA-512", b));
     return new Uint8Array(require("crypto").createHash("sha512").update(b).digest());

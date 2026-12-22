@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
+import { validPairingPub } from "./pairing-key.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
 import { relaySitePush, relayHostKeys } from "./site-push.js";
 import { verifyCert, authorizeIntent, verifyRevoke,
@@ -329,8 +330,7 @@ export default {
           ? body.durationDays : 7;
         if (!/^[0-9a-fA-F]{64}$/.test(String(body.pubkey || "")) ||
             !scopes.length || scopes.some(x => !allowed.includes(x)) ||
-            (kind === "device" &&
-              !/^[A-Za-z0-9+/=]{80,120}$/.test(String(body.pairingPub || ""))))
+            (kind === "device" && !(await validPairingPub(body.pairingPub))))
           return json(400, { error: "bad pubkey, scope, or pairing key" });
         // Unauthenticated endpoint, so cap request creation: 10 per
         // 5 minutes per IP, 3 per 5 minutes per signer pubkey. Raw
@@ -372,7 +372,7 @@ export default {
         const stub = env.PAIRS.getByName("pairing:" + id);
         if (action === "claim" && request.method === "POST") {
           const body = await readJson(request);
-          if (!/^[A-Za-z0-9+/=]{80,120}$/.test(String(body.senderPub || "")))
+          if (!(await validPairingPub(body.senderPub)))
             return json(400, { error: "bad sender key" });
           const claimed = await stub.pairingClaim(String(body.senderPub));
           return json(claimed.status === "claimed" ? 409 : 200, claimed);
