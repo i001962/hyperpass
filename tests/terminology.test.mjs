@@ -28,10 +28,10 @@ for (const term of ["Passkey", "Encrypted backup", "Backup password",
   assert(help.includes(`<dt>${term}</dt>`), `help glossary: ${term}`);
 assert(help.includes("site-key.txt or site.pem"));
 assert(help.includes("Not needed for everyday sign-in"));
-assert(copy["auth.html"].includes("Unlock with backup password"));
+assert(copy["auth.html"].includes("Continue with backup password"));
 assert(copy["auth.html"].includes("Import encrypted backup"));
 assert(copy["auth.html"].includes("Export seed phrase for another wallet or client"));
-assert(copy["index.html"].includes("backup password set"));
+assert(copy["index.html"].includes("encrypted backup"));
 // Google-connect framing: caller prominent, account is the user's
 // Hypersnap ID in Hyperpass, never an ID for the calling site.
 assert(!/separate ID for|creates a separate ID for|wants to use your Hyperpass|your Hyperpass ID|your Hyperpass account/.test(copy["auth.html"]),

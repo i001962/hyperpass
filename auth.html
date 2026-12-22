@@ -4,7 +4,7 @@
 <link rel="icon" href="/favicon.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hypersnap Auth — signer origin prototype</title>
+<title>Sign into Hypersnap — Powered by Hyperpass</title>
 <style>
 :root{color-scheme:light dark;
  --hp-bg:#1a73e8;--hp-on-bg:#ffffff;--hp-surface:#ffffff;--hp-fg:#1f1f1f;
@@ -39,7 +39,7 @@ button.secondary{background:transparent;color:var(--hp-bg);
  border:1px solid var(--hp-border)}
 button.secondary:hover{background:var(--hp-surface2);filter:none}
 button:disabled{opacity:.45;cursor:default}
-input,textarea{width:100%;margin:8px 0;padding:12px 14px;font:inherit;
+input,textarea,select{width:100%;margin:8px 0;padding:12px 14px;font:inherit;
  background:var(--hp-surface);color:var(--hp-fg);
  border:1px solid var(--hp-border);border-radius:10px}
 input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
@@ -119,7 +119,7 @@ label.field{display:block;font-weight:500;margin-top:14px}
 <h1 id="authHeadline">Sign into Hypersnap</h1>
 <p id="authIntro">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
 
-<p id="eduLine" style="font-size:13px">Powered by Hyperpass. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
+<p id="eduLine" style="font-size:13px">Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
 <p id="statusLine"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hypersnap ID</b></p>
@@ -147,20 +147,21 @@ and unlock there, or use your recovery code below.</p>
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Other ways in</summary>
 <button id="haveElsewhere" class="secondary">Bring my ID from another device</button>
 <input id="code" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off">
-<button id="recover" class="secondary">Unlock with recovery code</button>
+<button id="recover" class="secondary">Continue with recovery code</button>
 <form autocomplete="off"><input id="passphrase" type="password" placeholder="Backup password (if you set one)" autocomplete="current-password"></form>
-<button id="passUnlock" class="secondary">Unlock with backup password</button>
+<button id="passUnlock" class="secondary">Continue with backup password</button>
 <button id="importFilePick" class="secondary">Choose encrypted backup file</button>
 <input id="importFile" type="file" accept=".json,application/json" style="display:none">
-<input id="importJson" placeholder="Or paste your encrypted backup to import">
-<button id="import" class="secondary">Import encrypted backup</button>
+<details><summary>Paste encrypted backup instead</summary>
+<input id="importJson" placeholder="Paste your encrypted backup">
+<button id="import" class="secondary">Import encrypted backup</button></details>
 <p id="importNote" aria-live="polite"></p>
 <button id="seedImportOpen" class="secondary" aria-expanded="false">Import seed phrase</button>
 <div id="seedImportBox" style="display:none">
 <p><b>Import a 12 or 24 word seed phrase</b></p>
 <p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. Never paste it into an app or a site that asked you to come here. Hyperpass checks the phrase on this device, shows the account it controls, and only then creates an encrypted backup protected by a new passkey, recovery code, and backup password.</p>
 <p>Importing does not cancel copies of this phrase anywhere else. Anyone who still has it controls this account. Your site gets a separate site key sealed in the encrypted backup: this seed phrase alone will not restore your site.</p>
-<p>Import adopts a Hypersnap native FID only. An old Farcaster account whose FID lives on Optimism cannot be adopted here; that phrase can still register a new Hypersnap ID.</p>
+<p>Import adopts the FID this phrase already controls, Hypersnap native or older Farcaster. It does not create a new FID when one already exists.</p>
 <form autocomplete="off"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
 <button id="seedImportPreview">Check phrase and show account</button>
 <div id="seedImportConfirmBox" style="display:none">
@@ -207,26 +208,26 @@ account once, then registration continues.</p>
 <p id="ftueProfileNote" aria-live="polite"></p>
 </div>
 <div id="stepHome" style="display:none">
-<p><b>Your account</b></p>
+
 <div id="siteBox" style="display:none">
 <p><b id="siteBoxTitle">Site</b><br><span id="siteNote">Made from your account keys. Not published yet.</span></p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
-<button id="publishSite" style="display:none">Publish hello page</button>
+<button id="publishSite" style="display:none">Publish starter page</button>
 <button id="openSite" class="secondary" style="display:none">View site</button>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
-<button id="returnIndex">Open Hyperpass</button>
+<button id="menuKeys">Manage your Hypersnap ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
-<button id="menuKeys" class="secondary">Settings</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
 <button id="menuLock" class="secondary">Lock</button>
+<button id="returnIndex" class="secondary">About Hyperpass</button>
 </div>
 <div id="stepBackup" style="display:none">
-<p><b>Back up this account</b></p>
+<p><b>Back up your Hypersnap ID</b></p>
 <p>One step at a time. Your account keys live in an encrypted backup. Hyperpass holds a copy for convenience and cannot open it. Store each secret below in a place you trust, not only on this device. There is no reset if you lose these.</p>
 <div id="backupPass">
 <p><b>1. Set a backup password</b><br>You choose this password: 16+ characters or 4 random words. With your encrypted backup, it opens this account without your passkey. It is never sent to Hyperpass.</p>
@@ -240,7 +241,7 @@ account once, then registration continues.</p>
 <form autocomplete="off"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
 <div id="backupPem" style="display:none">
-<p><b>3. Save your site key</b><br>This plain text controls your site address only, not your FID. Anyone with it can publish as your site. We verify it matches your site address before copy or download. Paste the whole text, first line to last line, into Croptop adopt, or save site-key.txt and open it in TextEdit. Keychain cannot import this raw Ed25519 key; a Keychain Secure Note is optional.</p>
+<p><b>3. Save your site key</b><br>Anyone with it can publish as your site. Save it somewhere you trust.</p>
 <p id="backupPemAddr" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all"></p>
 <button id="backupPemDownload">Verify and download site-key.txt</button>
 <button id="backupPemCopy" class="secondary">Verify and copy site key</button>
@@ -262,7 +263,7 @@ account once, then registration continues.</p>
 <button class="secondary backHome">Later</button>
 </div>
 <div id="stepPairing" style="display:none">
-<p><b>Allow this site to sign for you?</b></p>
+<p><b>Allow this device to sign for you?</b></p>
 <p id="pairingInfo"></p>
 <div id="pairingDeviceControls" style="display:none">
 <label class="field" for="pairingSas">Code shown on the other device</label>
@@ -279,9 +280,8 @@ account once, then registration continues.</p>
 <label class="field" for="pairingDuration">Device pass lasts</label>
 <select id="pairingDuration"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option></select>
 </div>
-<p style="color:var(--hp-warn-fg);font-size:13px">Experimental. Unaudited. Not production.</p>
-<button id="pairingApprove">Approve with passkey</button>
-<button id="pairingSwitch" class="secondary">Use a different account</button>
+<button id="pairingApprove">Allow device pass</button>
+<button id="pairingSwitch" class="secondary">Use a different Hypersnap ID</button>
 <button id="pairingDeny" class="secondary">Deny</button>
 <p id="pairingDone" style="display:none;color:var(--hp-ok)"></p>
 </div>
@@ -354,7 +354,7 @@ no server record, anyone can re-check it.</p>
 <p id="settingsSiteNote">Checking your site…</p>
 <p id="settingsSiteState" aria-live="polite" style="display:none"></p>
 <button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
-<button id="settingsPublishSite" style="display:none">Publish hello page</button>
+<button id="settingsPublishSite" style="display:none">Publish starter page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
 </details>
@@ -368,9 +368,6 @@ no server record, anyone can re-check it.</p>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 </div>
 <p id="settingsBackupNote" aria-live="polite"></p>
-<button id="settingsRecoveryCheckOpen" class="secondary">Check recovery</button>
-<button id="settingsSwitch" class="secondary">Switch account</button>
-<button id="showQr" class="secondary">Add another device</button>
 <p id="devicePassSettingsNote" aria-live="polite"></p>
 <button id="settingsBackupFileShare" class="secondary">Share encrypted backup file</button>
 <button id="settingsBackupFileDownload" class="secondary">Download encrypted backup file</button>
@@ -398,9 +395,11 @@ no server record, anyone can re-check it.</p>
 <p id="siteDelegationNote" aria-live="polite"></p></details></div>
 <div class="settingsSection"><details id="settingsCustody"><summary>Custody and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
+<button id="settingsSwitch" class="secondary">Switch account</button>
+<button id="showQr" class="secondary">Add another device</button>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <p>These belong to the account itself, not this device. Your backup password and recovery code open the encrypted backup. The seed phrase and private key are exports for another wallet or client. You rarely need them.</p>
-<p id="backupStatus"></p><button id="backupOpen" class="secondary">Back up this account</button>
+<p id="backupStatus"></p>
 <p id="recoveryCheckStatus" style="display:none;color:var(--hp-ok)"></p>
 <details id="recoveryCheckBox"><summary><b>Check your recovery works</b></summary>
 <p>Type your recovery code or backup password. This only checks it opens this account. Nothing is sent anywhere.</p>
@@ -413,10 +412,6 @@ no server record, anyone can re-check it.</p>
 <button id="setPassphraseSettings" class="secondary">Set or change backup password</button>
 <button id="exportKeys" class="secondary">Export seed phrase for another wallet or client</button>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
-<button id="downloadBundle" class="secondary">Download encrypted backup file</button>
-<button id="shareBundle" class="secondary">Share encrypted backup file</button>
-<textarea id="bundleOut" rows="6" readonly style="display:none"></textarea>
-<button id="copyBundle" class="secondary" style="display:none">Copy encrypted backup file</button>
 </details></div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
@@ -440,7 +435,7 @@ The backup password is never sent to Hyperpass.</p>
 <button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
-<details><summary style="cursor:pointer;margin:14px 0">Details log</summary>
+<details><summary style="cursor:pointer;margin:14px 0">Diagnostics</summary>
 <div id="log"></div></details>
 <p style="display:flex;gap:18px;justify-content:center;margin:22px 0 0;font-size:13px">
 <a href="/help.html" target="_blank" rel="noopener">Help</a>
@@ -454,7 +449,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1708";
+const APP_VERSION = "v2026.12.21-1822";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -732,7 +727,7 @@ function readSdkReq() {
   if (location.hash.includes("sections=")) {
     const secs = location.hash.split("sections=")[1].split("&")[0].split(",");
     const map = { account:["reverify"], security:["reseal","newRecovery","settingsPassphrase","setPassphraseSettings","exportKeys"],
-      move:["showQr","downloadBundle"] };
+      move:["showQr","settingsBackupFileDownload"] };
     for (const [name, ids] of Object.entries(map))
       if (!secs.includes(name)) for (const id of ids) { const el=$(id); if (el) el.style.display="none"; }
     if (!secs.includes("profile") && !secs.includes("account"))
@@ -849,15 +844,55 @@ function nativeFid(j) {
   const fid = j && Number(j.fid);
   return fid > 0 ? String(fid) : null;
 }
-async function readNativeAccount(custody) {
-  try { return { fid: nativeFid(await nodeJson(
-    "/v1/nativeAccount?custody=" + encodeURIComponent(custody))) }; }
-  catch (e) {
-    if (/not found/i.test(e.message)) return { fid: null };
-    if (!RELAY_FALLBACK) throw e;
-    return { fid: nativeFid(await relay("/api/native-account?custody=" +
-      encodeURIComponent(custody))) };
+// Account lookup by custody address. Native FIDs answer on
+// /v1/nativeAccount; older Farcaster FIDs registered on Optimism
+// have no native record (that lookup says "native account not
+// found") but the node still knows them by custody address, and
+// gasless KEY_ADD works for them. Both are adoptable: import and
+// register must find the existing FID, never mint a second one.
+// Every configured node must definitively miss before we report
+// "no FID" — one lagging node must not trigger a duplicate mint.
+async function readNativeAccount(custody, opts) {
+  const nativeOnly = !!(opts && opts.nativeOnly);
+  const errors = [];
+  for (const n of NODES) {
+    try {
+      const r = await fetch(n + "/v1/nativeAccount?custody=" +
+        encodeURIComponent(custody), { signal: AbortSignal.timeout ?
+          AbortSignal.timeout(10000) : undefined });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && nativeFid(j)) return { fid: nativeFid(j), legacy: false };
+      if (!/not found/i.test(j.error_detail || j.error || ""))
+        errors.push(new Error(j.error || ("node " + r.status)));
+    } catch (e) { errors.push(e); }
+    if (nativeOnly) continue;
+    try {
+      const r = await fetch(n +
+        "/v2/farcaster/user/custody-address?custody_address=" +
+        encodeURIComponent(custody), { signal: AbortSignal.timeout ?
+          AbortSignal.timeout(10000) : undefined });
+      const j = await r.json().catch(() => ({}));
+      const u = j && j.user;
+      if (r.ok && u && nativeFid(u) &&
+          String(u.custody_address || "").toLowerCase() ===
+            String(custody).toLowerCase())
+        return { fid: nativeFid(u), legacy: true,
+          username: u.username || "", displayName: u.display_name || "" };
+      if (r.status !== 404)
+        errors.push(new Error(j.message || j.error || ("node " + r.status)));
+    } catch (e) { errors.push(e); }
   }
+  if (errors.length) {
+    if (RELAY_FALLBACK) {
+      try {
+        const fid = nativeFid(await relay("/api/native-account?custody=" +
+          encodeURIComponent(custody)));
+        if (fid) return { fid, legacy: false };
+      } catch (e) { /* fall through to the direct error */ }
+    }
+    throw errors[0];
+  }
+  return { fid: null };
 }
 async function readRegistration() {
   try { const j = await nodeJson("/v1/nativeRegistration");
@@ -2716,6 +2751,7 @@ function showStep() {
     $("authHeadline").textContent = choosing ? "Use your Hypersnap ID"
       : choosingAny ? "Choose your Hypersnap ID"
       : creating ? "Create my Hypersnap ID"
+      : session && session.fid ? "Your Hypersnap ID"
       : hasBundle ? "Welcome back" : "Sign into Hypersnap";
     $("authIntro").textContent = choosing
       ? "Continue with your passkey."
@@ -2728,8 +2764,11 @@ function showStep() {
           "Hyperpass."
         : "A separate Hypersnap ID in Hyperpass, " +
           "with its own passkey.")
+      : session && session.fid
+      ? "Signed in as " + accountName({ fid: session.fid }) +
+        " · FID " + session.fid + "."
       : hasBundle
-      ? (session ? "Signed in." : "Unlock to continue.")
+      ? "Unlock to continue."
       : "Create or use your Hypersnap ID.";
   }
   $("startHint").textContent = "";
@@ -2741,7 +2780,8 @@ function showStep() {
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
   $("statusLine").style.display =
-    (!session || choosingAny || creating || stage === "stepKeys") ? "none" : "";
+    (!session || choosingAny || creating || stage === "stepKeys" ||
+     stage === "stepHome") ? "none" : "";
   $("statusLine").textContent = siteUnlockWait
     ? "Unlock your account to finish. Your permission is already saved."
     : !session ? ""
@@ -4527,8 +4567,8 @@ $("seedImportPreview").onclick = async () => {
       if (c !== chosen) c.custodyPriv.fill(0);
     custodyPriv = chosen.custodyPriv;
     const custody = chosen.custody;
-    let profileName = "";
-    if (found.fid) {
+    let profileName = found.displayName || found.username || "";
+    if (found.fid && !profileName) {
       try {
         const r = await nodeProfile(found.fid);
         profileName = (r.profile && (r.profile.display ||
@@ -4544,20 +4584,24 @@ $("seedImportPreview").onclick = async () => {
       ? "This " + checked.wordCount + "-word phrase controls " +
         custody + ", FID " + found.fid +
         (profileName ? " (" + profileName + ")" : "") +
-        " (" + chosen.label + "). Confirm to adopt that FID and " +
-        "create an encrypted backup here. Copies of the phrase " +
-        "elsewhere keep working."
+        " (" + chosen.label + ")." +
+        (found.legacy
+          ? " That is an older Farcaster FID registered on " +
+            "Optimism; it has no Hypersnap native record, which " +
+            "is why the native lookup said not found."
+          : "") +
+        " Confirm to adopt that FID and create an encrypted " +
+        "backup here. No new FID is created. Copies of the " +
+        "phrase elsewhere keep working."
       : "This " + checked.wordCount + "-word phrase controls " +
         custody + " (standard wallet derivation). We also checked " +
         "the older Hyperpass phrase format and common wallet " +
-        "account indexes: none of them has a Hypersnap native " +
-        "FID, so this is not a derivation mismatch we can fix. " +
-        "If this phrase is from an old Farcaster account, its " +
-        "FID lives on Optimism and import cannot adopt it. " +
-        "Next step: confirm to register a new Hypersnap ID with " +
-        "this phrase, or cancel and use a phrase that controls " +
-        "a Hypersnap native FID. Copies of the phrase elsewhere " +
-        "keep working.";
+        "account indexes: none of them controls an existing FID, " +
+        "native or older Farcaster, so this is not a derivation " +
+        "mismatch we can fix. Next step: confirm to register a " +
+        "new Hypersnap ID with this phrase, or cancel and use a " +
+        "phrase that controls an existing FID. Copies of the " +
+        "phrase elsewhere keep working.";
     $("seedImportConfirm").textContent = found.fid
       ? "Adopt FID " + found.fid + " and create encrypted backup"
       : "Create encrypted backup and register new FID";
@@ -4866,7 +4910,8 @@ $("register").onclick = async () => {
         phase("Mint submitted. Waiting for the network to assign " +
           "your FID… " + (90 - i) + "s left before you can retry.");
         await sleep(1000);
-        try { fid = (await readNativeAccount(session.custody)).fid; }
+        try { fid = (await readNativeAccount(session.custody,
+          { nativeOnly: true })).fid; }
         catch (e) { /* not yet */ }
       }
       if (!fid) throw new Error(
@@ -5804,18 +5849,6 @@ $("xReset").onclick = () => {
   $("xInstructions").textContent = "Start again: enter your handle and get a code.";
   verifyState();
 };
-$("downloadBundle").onclick = async () => {
-  try {
-    const text = await downloadEncryptedBackupFile($("keysNote"));
-    $("bundleOut").value = text;
-    $("bundleOut").style.display = "block";
-    $("copyBundle").style.display = "block";
-  } catch (e) { $("keysNote").textContent = e.message; }
-};
-$("shareBundle").onclick = async () => {
-  try { await shareEncryptedBackupFile($("keysNote")); }
-  catch (e) { if (e.name !== "AbortError") $("keysNote").textContent = e.message; }
-};
 $("settingsBackupFileDownload").onclick = async () => {
   try { await downloadEncryptedBackupFile($("settingsBackupNote")); }
   catch (e) { $("settingsBackupNote").textContent = e.message; }
@@ -5833,17 +5866,6 @@ $("backupFileShare").onclick = async () => {
   try { await shareEncryptedBackupFile($("backupFileNote")); }
   catch (e) { if (e.name !== "AbortError")
     $("backupFileNote").textContent = e.message; }
-};
-$("copyBundle").onclick = async () => {
-  setTimeout(() => { $("bundleOut").value = ""; $("bundleOut").style.display = "none";
-    $("copyBundle").style.display = "none"; }, 120000);
-  $("bundleOut").select();
-  try { await navigator.clipboard.writeText($("bundleOut").value);
-    $("keysNote").textContent = "Encrypted backup file copied.";
-  } catch (e) {
-    document.execCommand && document.execCommand("copy");
-    $("keysNote").textContent = "Encrypted backup file selected. Copy it with Cmd+C.";
-  }
 };
 // Guided recovery check: prove the saved code/passphrase opens
 // this account before it is needed. Opens the sealed bundle in
@@ -5989,7 +6011,6 @@ async function openBackup() {
   showPanel("stepBackup"); renderBackupStep();
   $("stepBackup").scrollIntoView({ behavior: "smooth", block: "start" });
 }
-$("backupOpen").onclick = openBackup;
 $("settingsBackupOpen").onclick = openBackup;
 // Settings site key: copy for Croptop adopt paste, site-key.txt for
 // TextEdit, site.pem for CLI. Verified parse + k51 match before any
@@ -6100,13 +6121,6 @@ $("settingsImportFullGo").onclick = async () => {
       parsed.edSeed.fill(0); parsed.mlDsaSeed.fill(0);
     }
   } catch (e) { note.textContent = e.message; }
-};
-$("settingsRecoveryCheckOpen").onclick = () => {
-  const box = $("recoveryCheckBox"); box.open = true;
-  const parent = box.parentElement.closest("details");
-  if (parent) parent.open = true;
-  box.scrollIntoView({ behavior: "smooth", block: "center" });
-  $("recoveryCheckInput").focus();
 };
 $("settingsSiteUnlock").onclick = async () => {
   if (await requireCustody()) renderSiteName();
@@ -6233,7 +6247,7 @@ $("newRecovery").onclick = async () => {
   renderRecoveryCheck();
   showPanel("stepKeys");
   $("keysNote").textContent = "New recovery code shown below. Save it now, it is not shown again. Export a fresh encrypted backup file too: older files need the older code. Generation " + rec.recoveryGen + ".";
-  $("downloadBundle").click();
+  $("settingsBackupFileDownload").click();
   $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 

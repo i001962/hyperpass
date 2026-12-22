@@ -259,7 +259,7 @@ check("FTUE two doors, Other ways collapsed",
     bringText: document.getElementById("haveElsewhere").textContent.trim(),
     recovery: document.getElementById("recover").offsetParent !== null,
     passphrase: document.getElementById("passUnlock").offsetParent !== null,
-    importBundle: document.getElementById("import").offsetParent !== null,
+    importBundle: document.getElementById("importFilePick").offsetParent !== null && !!document.getElementById("import"),
     bringCount: [...document.querySelectorAll("button")]
       .filter(b => /another device/.test(b.textContent) &&
         b.offsetParent !== null).length,
@@ -461,7 +461,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // quality gate, PEM verified parse/k51, completed clears reminder.
   {
     await page.evaluate(() => { showPanel("stepKeys"); });
-    await page.evaluate(() => document.getElementById("backupOpen").click());
+    await page.evaluate(() => document.getElementById("settingsBackupOpen").click());
     await page.waitForFunction(() =>
       document.getElementById("stepBackup").style.display !== "none" &&
       document.getElementById("backupPass").style.display !== "none",
@@ -716,42 +716,38 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxS.close();
 }
 
-// 4. Stored-XSS regression (2026-12-17): a malicious app name stored in
-// signer labels must render as text on the ID page, never execute.
-// Also covers the expires-soon attention strip.
+// 4. Root is marketing only: primary tries the canonical SDK
+// demo, secondary manages the ID on /auth. No divergent account
+// UI (profile editor, composer, signer lists) on the landing.
 {
-  const key = "ab".repeat(32);
-  state.signers = [{ key, scopes: [1],
-    expiresAt: Math.floor(Date.now() / 1000) + 86400 }];
   const ctx2 = await browser.newContext();
   const p2 = await ctx2.newPage();
+  p2.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await p2.goto(base + "/");
-  await p2.evaluate(k => {
-    localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999 }));
-    localStorage.setItem("hs-session",
-      JSON.stringify({ exp: Date.now() + 3600e3 }));
-    localStorage.setItem("hp-signer-labels", JSON.stringify(
-      { [k]: "<img src=x onerror=window.__xss=1>" }));
-  }, key);
-  await p2.reload();
-  await p2.waitForFunction(() =>
-    !document.getElementById("idApps").textContent.includes("Loading"),
-    null, { timeout: 15000 }).catch(() => {});
-  check("malicious app label does not execute",
-    await p2.evaluate(() => window.__xss === undefined));
-  check("malicious app label renders as text",
-    (await p2.textContent("#idApps")).includes("<img src=x"));
-  check("expires-soon attention strip shows",
-    (await p2.textContent("#attention")).includes("expire"));
-  check("apps and devices start collapsed",
-    await p2.evaluate(() =>
-      !document.getElementById("appsSection").open &&
-      !document.getElementById("devicesSection").open));
-  await p2.click("#appsSection > summary");
-  check("apps section expands",
-    await p2.evaluate(() => document.getElementById("appsSection").open));
+  await p2.waitForTimeout(400);
+  const landing = await p2.evaluate(() => ({
+    headline: document.getElementById("headline").textContent.trim(),
+    brand: document.querySelector(".brand").textContent.trim(),
+    tryText: document.getElementById("tryDemo").textContent.trim(),
+    tryHref: document.getElementById("tryDemo").closest("a").getAttribute("href"),
+    tryPrimary: !document.getElementById("tryDemo").classList.contains("secondary"),
+    manageText: document.getElementById("manageId").textContent.trim(),
+    manageHref: document.getElementById("manageId").closest("a").getAttribute("href"),
+    manageSecondary: document.getElementById("manageId").classList.contains("secondary"),
+    accountUi: ["idPage","composer","editDetails","appsSection","devicesSection"]
+      .filter(id => document.getElementById(id)),
+    og: document.querySelector('meta[property="og:description"]').content }));
+  check("root landing: sdk-demo primary, /auth secondary, no account UI",
+    landing.headline === "Sign into Hypersnap" &&
+    landing.brand === "Powered by Hyperpass" &&
+    landing.tryText === "Try Sign into Hypersnap" &&
+    landing.tryHref === "/sdk-demo" && landing.tryPrimary &&
+    landing.manageText === "Manage your Hypersnap ID" &&
+    landing.manageHref === "/auth" && landing.manageSecondary &&
+    landing.accountUi.length === 0 &&
+    landing.og.includes("Sign into Hypersnap. Powered by Hyperpass."),
+    JSON.stringify(landing));
   await ctx2.close();
-  state.signers = [];
 }
 
 // 5. Stranded in-app browser: Discord UA gets the bring-your-ID panel.
@@ -954,7 +950,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     await c.close();
     return r;
   };
-  const idxL = await probePage("light", "/", "connect");
+  const idxL = await probePage("light", "/", "tryDemo");
   check("index light white bg dark text sentence case",
     idxL.bg === "rgb(255, 255, 255)" && idxL.fg === "rgb(31, 31, 31)" &&
     idxL.h1Transform === "none" && !idxL.font.includes("monospace"),
@@ -962,12 +958,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("index light primary readable pill",
     idxL.btnBg === "rgb(26, 115, 232)" && idxL.btnFg === "rgb(255, 255, 255)" &&
     idxL.radius === "999px", JSON.stringify(idxL));
-  const idxD = await probePage("dark", "/", "connect");
+  const idxD = await probePage("dark", "/", "tryDemo");
   check("index system dark readable primary",
     idxD.bg === "rgb(31, 31, 31)" && idxD.fg === "rgb(227, 227, 227)" &&
     idxD.btnBg === "rgb(168, 199, 250)" && idxD.btnFg === "rgb(6, 46, 111)",
     JSON.stringify(idxD));
-  const demoL = await probePage("light", "/sdk-demo", "saveProfile");
+  const demoL = await probePage("light", "/sdk-demo", "copyPrompt");
   check("demo light white bg readable primary sentence case",
     demoL.bg === "rgb(255, 255, 255)" && demoL.fg === "rgb(31, 31, 31)" &&
     demoL.btnBg === "rgb(26, 115, 232)" && demoL.btnFg === "rgb(255, 255, 255)" &&
@@ -976,7 +972,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     demoL.sdkBg === "rgb(248, 249, 250)" &&
     demoL.sdkBorder === "rgb(189, 193, 198)" &&
     demoL.sdkFg === "rgb(20, 20, 20)", JSON.stringify(demoL));
-  const demoD = await probePage("dark", "/sdk-demo", "saveProfile");
+  const demoD = await probePage("dark", "/sdk-demo", "copyPrompt");
   check("demo system dark readable primary and SDK pill",
     demoD.bg === "rgb(31, 31, 31)" && demoD.fg === "rgb(227, 227, 227)" &&
     demoD.btnBg === "rgb(168, 199, 250)" && demoD.btnFg === "rgb(6, 46, 111)" &&
@@ -1611,8 +1607,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         row.querySelectorAll("details").length !== 1 ||
         row.innerText.includes("More backup options"),
       order: [...row.querySelectorAll("button")].map(b => b.id),
-      quiet: ["settingsRecoveryCheckOpen","settingsSwitch","showQr",
-        "settingsBackupFileShare","settingsBackupFileDownload",
+      quiet: ["settingsBackupFileShare","settingsBackupFileDownload",
         "settingsImportFullOpen","settingsAdoptOpen","settingsExportPem",
         "settingsBackupOpen"].every(id => vis(id) &&
         document.getElementById(id).className === "secondary"),
@@ -1629,7 +1624,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.quiet &&
     JSON.stringify(backupIdle.order) === JSON.stringify([
       "settingsSaveSiteKey","settingsCopySiteKey","settingsExportTxt",
-      "settingsRecoveryCheckOpen","settingsSwitch","showQr",
       "settingsBackupFileShare","settingsBackupFileDownload",
       "settingsImportFullOpen","settingsImportFullGo","settingsAdoptOpen",
       "settingsExportPem","settingsBackupOpen"]) &&
@@ -1678,10 +1672,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // Flat Backup: check/switch/send/import/adopt + CLI export are
   // already visible inside the one disclosure, no second layer.
   const flatOpen = await pP.evaluate(() =>
-    ["settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen",
-     "settingsSwitch","showQr","settingsImportFullOpen","settingsAdoptOpen"]
-      .every(id => document.getElementById(id).checkVisibility()));
-  check("flat backup shows check/switch/send/import/adopt", flatOpen);
+    ["settingsExportPem","settingsBackupOpen",
+     "settingsImportFullOpen","settingsAdoptOpen"]
+      .every(id => document.getElementById(id).checkVisibility()) &&
+    ["settingsSwitch","showQr","recoveryCheckBox"]
+      .every(id => document.getElementById("settingsCustody")
+        .contains(document.getElementById(id))));
+  check("flat backup actions; switch/device/recovery in Custody", flatOpen);
   for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
       ["#settingsExportPem", "site.pem"]]) {
     const dlP = pP.waitForEvent("download", { timeout: 10000 });
@@ -1707,7 +1704,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         .checkVisibility(),
       exportFlat: document.getElementById("settingsSaveSiteKeyChoice")
         .parentElement.id === "settingsBackupDetails",
-      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen","settingsRecoveryCheckOpen"]
+      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem","settingsBackupOpen" ]
         .every(id => document.getElementById(id).checkVisibility()) };
   });
   check("profile card: name, signed-in label, FID once, export flat in Backup after save",
@@ -2016,7 +2013,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const createEdu = await edu();
   check("education line on create/chooser",
     createEdu.visible && createEdu.text ===
-      "Powered by Hyperpass. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.",
+      "Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.",
     JSON.stringify(createEdu));
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-chooser-edu.png") });
   const footer = await pE.evaluate(() =>
@@ -2976,7 +2973,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       parsedFid: parsed.fid, importedFid: imported.fid, tamper,
       picker: !!document.getElementById("importFile"),
       shareButtons: ["backupFileShare", "settingsBackupFileShare",
-        "shareBundle"].every(id => document.getElementById(id)) };
+        "settingsBackupFileDownload"].every(id => document.getElementById(id)) };
   });
   check("encrypted backup file checksum roundtrip + picker/share",
     backupFile.wrapper === "hyperpass-encrypted-backup" &&

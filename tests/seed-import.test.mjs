@@ -8,7 +8,8 @@ import { chromium } from "playwright-core";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
-const state = { fid: "4294967999", fidByCustody: {}, bundles: [], submits: 0 };
+const state = { fid: "4294967999", fidByCustody: {},
+  legacyByCustody: {}, bundles: [], submits: 0 };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -27,6 +28,14 @@ const server = http.createServer((req, res) => {
       return json({ error: "native account not found" }, 404);
     return state.fid ? json({ fid: state.fid })
       : json({ error: "native account not found" }, 404);
+  }
+  if (u.pathname === "/v2/farcaster/user/custody-address") {
+    const addr = (u.searchParams.get("custody_address") || "").toLowerCase();
+    const legacy = state.legacyByCustody[addr];
+    if (legacy) return json({ user: { fid: legacy.fid,
+      username: legacy.username, display_name: legacy.display,
+      custody_address: addr } });
+    return json({ message: "No user found for this custody address" }, 404);
   }
   if (u.pathname === "/v1/userDataByFid")
     return json({ messages: [{ data: { userDataBody:
@@ -92,7 +101,7 @@ async function newPage() {
     ui.origin.startsWith("localhost") &&
     /Paste it only here/.test(ui.text) &&
     /does not cancel copies/.test(ui.text) &&
-    /Hypersnap native FID only/.test(ui.text) &&
+    /does not create a new FID when one already exists/.test(ui.text) &&
     /seed phrase alone will not restore your site/.test(ui.text),
     JSON.stringify(ui).slice(0, 200));
   await page.fill("#seedPhrase", Array(12).fill("abandon").join(" "));
@@ -220,10 +229,9 @@ async function newPage() {
   const preview = await page.evaluate(() => ({
     text: document.getElementById("seedImportPreviewText").textContent,
     confirm: document.getElementById("seedImportConfirm").textContent }));
-  check("24-word preview: no native FID, OP distinction, register label",
-    /none of them has a Hypersnap native FID/.test(preview.text) &&
+  check("24-word preview: no existing FID, register label",
+    /none of them controls an existing FID/.test(preview.text) &&
     /not a derivation mismatch/.test(preview.text) &&
-    /FID lives on Optimism and import cannot adopt it/.test(preview.text) &&
     /register a new Hypersnap ID/.test(preview.text) &&
     preview.confirm === "Create encrypted backup and register new FID",
     JSON.stringify(preview));
@@ -287,6 +295,51 @@ async function newPage() {
     imported.path === "legacy-direct" &&
     imported.phraseRoundTrip === legacyPhrase &&
     !imported.logHasPhrase, JSON.stringify(imported));
+  await ctx.close();
+}
+
+// D. Older Farcaster FID (Optimism custody, no native record):
+// native lookup misses, custody-address lookup finds FID 4163,
+// import adopts it into the encrypted backup, creates nothing.
+{
+  state.fid = null;
+  state.fidByCustody = { "0x0000000000000000000000000000000000000001":
+    "4294967997" };
+  state.legacyByCustody = {
+    "0x9858effd232b4033e47d90003d41ec34ecaeda94":
+      { fid: 4163, username: "kmacb.eth", display: "KMac" } };
+  const submitsBefore = state.submits;
+  const { ctx, page } = await newPage();
+  const phrase12 = [...Array(11).fill("abandon"), "about"].join(" ");
+  await page.fill("#seedPhrase", phrase12);
+  await page.click("#seedImportPreview");
+  await page.waitForFunction(() =>
+    document.getElementById("seedImportConfirmBox").style.display !== "none",
+    null, { timeout: 15000 });
+  const preview = await page.evaluate(() => ({
+    text: document.getElementById("seedImportPreviewText").textContent,
+    confirm: document.getElementById("seedImportConfirm").textContent,
+    input: document.getElementById("seedPhrase").value }));
+  check("legacy FID preview: FID 4163 adopt, no new FID, not register",
+    preview.text.includes("FID 4163") &&
+    preview.text.includes("KMac") &&
+    /older Farcaster FID registered on Optimism/.test(preview.text) &&
+    /No new FID is created/.test(preview.text) &&
+    preview.confirm === "Adopt FID 4163 and create encrypted backup" &&
+    preview.input === "", JSON.stringify(preview));
+  await page.click("#seedImportConfirm");
+  await page.waitForFunction(() => session && session.fid === "4163",
+    null, { timeout: 30000 });
+  const imported = await page.evaluate(() => ({
+    custody: session.custody, fid: session.fid,
+    registerShown: document.getElementById("stepRegister").style.display !== "none",
+    logHasPhrase: document.getElementById("log").textContent
+      .includes("abandon abandon") }));
+  check("legacy FID adopted into backup, device signer submitted, no register",
+    imported.custody === "0x9858effd232b4033e47d90003d41ec34ecaeda94" &&
+    imported.fid === "4163" && !imported.registerShown &&
+    state.submits > submitsBefore && !imported.logHasPhrase,
+    JSON.stringify(imported));
   await ctx.close();
 }
 

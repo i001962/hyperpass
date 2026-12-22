@@ -4,7 +4,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Hyperpass">
-<meta property="og:description" content="Sign in with your passkey. One ID for every Hypersnap app.">
+<meta property="og:description" content="Sign into Hypersnap. Powered by Hyperpass.">
 <meta property="og:image" content="https://hyperpass.castrater.xyz/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -12,7 +12,7 @@
 <meta name="twitter:image" content="https://hyperpass.castrater.xyz/og.png">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Hyperpass SDK demo</title>
+<title>Sign into Hypersnap — SDK demo</title>
 <style>
 :root{color-scheme:light dark;
  --hp-bg:#1a73e8;--hp-on-bg:#ffffff;--hp-surface:#ffffff;--hp-fg:#1f1f1f;
@@ -70,20 +70,18 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 .feed-cast .nested{border-left:2px solid var(--hp-border);
  padding:6px 10px;margin:6px 0;color:var(--hp-muted)}
 </style></head>
-<body><div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Hyperpass</span></div>
-<h1>Hyperpass SDK demo</h1>
-<p>Static page, no backend. One script tag.</p>
+<body><div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
+<h1>Sign into Hypersnap</h1>
+<p>One script tag, no backend. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission.</p>
 <span id="hpbar"></span>
+<p id="demoHint">Use the pill above. Signed out it says Sign into Hypersnap; signed in it shows your picture and name, with Switch account, Settings, and Disconnect in its menu.</p>
 
-<div class="card"><h2>Profile</h2>
+<div class="card" id="profileCard" style="display:none"><h2>Your Hypersnap ID</h2>
 <div id="profileView">Not connected</div>
-<input id="displayName" placeholder="Display name">
-<input id="bio" placeholder="Bio">
-<input id="pfp" placeholder="Profile picture URL">
-<input id="url" placeholder="URL">
-<button id="saveProfile">Update profile</button></div>
+<p>Profile, site, backup, recovery, permissions, and switching accounts live in Settings, the same surface every app gets.</p>
+<button id="openSettings">Manage your Hypersnap ID</button></div>
 
-<div class="card"><h2>Messages</h2>
+<div class="card" id="postCard" style="display:none"><h2>Post</h2>
 <textarea id="castText" rows="3" placeholder="Say something on Hypersnap..."></textarea>
 <button id="cast">Post cast</button>
 <div id="feed"></div>
@@ -94,36 +92,35 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 <button id="reply" class="secondary">Reply</button>
 <input id="quoteText" placeholder="Quote comment...">
 <button id="quote" class="secondary">Quote</button>
-</div></div>
-
-<div class="card"><h2>Link (follow)</h2>
+</div>
+<details><summary>Follow an account</summary>
 <input id="targetFid" placeholder="Target FID" value="4163">
 <button id="follow">Follow</button>
-<button id="unfollow" class="secondary">Unfollow</button></div>
+<button id="unfollow" class="secondary">Unfollow</button></details></div>
 
-<div class="card"><h2>Give this to your agent</h2>
+<details class="card"><summary><b>Give this to your agent</b></summary>
 <p>Copy this prompt into your coding agent and it can wire Hyperpass into your app.</p>
-<textarea id="agentPrompt" class="code" rows="16" readonly>Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
+<textarea id="agentPrompt" class="code" rows="16" readonly>Add Sign into Hypersnap to this app, powered by Hyperpass. Users get a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
 
 1. Load the SDK: <script src="https://hyperpass.castrater.xyz/hyperpass.js"></script>
-2. Add the standard sign-in button where sign-in belongs:
+2. Add the standard sign-in pill where sign-in belongs:
    <span id="hyperpass"></span>
    <script>
      Hyperpass.button({ el: document.getElementById("hyperpass"),
-       app: "my-app-name", scopes: ["cast.publish"] });
+       app: "my-app-name", appName: "My App", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Sign into Hypersnap". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
-3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
+   Signed out it renders "Sign into Hypersnap". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect, profile, backup, recovery, or settings UI; Hyperpass.settings() is the canonical surface.
+3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once on a Continue to My App consent screen; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
 6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
 7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.
-8. Theme the button with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
+8. Theme the pill with CSS variables on a parent: --hyperpass-surface, --hyperpass-fg, --hyperpass-border, --hyperpass-radius, --hyperpass-font.
 
 Docs and live demo: https://hyperpass.castrater.xyz/sdk-demo.html
 Source, MIT, self-hostable: https://github.com/i001962/hyperpass
-Proof of concept, unaudited. New FIDs only. Custody keys stay with the user and export as a standard seed phrase.</textarea>
-<button id="copyPrompt">Copy prompt</button></div>
+Proof of concept, unaudited. Existing Hypersnap native and older Farcaster FIDs adopt by seed phrase import; new FIDs mint free. Custody keys stay with the user in an encrypted backup Hyperpass cannot open.</textarea>
+<button id="copyPrompt">Copy prompt</button></details>
 
 <pre id="out">Not connected</pre>
 <script src="hyperpass.js"></script>
@@ -149,6 +146,9 @@ async function run(btn, fn) {
 }
 function renderSession() {
   const s = Hyperpass.session();
+  $("profileCard").style.display = s ? "" : "none";
+  $("postCard").style.display = s ? "" : "none";
+  $("demoHint").style.display = s ? "none" : "";
   if (s) loadProfile();
   else { $("profileView").textContent = "Not connected"; $("actions").style.display = "none"; }
 }
@@ -157,13 +157,19 @@ async function loadProfile() {
   const r = await Hyperpass.request({ type: "profile.read", app: "sdk-demo", fid: s.fid }).catch(() => null);
   if (!r) return;
   const p = r.profile;
-  $("profileView").innerHTML =
-    (p.pfp ? '<img class="pfp" src="' + p.pfp + '">' : "") +
-    "<div><b>" + (p.display || "") + "</b> FID " + r.fid +
-    (p.twitter ? " · @" + p.twitter + " verified" : "") + "</div>" +
-    "<div>" + (p.bio || "") + "</div><div>" + (p.url || "") + "</div>";
-  $("displayName").value = p.display || ""; $("bio").value = p.bio || "";
-  $("pfp").value = p.pfp || ""; $("url").value = p.url || "";
+  const view = $("profileView"); view.textContent = "";
+  if (p.pfp && /^https:\/\//.test(p.pfp)) {
+    const img = document.createElement("img");
+    img.className = "pfp"; img.src = p.pfp; img.alt = ""; view.appendChild(img);
+  }
+  const name = document.createElement("div");
+  name.textContent = (p.display || "Hypersnap ID") + " · FID " + r.fid +
+    (p.twitter ? " · @" + p.twitter + " verified" : "");
+  view.appendChild(name);
+  for (const line of [p.bio, p.url]) if (line) {
+    const d = document.createElement("div"); d.textContent = line;
+    view.appendChild(d);
+  }
 }
 function showInFeed(cast, label) {
   const s = Hyperpass.session();
@@ -174,16 +180,11 @@ function showInFeed(cast, label) {
     $("feed").innerHTML;
   $("actions").style.display = "block";
 }
-Hyperpass.bar({ el: $("hpbar"), app: "sdk-demo",
+Hyperpass.button({ el: $("hpbar"), app: "sdk-demo", appName: "SDK Demo",
   scopes: ["cast.publish","cast.recast","reaction.like","cast.remove","link.follow","link.unfollow","profile.update"] });
 Hyperpass.onChange(renderSession);
 renderSession();
-$("saveProfile").onclick = function () { run(this, async () => {
-  const r = await Hyperpass.request({ type: "profile.update", app: "sdk-demo",
-    displayName: $("displayName").value, bio: $("bio").value,
-    pfp: $("pfp").value, url: $("url").value });
-  loadProfile(); return r;
-}); };
+$("openSettings").onclick = () => Hyperpass.settings({ app: "sdk-demo" });
 $("cast").onclick = function () { run(this, async () => {
   lastCast = await Hyperpass.request({ type: "cast.publish", app: "sdk-demo", text: $("castText").value });
   $("castText").value = "";

@@ -102,34 +102,10 @@ details.section .count{color:var(--hp-muted);font-size:13px;font-weight:400}
 </style></head><body><div class="wrap">
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <h1 id="headline"><span>Sign into Hypersnap</span></h1>
-<p class="sub" id="sub">Powered by Hyperpass. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission.</p>
-<div class="door"><h2>For people</h2>
-<p>Create or use your Hypersnap ID. It works in every Hypersnap app, and the account is yours.</p>
-<div id="composer" style="display:none">
-<textarea id="castText" rows="3" maxlength="320" placeholder="Say something on Hypersnap..."
- class="field"></textarea>
-<button id="postCast">Post cast</button>
-</div>
-<div id="idPage" style="display:none">
-<div id="idCard">
-<img id="idPfp" alt="">
-<div><div id="idName">Your Hypersnap account</div>
-<div id="idFid" class="muted"></div><div id="idBio" class="muted small"></div></div></div>
-<p class="muted small">This is you, everywhere. Every app that connects with Hyperpass sees this same account.</p>
-<details id="editDetails"><summary>Edit profile</summary>
-<input id="editName" placeholder="Display name" class="field">
-<input id="editBio" placeholder="Bio" class="field">
-<input id="editPfp" placeholder="Profile picture URL" class="field">
-<button id="saveProfile">Save profile</button></details>
-<div id="attention"></div>
-<details class="section" id="appsSection"><summary>Your apps <span class="count" id="appsCount"></span></summary><div id="idApps">Loading…</div></details>
-<details class="section" id="devicesSection"><summary>Your devices <span class="count" id="devicesCount"></span></summary><div id="idDevices">Loading…</div></details>
-<h2 class="sectionTitle">Recovery</h2><div id="idRecovery" class="muted small"></div>
-<h2 class="sectionTitle">Accounts on this device</h2><div id="idAccounts" class="muted small"></div>
-</div>
-<button id="connect">Sign into Hypersnap</button>
-<div id="status">Takes about a minute. The proof of work is the slow part.</div>
-</div>
+<p class="sub" id="sub">Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
+<a href="/sdk-demo" style="text-decoration:none"><button id="tryDemo">Try Sign into Hypersnap</button></a>
+<a href="/auth" style="text-decoration:none"><button id="manageId" class="secondary">Manage your Hypersnap ID</button></a>
+<p class="muted small">Create or use your Hypersnap ID in the demo. It works in every Hypersnap app, and the account is yours. Profile, site, backup, recovery, and switching accounts live in one place.</p>
 <div class="door dev"><h2>For builders</h2>
 <p>One script tag adds Sign into Hypersnap, powered by Hyperpass, to your app. Users approve scoped, expiring permission once, then actions sign silently. Open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase, private key, or site key file and leave anytime.</p>
 <a href="/sdk-demo">SDK demo</a>
@@ -138,157 +114,8 @@ details.section .count{color:var(--hp-muted);font-size:13px;font-weight:400}
 </div>
 <div id="version"></div>
 </div>
-<script src="/hyperpass.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1415";
-/* Production: AUTH_URL is the signer origin, e.g.
-   https://hyperpass.castrater.xyz/auth.html — prototype is same-folder. */
-const AUTH_URL = "auth.html";
-const AUTH_ORIGIN = location.origin;
-let popup = null, seq = 0;
-const $ = id => document.getElementById(id);
-try { $("version").textContent = APP_VERSION; } catch (e) {}
-const status = m => { $("status").textContent = m; };
-function busy(btn, label) {
-  const old = btn.innerHTML;
-  btn.classList.add("busy"); btn.innerHTML = '<span class="spin"></span>' + label;
-  return done => { btn.classList.remove("busy"); btn.innerHTML = done || old; };
-}
-
-function openPopup(hash) {
-  if (matchMedia("(pointer: coarse)").matches) {
-    location.href = AUTH_URL + (hash || "");
-    return window;
-  }
-  popup = window.open(AUTH_URL + (hash || ""), "hs-auth", "width=480,height=760");
-  if (!popup) location.href = AUTH_URL + (hash || "");
-  return popup;
-}
-$("connect").onclick = () => {
-  openPopup("");
-  status("Continue there.");
-};
-$("saveProfile").onclick = async () => {
-  const doneBusy = busy($("saveProfile"), "Saving…");
-  try {
-    await Hyperpass.connect({ app: "Hyperpass ID", scopes: ["profile.update"] });
-    await Hyperpass.request({ type: "profile.update",
-      displayName: $("editName").value, bio: $("editBio").value, pfp: $("editPfp").value });
-    doneBusy("Saved ✓"); setTimeout(() => doneBusy(), 1600);
-    status("Profile saved. Every app sees the update.");
-    $("editDetails").open = false;
-    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
-    if (rec && rec.fid) signedIn(rec.fid);
-  } catch (e) { doneBusy(); status("Profile save failed: " + e.message); }
-};
-$("postCast").onclick = async () => {
-  const text = $("castText").value.trim();
-  if (!text) return status("Write something first.");
-  const doneBusy = busy($("postCast"), "Posting…");
-  try {
-    await Hyperpass.connect({ app: "Hyperpass ID", scopes: ["cast.publish", "profile.update"] });
-    const r = await Hyperpass.request({ type: "cast.publish", text });
-    $("castText").value = "";
-    doneBusy("Posted ✓"); setTimeout(() => doneBusy(), 1600);
-    status("Cast posted as FID " + r.fid + " (hash " + String(r.hash).slice(0, 10) + "…)");
-  } catch (e) { doneBusy(); status("Cast failed: " + e.message); }
-};
-async function signedIn(fid) {
-  $("sub").textContent = "Your Hypersnap account. This is you, everywhere.";
-  $("composer").style.display = "block";
-  $("connect").textContent = "Settings";
-  $("idPage").style.display = "block";
-  $("idFid").textContent = "FID " + fid;
-  status("");
-  try {
-    const r = await fetch("https://hypersnap.castrater.xyz/v1/userDataByFid?fid=" + fid);
-    const d = await r.json();
-    const get = t => { const m = (d.messages || []).find(x =>
-      x.data && x.data.userDataBody && x.data.userDataBody.type === t);
-      return m ? m.data.userDataBody.value : ""; };
-    if (get("USER_DATA_TYPE_DISPLAY")) $("idName").textContent = get("USER_DATA_TYPE_DISPLAY");
-    if (get("USER_DATA_TYPE_PFP")) $("idPfp").src = get("USER_DATA_TYPE_PFP");
-    $("idBio").textContent = get("USER_DATA_TYPE_BIO") || "";
-    $("editName").value = get("USER_DATA_TYPE_DISPLAY") || "";
-    $("editBio").value = get("USER_DATA_TYPE_BIO") || "";
-    $("editPfp").value = get("USER_DATA_TYPE_PFP") || "";
-  } catch (e) {}
-  try {
-    const r = await fetch("/api/signers?fid=" + fid);
-    const d = await r.json();
-    const now = Math.floor(Date.now() / 1000);
-    const live = (d.signers || []).filter(x => !x.expiresAt || x.expiresAt > now);
-    const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow",6:"unfollow",11:"edit profile",12:"verify"};
-    const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
-    const esc = s => String(s).replace(/[&<>"']/g, c =>
-      ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-    const row = x => {
-      const days = x.expiresAt ? Math.ceil((x.expiresAt - now) / 86400) : null;
-      return "<details class='appRow'><summary>" +
-        esc(labels[x.key] || x.key.slice(0, 10) + "…") +
-        "<br><span style='color:var(--hp-muted);font-size:13px'>" +
-        (x.scopes || []).map(t => esc(WORD[t] || t)).join(", ") +
-        (days !== null ? " · expires in " + days + (days === 1 ? " day" : " days") : "") +
-        "</span></summary><div style='color:var(--hp-muted);font-size:13px;margin-top:8px'>Signer " +
-        esc(x.key.slice(0, 16)) + "…</div>" +
-        "<button class='revokeBtn secondary' data-key='" + esc(x.key) +
-        "' style='width:auto;padding:4px 10px;margin:8px 0 0'>Revoke</button></details>";
-    };
-    const soon = live.filter(x => x.expiresAt && x.expiresAt - now < 2 * 86400);
-    if (soon.length) {
-      $("attention").style.display = "block";
-      $("attention").textContent = soon.length + " permission" +
-        (soon.length > 1 ? "s expire" : " expires") +
-        " within 2 days. Reconnect in the app to renew, or revoke below.";
-    }
-    const apps = live.filter(x => (x.scopes || []).length < 7);
-    const devices = live.filter(x => (x.scopes || []).length >= 7);
-    $("idApps").innerHTML = apps.length ? apps.map(row).join("") : "No apps connected yet.";
-    $("idDevices").innerHTML = devices.length ? devices.map(row).join("") : "No device signers.";
-    $("appsCount").textContent = apps.length ? String(apps.length) : "";
-    $("devicesCount").textContent = devices.length ? String(devices.length) : "";
-    document.querySelectorAll(".revokeBtn").forEach(b => b.onclick = () => {
-      try { localStorage.setItem("hp-revoke-key", b.dataset.key); } catch (e) {}
-      openPopup("#settings=1");
-      status("Confirm the revoke in Settings with your passkey.");
-    });
-  } catch (e) { $("idApps").textContent = "Could not load signers."; }
-  try {
-    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
-    $("idRecovery").textContent = rec
-      ? "Encrypted backup on this device · recovery generation " + (rec.recoveryGen || 1) +
-        (rec.passphraseSealed ? " · backup password set" : "") +
-        ". Manage in Settings."
-      : "No encrypted backup on this device.";
-    const known = JSON.parse(localStorage.getItem("hp-accounts") || "[]");
-    $("idAccounts").textContent = known.length
-      ? known.map(a => "FID " + (a.fid || "?")).join(" · ") + ". Switch in Settings."
-      : "FID " + fid;
-  } catch (e) {}
-}
-window.addEventListener("message", e => {
-  if (e.origin !== AUTH_ORIGIN) return;
-  const d = e.data || {};
-  if (d.type === "hs-cast-done") {
-    $("castText").value = "";
-    status("Cast posted as FID " + d.fid + ": \u201c" + d.text + "\u201d (hash " + String(d.hash).slice(0, 10) + "\u2026)");
-  }
-  if (d.type === "hs-auth-session") {
-    $("connect").textContent = "Continue with Hyperpass";
-    if (d.fid) signedIn(d.fid);
-    else {
-      status("Keys ready. Register your FID in the popup to finish.");
-    }
-  }
-});
-try {
-  const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
-  const sess = JSON.parse(localStorage.getItem("hs-session") || "null");
-  if (rec && rec.fid && sess && sess.exp > Date.now()) signedIn(rec.fid);
-  else if (rec && rec.fid) {
-    $("sub").textContent = "Welcome back to Hyperpass.";
-    status("Your Hypersnap account, FID " + rec.fid + ", is on this device. Continue to unlock it.");
-  }
-} catch (e) {}
-</script></body></html>
+document.getElementById("version").textContent = "v2026.12.21-1822";
+</script>
+</body></html>
