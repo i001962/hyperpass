@@ -25,7 +25,7 @@ keys. No app ever sees custody. No popup ever does two jobs.
 
 ## Lifecycle states
 - No account: Create account primary, Continue with passkey secondary,
-  Can't use your passkey here? collapsed: Bring my ID from another device first, then Recover your account instead with one chosen unlock method; seed import advanced.
+  Sign-in chooser asks Is this your device? This is my device (synced passkey, full access manage/recovery) is primary and known-account rows are that path unchanged; Just use my ID here (scoped expiring guest pass, no backup/passkey/custody) is a visible secondary. Apps always get scoped expiring permission, never the encrypted backup. Can't use your passkey here? stays collapsed with Recover your account nested, one chosen unlock method; seed import advanced.
 - Has account, signed out: Continue with passkey primary, auto-fire in
   SDK connect, create/recover only after cancel.
 - Connected: app bar shows Disconnect + Settings. Nothing else.

@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-YJ8CeeKCYLrPvMwSQq4hdrYbOuc/8Cw3/DiD3nQzFX+aE3YOK5T4PrrQAzvUuCBa" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-5zKcr+f5yCs/gZj234XJButdBCpAQQIezlbub2cOUBaIfBPoE8Zy1aZ2cQNqdaXE" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -487,7 +487,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-YJ8CeeKCYLrPvMwSQq4hdrYbOuc/8Cw3/DiD3nQzFX+aE3YOK5T4PrrQAzvUuCBa" crossorigin="anonymous"></script>
+            integrity="sha384-5zKcr+f5yCs/gZj234XJButdBCpAQQIezlbub2cOUBaIfBPoE8Zy1aZ2cQNqdaXE" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -501,7 +501,7 @@ verify signer state through the poll endpoint, never trust marker.
 Experimental. Unaudited. Not production.
 
 Hierarchy: synced Apple/Google passkey plus encrypted backup is the
-default happy path. A receiver-first device pass is the guest escape
+default happy path ("This is my device": full access to manage ID, site, and recovery). "Just use my ID here" is the explicit guest choice for borrowed/shared/passing-through devices; apps always receive scoped, expiring permission and never the encrypted backup either way. A receiver-first device pass is the guest escape
 for cross-ecosystem, webview, or shared devices. Recovery code or
 encrypted backup file is the disaster path.
 

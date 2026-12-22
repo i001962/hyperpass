@@ -145,14 +145,16 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <h1 id="authHeadline">Sign into Hypersnap</h1>
 <p id="authIntro">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
 
-<p id="eduLine" style="font-size:13px">Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
+<p id="eduLine" style="font-size:13px">Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission, never your encrypted backup. What you post is public.</p>
 <p id="statusLine"></p>
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hypersnap ID</b></p>
 <p id="ftueNote">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
+<div id="deviceChoiceHead" style="display:none"><p><b>This is my device</b></p><p>Continue with your synced passkey for full access: manage your ID, site, and recovery here.</p></div>
 <div id="accountSwitch"></div>
 <button id="create">Create my Hypersnap ID</button>
 <button id="unlock" class="secondary">Use my Hypersnap ID</button>
+<div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Just use my ID here</button><p>Guest pass approved from another device. Scoped and expiring. No encrypted backup, passkey, or custody on this device.</p></div>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -164,8 +166,8 @@ and unlock there, or use your recovery code below.</p>
 </div>
 
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Can't use your passkey here?</summary>
-<p id="otherWaysIntro">Stay here. Your other device can give this device a guest pass, then you return to the app that asked you to sign in.</p>
-<button id="haveElsewhere">Bring my ID from another device</button>
+<p id="otherWaysIntro">Just passing through? Stay here. Your other device can give this device a scoped, expiring guest pass, then you return to the app that asked you to sign in. No encrypted backup, passkey, or custody moves here.</p>
+<button id="haveElsewhere">Just use my ID here</button>
 <details id="recoverAccount"><summary style="cursor:pointer;margin:14px 0">Recover your account instead</summary>
 <p>Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.</p>
 <div class="methodGrid" role="group" aria-label="Ways to recover your account">
@@ -275,17 +277,17 @@ account once, then registration continues.</p>
 <span class="accessBadge">Guest pass</span>
 <h2>This device has limited access</h2>
 <p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup, passkey, and site key are not on this device.</p>
-<button id="homeFullAccess" class="secondary">Add full access to this device</button>
+<button id="homeFullAccess" class="secondary">This is my device — add full access</button>
 </div>
-<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Save your backup.</b> One encrypted file contains your account and site recovery. Save it somewhere you trust.</p><button id="backupOpenHome">Save your backup</button></div>
+<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>You're set up. Save your backup so you can recover</b> if you lose this device. One encrypted file contains your account and site recovery. Save it somewhere you trust, not only here.</p><button id="backupOpenHome">Save your backup</button></div>
 <button id="menuKeys">Manage your Hypersnap ID</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
 <button id="menuLock" class="quiet">Lock</button>
 </div>
 <div id="stepBackup" style="display:none">
-<p><b>Save your backup</b></p>
-<p>One encrypted file contains your account and site recovery. Hyperpass cannot open it. Save it somewhere you trust, not only on this device.</p>
+<p><b>You're set up</b></p>
+<p>Save your backup so you can recover if you lose this device. One encrypted file contains your account and site recovery. Hyperpass cannot open it. Save it somewhere you trust, not only on this device. In a hurry? Do this later; the reminder stays until it is saved.</p>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 <div id="backupCode" style="display:none">
 <p><b>First, check your recovery code</b><br>This is your backup unlock if your passkey is unavailable. Save it separately from the backup file.</p>
@@ -306,7 +308,7 @@ account once, then registration continues.</p>
 <div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup saved.</b> Your account and site recovery are in that one encrypted file.</p>
 <p>Keep your recovery code separately. Your passkey opens the backup normally; the recovery code or backup password is for when your passkey is unavailable.</p>
 <button id="backupFinish">Done</button></div>
-<button id="backupSkip" class="quiet">Skip for now</button>
+<button id="backupSkip" class="quiet">Do this later</button>
 <p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
@@ -320,7 +322,7 @@ account once, then registration continues.</p>
 <button id="pairContinue">Go to my Hypersnap ID</button>
 <button id="pairSaveBackup" class="secondary" style="display:none">Save your backup</button>
 <p id="pairBackupNote" aria-live="polite"></p>
-<button id="pairFullAccessBtn" class="secondary">Add full access to this device</button>
+<button id="pairFullAccessBtn" class="secondary">This is my device — add full access</button>
 <button id="pairSkipPasskey" class="quiet" style="display:none">Skip for now</button>
 </div>
 <div id="stepFullAccess" style="display:none">
@@ -481,7 +483,7 @@ no server record, anyone can re-check it.</p>
 <p id="settingsBackupIntro">One encrypted file contains your account and site recovery. Hyperpass cannot open it.</p>
 <p id="backupStatus"></p>
 <button id="settingsSaveBackup">Save your backup</button>
-<button id="settingsBackupFullAccess" style="display:none">Add full access to this device</button>
+<button id="settingsBackupFullAccess" style="display:none">This is my device — add full access</button>
 <p id="settingsBackupNote" aria-live="polite"></p>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 </details>
@@ -556,7 +558,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-0925";
+const APP_VERSION = "v2026.12.22-1025";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2930,8 +2932,8 @@ function showStep() {
   $("ftueNote").textContent = creating
     ? "A separate Hypersnap ID in Hyperpass, with its " +
       "own passkey. Your existing ID stays as it is."
-    : choosingAny ? "Use your synced passkey first. Another device " +
-      "can give this device a guest pass under Can't use your passkey here?."
+    : choosingAny ? "Apps always get scoped, expiring permission, " +
+      "never your encrypted backup. The choice here is about this device."
     : known ? "Pick a Hypersnap ID from Hyperpass, " +
       "or create a separate one."
     : "Powered by Hyperpass. Your passkey unlocks your encrypted backup.";
@@ -2941,7 +2943,7 @@ function showStep() {
   $("unlock").style.display =
     choosingAny && accounts.length ? "none" : "block";
   $("unlock").textContent = pairingRecovery ? "Try synced passkey again"
-    : choosing ? "Continue with synced passkey"
+    : choosing ? "This is my device"
     : creating || !known || otherKnown
     ? "Use my Hypersnap ID" : "Continue with synced passkey";
   $("unlock").className =
@@ -2952,8 +2954,14 @@ function showStep() {
     "Can't use your passkey here?";
   $("otherWays").querySelector("summary").style.display =
     pairingRecovery ? "none" : "";
-  $("haveElsewhere").style.display = pairingRecovery ? "none" : "";
-  $("otherWaysIntro").style.display = pairingRecovery ? "none" : "";
+  const deviceChoice = choosingAny && !pairingRecovery &&
+    sdkStage !== "passkey";
+  $("deviceChoiceHead").style.display = deviceChoice ? "" : "none";
+  $("guestChoice").style.display = deviceChoice ? "" : "none";
+  $("haveElsewhere").style.display =
+    pairingRecovery || deviceChoice ? "none" : "";
+  $("otherWaysIntro").style.display =
+    pairingRecovery || deviceChoice ? "none" : "";
   $("recoverAccount").querySelector("summary").textContent = pairingRecovery
     ? "Choose how to open your encrypted backup"
     : "Recover your account instead";
@@ -2989,14 +2997,16 @@ function showStep() {
     $("authHeadline").textContent = isGuestSession()
       ? "You're in as a guest" : "Full access is ready";
     $("authIntro").textContent = isGuestSession()
-      ? "This device can sign for your Hypersnap ID. Full access " +
-        "is separate and optional."
-      : "Your encrypted backup is unlocked on this device.";
+      ? "This device can sign for your Hypersnap ID. No backup " +
+        "is needed here; full access is separate and optional."
+      : "You're set up on this device. Save your backup so you " +
+        "can recover if you lose it, or continue now and do it later.";
   } else if (stage === "stepFullAccess") {
-    $("authHeadline").textContent = "Add full access";
+    $("authHeadline").textContent = "Make this my device";
     $("authIntro").textContent =
-      "Unlock your encrypted backup, create a passkey for this " +
-      "device, then save your backup.";
+      "Full access here: unlock your encrypted backup, create a " +
+      "passkey for this device, then save your backup. Your guest " +
+      "pass stays until this finishes.";
   } else if (stage === "stepHome" && session && session.fid) {
     $("authHeadline").textContent = "Your Hypersnap ID";
     $("authIntro").textContent = "Signed in as " +
@@ -3029,20 +3039,23 @@ function showStep() {
       : sdkStage === "passkey"
       ? "Confirm with your passkey to continue to " + appName + "."
       : choosing
-      ? "Choose your Hypersnap ID in Hyperpass."
+      ? "Is this your device, or are you just passing through? " +
+        appName + " gets scoped, expiring permission either way, " +
+        "never your encrypted backup."
       : appName + " wants to sign you in with your Hypersnap ID " +
         "from Hyperpass.";
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "";
     $("authIntro").textContent = "";
   } else {
-    $("authHeadline").textContent = choosing ? "Use your Hypersnap ID"
+    $("authHeadline").textContent = choosing ? "Is this your device?"
       : choosingAny ? "Choose your Hypersnap ID"
       : creating ? "Create my Hypersnap ID"
       : session && session.fid ? "Your Hypersnap ID"
       : hasBundle ? "Welcome back" : "Sign into Hypersnap";
     $("authIntro").textContent = choosing
-      ? "Continue with your passkey."
+      ? "Full access on your own device, or a guest pass if you " +
+        "are just passing through."
       : choosingAny
       ? "Pick a Hypersnap ID from Hyperpass."
       : creating
@@ -3194,8 +3207,9 @@ function renderPairDone() {
     ["Encrypted backup", "Passkey for this device", "Site key",
      "Custody and recovery changes"].forEach(w => add(cannot, w));
     $("pairPasskeyNote").textContent =
-      "Nothing else moved to this device. Add full access only if " +
-      "this is your device and you want it to unlock your account.";
+      "Nothing else moved to this device, and no backup is needed " +
+      "here. Add full access only if this is your device and you " +
+      "want it to unlock your account.";
   } else {
     ["Encrypted backup unlocked", "Profile, site, and backup settings",
      "Permissions and recovery"].forEach(w => add(can, w));
@@ -3216,7 +3230,8 @@ function renderAccessState() {
     if (guest) $("guestAccessText").textContent =
       "Signed in as " + accountName({ fid: session.fid }) +
       " with a guest pass" + guestUntilText() +
-      ". Your encrypted backup, passkey, and site key are not on this device.";
+      ". Your encrypted backup, passkey, and site key are not on " +
+      "this device, and no backup is needed here.";
   }
   if ($("menuVerify")) $("menuVerify").style.display = guest ? "none" : "";
   if (guest) {
@@ -3248,7 +3263,7 @@ function renderAccessState() {
       "Your site key is not on this device. Add full access to manage your site here.";
     $("settingsSiteNote").style.display = "";
     $("settingsBackupIntro").textContent =
-      "Your encrypted backup is not on this device. Add full access to unlock it here, create a passkey, and save your backup.";
+      "No backup is needed here: your encrypted backup is not on this device. Make this your device to unlock it here, create a passkey, and save your backup.";
     $("settingsBackupNote").textContent = "";
     $("passkeyState").textContent =
       "Guest pass only. No passkey or encrypted backup is attached to this device.";
@@ -4774,7 +4789,7 @@ $("unlock").onclick = () => {
   }
   unlockWithPasskey();
 };
-$("haveElsewhere").onclick = () => {
+$("haveElsewhere").onclick = $("justUseHere").onclick = () => {
   $("otherWays").open = false;
   startDevicePass();
 };
@@ -6808,8 +6823,9 @@ function renderSettingsBackupRow() {
     if (!done || !row.contains(document.activeElement)) row.open = !done;
   }
   if (!guest) {
-    $("settingsBackupIntro").textContent =
-      "One encrypted file contains your account and site recovery. Hyperpass cannot open it.";
+    $("settingsBackupIntro").textContent = done
+      ? "Backup saved. One encrypted file contains your account and site recovery. Hyperpass cannot open it."
+      : "You're set up. Save your backup so you can recover if you lose this device. One encrypted file contains your account and site recovery. Hyperpass cannot open it.";
     $("settingsSaveBackup").textContent = b.fileStaleAt
       ? "Save your updated backup" : "Save your backup";
   }

@@ -306,13 +306,13 @@ check("FTUE two doors, passkey-help collapsed",
     recoverClosed: !document.getElementById("recoverAccount").open,
     recoveryHidden: document.getElementById("recover").offsetParent === null,
     bringCount: [...document.querySelectorAll("button")]
-      .filter(b => /another device/.test(b.textContent) &&
+      .filter(b => /Just use my ID here/.test(b.textContent) &&
         b.offsetParent !== null).length,
   }));
-  check("passkey help: Bring ID primary, recovery nested once",
+  check("passkey help: guest pass primary, recovery nested once",
     other.open && other.bring && other.bringPrimary && other.recoverClosed &&
     other.recoveryHidden && other.bringCount === 1 &&
-    other.bringText === "Bring my ID from another device",
+    other.bringText === "Just use my ID here",
     JSON.stringify(other));
   await pM.click("#recoverAccount summary");
   await pM.click("#recoverMethodPassword");
@@ -685,10 +685,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ch.rows.some(r => r.includes("Kevin") && r.includes("FID 4163")));
   check("chooser Create quiet secondary, never primary in sign-in",
     ch.createVisible && ch.createSecondary);
-  check("chooser rows + Create only, Other ways collapsed",
+  check("chooser rows + Create + guest, Other ways collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
-    ch.visibleButtons.length === 3 &&
-    ch.visibleButtons[2] === "Create my Hypersnap ID",
+    ch.visibleButtons.length === 4 &&
+    ch.visibleButtons[2] === "Create my Hypersnap ID" &&
+    ch.visibleButtons[3] === "Just use my ID here",
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
     ch.statusHidden && ch.headline === "Choose your Hypersnap ID");
@@ -726,7 +727,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !ih.createVisible && ih.createInOtherWays && !ih.unlockVisible &&
     !ih.otherWaysOpen &&
     !ih.visibleButtons.some(t => /Create|Use existing/.test(t)) &&
-    ih.intro === "Choose your Hypersnap ID in Hyperpass.",
+    ih.intro === "Is this your device, or are you just passing through? Snap CMS Test gets scoped, expiring permission either way, never your encrypted backup.",
     JSON.stringify(ih));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
@@ -785,11 +786,18 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     unlockPrimary: !document.getElementById("unlock").classList.contains("secondary"),
     createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
     otherWaysOpen: document.getElementById("otherWays").open,
+    choiceText: /full access: manage your ID, site, and recovery/.test(
+      document.getElementById("deviceChoiceHead").textContent) &&
+      /Scoped and expiring\. No encrypted backup, passkey, or custody/.test(
+      document.getElementById("guestChoice").textContent) &&
+      /never your encrypted backup/.test(
+      document.getElementById("authIntro").textContent),
     headline: document.getElementById("authHeadline").textContent }));
-  check("I have an ID, no known account: Continue with synced passkey only",
+  check("I have an ID, no known account: my device vs guest choice",
     JSON.stringify(ih2.visibleButtons) ===
-      JSON.stringify(["Continue with synced passkey"]) &&
-    ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen,
+      JSON.stringify(["This is my device", "Just use my ID here"]) &&
+    ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
+    ih2.headline === "Continue to Snap CMS Test" && ih2.choiceText,
     JSON.stringify(ih2));
   await pS.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/i-have-id-mobile.png" });
@@ -2103,7 +2111,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const createEdu = await edu();
   check("education line on create/chooser",
     createEdu.visible && createEdu.text ===
-      "Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.",
+      "Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission, never your encrypted backup. What you post is public.",
     JSON.stringify(createEdu));
   await pE.screenshot({ path: path.join(shotDir, "hyperpass-chooser-edu.png") });
   const footer = await pE.evaluate(() =>
@@ -3278,7 +3286,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     methods: ["fullMethodRecovery","fullMethodPassword","fullMethodFile"]
       .map(id => document.getElementById(id).textContent.trim()) }));
   check("full access is guided synced-passkey-first upgrade",
-    fullUx.headline === "Add full access" && fullUx.panel === "block" &&
+    fullUx.headline === "Make this my device" && fullUx.panel === "block" &&
     JSON.stringify(fullUx.primary) ===
       JSON.stringify(["Continue with synced passkey"]) &&
     JSON.stringify(fullUx.methods) === JSON.stringify(
