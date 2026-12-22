@@ -41,6 +41,26 @@ assert(copy["auth.html"].includes("Your passkey unlocks your encrypted backup"))
 assert(!copy["auth.html"].includes("Hyperpass wallet"));
 assert(copy["auth.html"].includes("Continue to "));
 
+// Signer-storage docs must match v1415 code: app origin holds a
+// sealed leaf v3 reference, auth origin holds the non-extractable
+// CryptoKey, and neither localStorage copy contains a raw seed.
+const readme = read("README.md");
+const security = read("SECURITY-BACKLOG.md");
+const sdk = read("hyperpass.js");
+for (const [file, src] of [["README.md", readme],
+  ["SECURITY-BACKLOG.md", security], ["hyperpass.js", sdk]]) {
+  assert(!/signer seed is returned to the app/i.test(src),
+    `${file}: stale app-origin signer seed claim`);
+  assert(!/stored by the SDK in the app origin's\s+localStorage/i.test(src),
+    `${file}: stale app-origin localStorage seed claim`);
+  assert(!/encrypts the scoped app signer seed/i.test(src),
+    `${file}: stale encrypted-seed leaf claim`);
+}
+assert(readme.includes("sealed leaf v3 in the"));
+assert(readme.includes("non-extractable CryptoKey in IndexedDB on the Hyperpass origin"));
+assert(security.includes("sealed leaf v3 signer reference, never a raw seed"));
+assert(sdk.includes("signer-reference leaf (v3, no raw seed)"));
+
 // Glossary fits one mobile screen without horizontal overflow.
 const browser = await chromium.launch();
 try {

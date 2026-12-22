@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-xdSWEN8Fv9RyVs8S/MtL1la2O2xYjmzaNBCck39GRmIrMNwVXqjo2vQV8/nM6rxd" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-hQs/u9eYnXJj5TEBBadT9A4H5VhnMmNeZ8MD2X+iPUhIsi/AfWPLRzz+iUY5lncM" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -135,8 +135,8 @@ a key to an agent that acts while you are absent is a different grant,
 with stronger trust language; same signer mechanism underneath.)
 
 On approval the popup unlocks custody with your passkey and issues a
-**delegated app signer**: an Ed25519 keypair generated in the
-browser, authorized by the custody key via gasless KEY_ADD with only
+**delegated app signer**: an Ed25519 keypair generated on the
+Hyperpass origin, authorized by the custody key via gasless KEY_ADD with only
 the approved message-type scopes and the chosen expiry. The app signer
 is cached per app + scopes and reused until near expiry, so
 reconnecting does not issue another KEY_ADD (Hypersnap rate-limits
@@ -144,10 +144,15 @@ KEY_ADD to 1/min/FID); only a first grant, a scope change, or an
 expired signer needs a new one. A cached grant is only reused while
 its signer is still live onchain: revoke the signer in Settings and
 the next connect shows consent again instead of silently reissuing.
-The signer seed is returned to the app and stored by the SDK in the app origin's
-localStorage. The Hyperpass server never sees it; it only relays
-signed messages. After connect, granted actions sign directly in the
-app: no popup, no iframe, no storage partitioning issues.
+The signer private key is never returned to the app. It is a
+non-extractable CryptoKey in IndexedDB on the Hyperpass origin. The
+SDK stores only public identity metadata and a sealed leaf v3 in the
+app origin's localStorage; that leaf carries a signer reference, not
+a raw seed, and is bound to the app and proven origin. After connect,
+granted actions sign silently in a hidden Hyperpass-origin vault
+iframe, with a popup fallback when partitioned storage cannot see the
+signer record. The app receives results, not key material. The
+Hyperpass server never sees the signer private key.
 
 `Hyperpass.session()` returns the cached identity synchronously (or
 null) for rendering connected state. `Hyperpass.disconnect()` clears
@@ -482,7 +487,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-xdSWEN8Fv9RyVs8S/MtL1la2O2xYjmzaNBCck39GRmIrMNwVXqjo2vQV8/nM6rxd" crossorigin="anonymous"></script>
+            integrity="sha384-hQs/u9eYnXJj5TEBBadT9A4H5VhnMmNeZ8MD2X+iPUhIsi/AfWPLRzz+iUY5lncM" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

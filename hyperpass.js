@@ -784,7 +784,10 @@
     },
     async __connectOnce(opts) {
       // Vault keypair lives in the iframe partitioned jar. The popup
-      // seals the app signer to it; the app stores ciphertext only.
+      // seals a signer-reference leaf (v3, no raw seed) to it; the
+      // app stores that ciphertext and public metadata only. The
+      // signer private key stays non-extractable in Hyperpass-origin
+      // IndexedDB.
       let vaultPub = null, vaultPersistent = true;
       try { const v = await iframeRequest({ type: "vault.pubkey" }, 6000);
         vaultPub = v.vaultPub; vaultPersistent = v.vaultPersistent !== false; }

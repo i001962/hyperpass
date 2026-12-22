@@ -56,7 +56,9 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
   Remaining action surfaces to resolve against this rule: SDK
   request() approves then acts in the popup (cast, react, follow,
   remove, profile), and the card composer posts via #cast=.
-  Target: request() authorizes, the app signer acts in the app.
+  Current: request() authorizes, then the Hyperpass-origin vault
+  signs with a non-extractable app signer. The app holds public
+  metadata plus a sealed signer-reference leaf, never a raw seed.
 - Permissions/revoke shipped v1120: Settings lists live signers with
   scopes and expiry, revoke is custody-signed KEY_REMOVE from any
   device. FID 4294967451 already had 28 live signers on Dec 16 from
