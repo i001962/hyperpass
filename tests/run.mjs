@@ -718,9 +718,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
     otherWaysOpen: document.getElementById("otherWays").open,
     headline: document.getElementById("authHeadline").textContent }));
-  check("I have an ID, no known account: Continue with passkey only",
+  check("I have an ID, no known account: Continue with synced passkey only",
     JSON.stringify(ih2.visibleButtons) ===
-      JSON.stringify(["Continue with passkey"]) &&
+      JSON.stringify(["Continue with synced passkey"]) &&
     ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen,
     JSON.stringify(ih2));
   await pS.screenshot({ path: process.env.HOME +
@@ -1654,7 +1654,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       "settingsSaveSiteKey","settingsCopySiteKey","settingsExportTxt",
       "settingsBackupFileShare","settingsBackupFileDownload",
       "settingsImportFullOpen","settingsImportFullGo","settingsAdoptOpen",
-      "settingsExportPem","settingsBackupOpen"]) &&
+      "settingsExportPem","settingsBackupOpen","settingsBackupFullAccess"]) &&
     backupIdle.choice === "none" && backupIdle.hidden.length === 2 &&
     /Anyone with it can publish as your site/.test(backupIdle.upfront) &&
     !/Ed25519|Keychain/.test(backupIdle.rowText),
@@ -2993,8 +2993,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       storage: Object.values(localStorage).join(" "),
       note: document.getElementById("pairPasskeyNote").textContent,
       title: document.getElementById("pairDoneTitle").textContent,
-      fullAccess: document.getElementById("pairFullAccess").style.display,
-      fullAccessOpen: document.getElementById("pairFullAccess").open,
+      headline: document.getElementById("authHeadline").textContent,
+      badge: document.getElementById("pairAccessBadge").textContent,
+      can: document.getElementById("pairCan").textContent,
+      cannot: document.getElementById("pairCannot").textContent,
+      diagnostics: document.getElementById("diagnostics").style.display,
+      fullAccess: document.getElementById("pairFullAccessBtn").style.display,
       primary: [...document.querySelectorAll("#stepPairDone button")]
         .filter(b => b.offsetParent !== null && !b.className)
         .map(b => b.textContent.trim()) };
@@ -3005,10 +3009,17 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     received.signerNonExtractable &&
     JSON.stringify(received.scopes) === JSON.stringify([1,2,3,4,5,6]) &&
     !/custodyPriv|entropy/.test(received.storage) &&
-    /did not receive your custody key/.test(received.note) &&
+    /Nothing else moved/.test(received.note) &&
     /Signed in as/.test(received.title) &&
-    received.fullAccess !== "none" && !received.fullAccessOpen &&
-    JSON.stringify(received.primary) === JSON.stringify(["Continue"]),
+    received.headline === "You're in as a guest" &&
+    received.badge === "Guest pass" &&
+    /Post/.test(received.can) && !/Update profile/.test(received.can) &&
+    /Encrypted backup/.test(received.cannot) &&
+    /Passkey for this device/.test(received.cannot) &&
+    received.diagnostics === "none" &&
+    received.fullAccess !== "none" &&
+    JSON.stringify(received.primary) ===
+      JSON.stringify(["Go to my Hypersnap ID"]),
     JSON.stringify(received));
   check("device pass decision payload has no custody material",
     state.pairingDecision.status === "approved" &&
@@ -3019,6 +3030,152 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(state.pairingDecision));
   await pR.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/hyperpass-handoff-success-mobile.png" });
+  const approverDone = await pS.evaluate(() => ({
+    text: document.getElementById("pairingDone").textContent,
+    go: document.getElementById("pairingDoneGo").style.display,
+    approve: document.getElementById("pairingApprove").style.display,
+    path: location.pathname }));
+  check("approver lands on explicit done state, no root redirect",
+    /other device is finishing sign-in as a guest/.test(approverDone.text) &&
+    approverDone.go === "block" && approverDone.approve === "none" &&
+    approverDone.path === "/auth", JSON.stringify(approverDone));
+  // Exact stuck state regression: Continue must land on a correctly
+  // rendered account home that still says guest, not a stale success.
+  await pR.click("#pairContinue");
+  const guestHome = await pR.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    home: document.getElementById("stepHome").style.display,
+    card: document.getElementById("guestAccessCard").style.display,
+    cardText: document.getElementById("guestAccessText").textContent,
+    verify: document.getElementById("menuVerify").style.display,
+    diagnostics: document.getElementById("diagnostics").style.display }));
+  check("guest Continue lands on guest account home",
+    guestHome.headline === "Your Hypersnap ID" &&
+    /Guest pass until/.test(guestHome.intro) &&
+    guestHome.home === "block" && guestHome.card === "block" &&
+    /not on this device/.test(guestHome.cardText) &&
+    guestHome.verify === "none" && guestHome.diagnostics === "none",
+    JSON.stringify(guestHome));
+  await pR.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-guest-home-mobile.png" });
+  await pR.reload({ waitUntil: "load" });
+  await pR.waitForFunction(() =>
+    document.getElementById("stepHome").style.display === "block" &&
+    /Guest pass/.test(document.getElementById("authIntro").textContent),
+    null, { timeout: 10000 });
+  const guestReload = await pR.evaluate(() => ({
+    intro: document.getElementById("authIntro").textContent,
+    saved: JSON.parse(localStorage.getItem("hs-session") || "{}") }));
+  check("guest access level persists across reload",
+    /Guest pass until/.test(guestReload.intro) &&
+    guestReload.saved.access === "guest" &&
+    guestReload.saved.devicePass === true &&
+    JSON.stringify(guestReload.saved.guestScopes) ===
+      JSON.stringify([1,2,3,4,5,6]), JSON.stringify(guestReload));
+  await pR.click("#menuKeys");
+  await pR.waitForTimeout(300);
+  const guestSettings = await pR.evaluate(() => ({
+    signed: document.getElementById("settingsSignedIn").textContent,
+    siteNote: document.getElementById("settingsSiteNote").textContent,
+    backupIntro: document.getElementById("settingsBackupIntro").textContent,
+    custodyFull: document.getElementById("settingsFullAccess").style.display,
+    reseal: document.getElementById("reseal").style.display,
+    exportKeys: document.getElementById("exportKeys").style.display,
+    addDevice: document.getElementById("showQr").style.display }));
+  check("guest settings hide custody-only actions",
+    /Guest pass/.test(guestSettings.signed) &&
+    /site key is not on this device/.test(guestSettings.siteNote) &&
+    /not on this device/.test(guestSettings.backupIntro) &&
+    guestSettings.custodyFull !== "none" &&
+    guestSettings.reseal === "none" &&
+    guestSettings.exportKeys === "none" &&
+    guestSettings.addDevice === "none", JSON.stringify(guestSettings));
+  await pR.evaluate(() => {
+    document.getElementById("settingsCustody").open = true; });
+  await pR.click("#settingsFullAccess");
+  const fullUx = await pR.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    panel: document.getElementById("stepFullAccess").style.display,
+    primary: [...document.querySelectorAll("#stepFullAccess button")]
+      .filter(b => b.offsetParent !== null && !b.className)
+      .map(b => b.textContent.trim()),
+    methods: ["fullMethodRecovery","fullMethodPassword","fullMethodFile"]
+      .map(id => document.getElementById(id).textContent.trim()) }));
+  check("full access is guided synced-passkey-first upgrade",
+    fullUx.headline === "Add full access" && fullUx.panel === "block" &&
+    JSON.stringify(fullUx.primary) ===
+      JSON.stringify(["Continue with synced passkey"]) &&
+    JSON.stringify(fullUx.methods) === JSON.stringify(
+      ["Recovery code", "Backup password", "Backup file"]),
+    JSON.stringify(fullUx));
+  await pR.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-full-access-mobile.png" });
+  // Wrong-account backup file must not replace the guest session.
+  const wrongFile = await pR.evaluate(async () => {
+    const rec = { credentialId: "wrong", custody: "0x" + "22".repeat(20),
+      fid: 1, signerPub: "aa".repeat(32), recoverySealed: "sealed",
+      salt: "AAAAAAAAAAAAAAAAAAAAAA==" };
+    const record = { ...rec, exportedAt: new Date().toISOString() };
+    const checksum = A.hex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", A.enc.encode(JSON.stringify(record)))));
+    return JSON.stringify({ type: "hyperpass-encrypted-backup",
+      version: 1, checksum, record });
+  });
+  await pR.click("#fullMethodFile");
+  await pR.setInputFiles("#fullFile", { name: "wrong.json",
+    mimeType: "application/json", buffer: Buffer.from(wrongFile) });
+  await pR.waitForFunction(() =>
+    /different Hypersnap ID/.test(
+      document.getElementById("fullAccessNote").textContent));
+  const wrongKept = await pR.evaluate(() => ({
+    guest: isGuestSession(), fid: session.fid,
+    savedAccess: JSON.parse(localStorage.getItem("hs-session")).access }));
+  check("wrong backup file leaves guest pass unchanged",
+    wrongKept.guest && wrongKept.fid === 4294967999 &&
+    wrongKept.savedAccess === "guest", JSON.stringify(wrongKept));
+  // Matching encrypted backup + recovery code upgrades in place and
+  // lands on the explicit create-passkey step.
+  const recoveryCode = await pR.evaluate(async () => {
+    const priv = new Uint8Array(32); priv[31] = 1;
+    const custody = A.custodyAddress(priv);
+    const salt = A.rand(16), code = A.recoveryCode();
+    const { plain } = await bundleFromKeys(priv, null, {});
+    const key = await A.aesKeyFromRecovery(code, salt);
+    const rec = { v: 2, credentialId: null, salt: A.b64(salt), custody,
+      signerPub: A.hex(session.signerPub), fid: session.fid,
+      prfSealed: null, passphraseSealed: null,
+      recoverySealed: await A.seal(key, plain, "custody:" + custody) };
+    plain.fill(0); priv.fill(0);
+    save(rec);
+    return code;
+  });
+  await pR.click("#fullMethodRecovery");
+  await pR.fill("#fullRecoveryCode", recoveryCode);
+  await pR.click("#fullRecoveryGo");
+  await pR.waitForFunction(() =>
+    document.getElementById("stepPairDone").style.display === "block" &&
+    document.getElementById("pairAccessBadge").textContent === "Full access",
+    null, { timeout: 15000 });
+  const upgraded = await pR.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    title: document.getElementById("pairDoneTitle").textContent,
+    guest: isGuestSession(), custody: !!session.custodyPriv,
+    savedAccess: JSON.parse(localStorage.getItem("hs-session")).access,
+    primary: [...document.querySelectorAll("#stepPairDone button")]
+      .filter(b => b.offsetParent !== null && !b.className)
+      .map(b => b.textContent.trim()),
+    skip: document.getElementById("pairSkipPasskey").style.display }));
+  check("recovery unlock upgrades guest to full access + passkey step",
+    upgraded.headline === "Full access is ready" &&
+    /has full access here/.test(upgraded.title) &&
+    !upgraded.guest && upgraded.custody &&
+    upgraded.savedAccess === "full" &&
+    JSON.stringify(upgraded.primary) ===
+      JSON.stringify(["Create a passkey on this device"]) &&
+    upgraded.skip !== "none", JSON.stringify(upgraded));
+  await pR.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-full-access-ready-mobile.png" });
   await ctxR.close(); await ctxS.close();
 }
 { // Encrypted backup file: checksum wrapper, picker import,

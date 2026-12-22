@@ -64,7 +64,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-edHVYRVOx40th1nAIMIDLe+/K1f0mEPMipWrV+ME5o8LpfEy4pQazuJvUQFWPCHy" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-9CbvLmshA0pzTDJ1C+sUEM18iKOntuH2QszwDQMjkVELAmHO8PZwrov80GgwvBMl" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -487,7 +487,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-edHVYRVOx40th1nAIMIDLe+/K1f0mEPMipWrV+ME5o8LpfEy4pQazuJvUQFWPCHy" crossorigin="anonymous"></script>
+            integrity="sha384-9CbvLmshA0pzTDJ1C+sUEM18iKOntuH2QszwDQMjkVELAmHO8PZwrov80GgwvBMl" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -517,7 +517,16 @@ Both sides derive a 6-digit SAS; the approver must type the code
 shown on the receiver, choose scopes and 1/7/30-day duration, and
 approve with passkey. Custody signs KEY_ADD only. No custody key,
 entropy, signer seed, or sealed account payload is sent to or stored
-by the relay. Receiver polls decision single-read with its receipt:
+by the relay. The receiver lands as a guest: the success screen
+names the guest pass, its expiry and permissions, and what did not
+move (encrypted backup, passkey, site key). Continue goes to the
+account home, which keeps the guest state across reload and switch.
+Full access is a separate guided upgrade on that device: unlock the
+same ID's encrypted backup with a synced passkey first, or recovery
+code, backup password, or backup file, then create a passkey for
+that device. A backup or passkey for a different ID is refused and
+the guest pass is unchanged. Receiver polls decision single-read
+with its receipt:
 
     POST /api/pairing-signer/<id>/status { receipt }
 

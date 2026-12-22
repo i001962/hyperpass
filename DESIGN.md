@@ -37,7 +37,7 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
 - GET|PUT /api/bundle/<credentialId> signer-signed writes
 - POST /api/submit signed Hypersnap message
 - POST /api/x-verify stateless proof check
-- Pairing-signer receiver-first device pass: ephemeral ECDH SAS, 5 min, decision single-read, no custody payload
+- Pairing-signer receiver-first device pass: ephemeral ECDH SAS, 5 min, decision single-read, no custody payload. Guest is a persistent access level across success, home, settings, reload, and switch; Continue names its destination. Full access is a guided upgrade: unlock the same ID's encrypted backup (synced passkey first, then recovery code, backup password, or backup file), then create a passkey on that device. Wrong-ID unlocks are refused without replacing the guest pass. Diagnostics are opt-in only.
 
 ## SDK
 - Hyperpass.bar({el, app, scopes, sections}) standard Connect /

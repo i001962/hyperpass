@@ -128,6 +128,17 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 .accountLine b{color:var(--hp-fg);font-weight:500}
 .accountLine span{display:block;color:var(--hp-muted);font-size:13px;margin-top:2px}
 .accountLine button{width:auto;margin:0;padding:6px 8px;flex:none}
+.accessCard{background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:16px;padding:16px;margin:16px 0}
+.accessCard h2{font-size:17px;font-weight:600;margin:0 0 6px}
+.accessCard p{margin:6px 0}
+.accessBadge{display:inline-block;flex:none;white-space:nowrap;border:1px solid var(--hp-border);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--hp-fg);background:var(--hp-surface)}
+.accessLists{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.accessLists h3{font-size:13px;margin:0 0 6px;color:var(--hp-fg)}
+.accessLists ul{margin:0;padding-left:18px;color:var(--hp-muted);font-size:13px;line-height:1.55}
+@media (max-width:420px){.accessLists{grid-template-columns:1fr}}
+.methodGrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:12px 0}
+.methodGrid button{margin:0;padding:10px 6px;font-size:13px}
+.methodGrid button[aria-pressed="true"]{background:var(--hp-bg);color:var(--hp-on-bg);border-color:transparent}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -184,7 +195,7 @@ and unlock there, or use your recovery code below.</p>
 <div id="stepDevicePass" style="display:none">
 <ol class="handoffSteps">
 <li id="deviceStepShare"><b>Open the approval link</b> on the device that has your Hypersnap ID. Share the link to it, or scan the code below if one is shown.</li>
-<li id="deviceStepCode"><b>Type the code below</b> on that device, then approve. This device gets a scoped guest pass. Your custody key and encrypted backup stay there.</li>
+<li id="deviceStepCode"><b>Type the code below</b> on that device, then approve. This device gets a scoped guest pass. Your account keys and encrypted backup stay there.</li>
 </ol>
 <div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 <button id="copyPairLink">Share approval link</button>
@@ -241,6 +252,12 @@ account once, then registration continues.</p>
 <button id="openSite" class="secondary" style="display:none">View site</button>
 <button id="exportSiteKey" class="secondary" style="display:none">Export site key file (.pem)</button>
 </div>
+<div id="guestAccessCard" class="accessCard" style="display:none">
+<span class="accessBadge">Guest pass</span>
+<h2>This device has limited access</h2>
+<p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup, passkey, and site key are not on this device.</p>
+<button id="homeFullAccess" class="secondary">Add full access to this device</button>
+</div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>Finish backing up this account.</b> If this device is lost before backup is verified, the account and site can be lost with it.</p><button id="backupOpenHome" class="secondary">Back up now</button></div>
 <button id="menuKeys">Manage your Hypersnap ID</button>
 <button id="menuVerify" class="secondary">Verify my X account</button>
@@ -280,14 +297,47 @@ account once, then registration continues.</p>
 <p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
-<p><b id="pairDoneTitle">You're in.</b><br><span id="pairPasskeyNote">This device has a scoped guest pass. It did not receive your custody key or encrypted backup.</span></p>
+<div class="accountLine"><div><b id="pairDoneTitle">You're in</b><span id="pairDoneMeta"></span></div><span class="accessBadge" id="pairAccessBadge">Guest pass</span></div>
+<p id="pairPasskeyNote">This device can sign for your Hypersnap ID. It did not receive your encrypted backup or passkey.</p>
+<div class="accessLists" id="pairAccessLists">
+<div><h3>On this device</h3><ul id="pairCan"></ul></div>
+<div><h3>Not on this device</h3><ul id="pairCannot"></ul></div>
+</div>
 <button id="pairPasskey" style="display:none">Create a passkey on this device</button>
-<button id="pairContinue">Continue</button>
-<details id="pairFullAccess" style="display:none">
-<summary>Want full access on this device?</summary>
-<p>A guest pass can sign for you, but it cannot attach a passkey or open your encrypted backup. For full access, unlock the encrypted backup here with your synced passkey, recovery code, backup password, or backup file. Then you can create a passkey for this device.</p>
-<button id="pairUnlockBackup" class="secondary">Unlock encrypted backup here</button>
-</details>
+<button id="pairContinue">Go to my Hypersnap ID</button>
+<button id="pairFullAccessBtn" class="secondary">Add full access to this device</button>
+<button id="pairSkipPasskey" class="quiet" style="display:none">Skip for now</button>
+</div>
+<div id="stepFullAccess" style="display:none">
+<div class="accountLine"><div><b id="fullAccessAccount">Your Hypersnap ID</b><span id="fullAccessMeta"></span></div><span class="accessBadge">Guest pass</span></div>
+<ol class="handoffSteps">
+<li id="fullStepUnlock"><b>Unlock your encrypted backup here.</b> Use your synced passkey first, or a recovery method below.</li>
+<li id="fullStepPasskey"><b>Create a passkey for this device.</b> Then this device can unlock full access next time.</li>
+</ol>
+<button id="fullAccessPasskey">Continue with synced passkey</button>
+<p style="text-align:center;margin:14px 0 4px">No synced passkey here?</p>
+<div class="methodGrid" role="group" aria-label="Other ways to unlock your encrypted backup">
+<button id="fullMethodRecovery" class="secondary" aria-pressed="false">Recovery code</button>
+<button id="fullMethodPassword" class="secondary" aria-pressed="false">Backup password</button>
+<button id="fullMethodFile" class="secondary" aria-pressed="false">Backup file</button>
+</div>
+<div id="fullRecoveryBox" style="display:none">
+<label class="field" for="fullRecoveryCode">Recovery code</label>
+<form autocomplete="off"><input id="fullRecoveryCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<button id="fullRecoveryGo">Unlock with recovery code</button>
+</div>
+<div id="fullPasswordBox" style="display:none">
+<label class="field" for="fullBackupPassword">Backup password</label>
+<form autocomplete="off"><input id="fullBackupPassword" type="password" placeholder="Backup password" autocomplete="current-password"></form>
+<button id="fullPasswordGo">Unlock with backup password</button>
+</div>
+<div id="fullFileBox" style="display:none">
+<p>Choose the encrypted backup file for this same Hypersnap ID. You will still unlock it with your recovery code or backup password.</p>
+<button id="fullFilePick" class="secondary">Choose encrypted backup file</button>
+<input id="fullFile" type="file" accept=".json,application/json" style="display:none">
+</div>
+<p id="fullAccessNote" aria-live="polite"></p>
+<button id="fullAccessBack" class="quiet">Back to guest pass</button>
 </div>
 <div id="stepPairing" style="display:none">
 <p id="pairingInfo"></p>
@@ -314,6 +364,7 @@ account once, then registration continues.</p>
 <button id="pairingApprove" disabled>Approve device pass</button>
 <button id="pairingDeny" class="quiet">Deny</button>
 <p id="pairingDone" style="display:none;color:var(--hp-ok)"></p>
+<button id="pairingDoneGo" style="display:none">Go to my Hypersnap ID</button>
 </div>
 <div id="stepCast" style="display:none">
 <p><b>Cast</b><br>Write something. It posts to Hypersnap under your FID.</p>
@@ -387,6 +438,7 @@ no server record, anyone can re-check it.</p>
 <button id="settingsPublishSite" style="display:none">Publish starter page</button>
 <button id="settingsSiteSetup" style="display:none">Set up your site key</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
+<button id="settingsSiteFullAccess" class="secondary" style="display:none">Add full access to this device</button>
 </details>
 <div id="settingsBackupRow" style="margin-left:16px;padding-left:14px;border-left:2px solid var(--hp-border)">
 <details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
@@ -414,6 +466,7 @@ no server record, anyone can re-check it.</p>
 </div>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsBackupOpen" class="secondary">Back up this account</button>
+<button id="settingsBackupFullAccess" class="secondary" style="display:none">Add full access to this device</button>
 </details>
 </div>
 </div>
@@ -432,8 +485,9 @@ no server record, anyone can re-check it.</p>
 </ol>
 <div id="qrBox" style="background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 <button id="copyDevicePassLink" class="secondary">Copy start link</button>
-<p id="devicePassSettingsNote" aria-live="polite">The other device gets a scoped guest pass. Your custody key and encrypted backup stay here.</p>
+<p id="devicePassSettingsNote" aria-live="polite">The other device gets a scoped guest pass. Your account keys and encrypted backup stay here.</p>
 </div>
+<button id="settingsFullAccess" style="display:none">Add full access to this device</button>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <p>These belong to the account itself, not this device. Your backup password and recovery code open the encrypted backup. The seed phrase and private key are exports for another wallet or client. You rarely need them.</p>
 <p id="backupStatus"></p>
@@ -472,7 +526,7 @@ The backup password is never sent to Hyperpass.</p>
 <button id="confirmSwitch" class="secondary" style="display:none">Switch account</button>
 <button id="confirmNo" class="secondary">Cancel</button>
 </div>
-<details><summary style="cursor:pointer;margin:14px 0">Diagnostics</summary>
+<details id="diagnostics" style="display:none"><summary style="cursor:pointer;margin:14px 0">Diagnostics</summary>
 <div id="log"></div></details>
 <p style="display:flex;gap:18px;justify-content:center;margin:22px 0 0;font-size:13px">
 <a href="/help.html" target="_blank" rel="noopener">Help</a>
@@ -486,7 +540,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1920";
+const APP_VERSION = "v2026.12.21-2245";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -540,13 +594,43 @@ const log = m => { $("log").textContent += m + "\n"; };
 const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
 function knownAccounts() { try { return JSON.parse(localStorage.getItem("hp-accounts") || "[]"); } catch (e) { return []; } }
 function rememberAccount(r) {
-  if (!r || !r.custody || !r.credentialId) return;
+  if (!r || !r.custody || (!r.credentialId && !r.guest)) return;
   const list = knownAccounts().filter(a => a.custody !== r.custody);
-  list.unshift({ fid: r.fid || null, custody: r.custody, credentialId: r.credentialId,
+  list.unshift({ fid: r.fid || null, custody: r.custody,
+    credentialId: r.credentialId || null, guest: !!r.guest && !r.credentialId,
     siteName: r.siteName || null, siteDerivation: r.siteDerivation || null });
   try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
 const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
+// Access level is a first-class state, not a footnote. A device
+// pass is a scoped signer only: no encrypted backup, no passkey,
+// no custody on this device. Full access means the encrypted
+// backup has been unlocked here. The distinction persists across
+// reload and account switch so a guest can never silently look
+// like a full session.
+let fullAccessTarget = null;
+function isGuestSession(s) {
+  s = s || session;
+  return !!(s && s.fid && (s.devicePass || s.access === "guest") &&
+    !s.custodyPriv);
+}
+function guestUntilText(s) {
+  s = s || session;
+  const exp = s && (s.guestExpiresAt || s.exp);
+  if (!exp) return "";
+  return " until " + new Date(exp).toLocaleDateString(undefined,
+    { month: "short", day: "numeric", year: "numeric" });
+}
+function scopeWordsFor(types) {
+  const words = {1:"Post",2:"Remove posts",3:"Like and recast",
+    4:"Remove likes",5:"Follow",6:"Unfollow",11:"Update profile"};
+  return (types || []).map(x => words[x]).filter(Boolean);
+}
+try {
+  if (new URLSearchParams(location.search).get("debug") === "1" ||
+      localStorage.getItem("hp-debug") === "1")
+    document.getElementById("diagnostics").style.display = "";
+} catch (e) {}
 
 let profileDone = false;
 let currentPanel = null;
@@ -2051,7 +2135,10 @@ async function refreshPersistedSession() {
         signerRef: saved.signerRef || null,
         custody: saved.custody,
         signerPub: saved.signerPub ? A.unhex(saved.signerPub) : null,
-        fid: saved.fid };
+        fid: saved.fid, access: saved.access,
+        devicePass: !!saved.devicePass,
+        guestScopes: saved.guestScopes || (rec && rec.scopes) || [],
+        guestExpiresAt: saved.guestExpiresAt || (rec && rec.exp) || null };
     } else if (!saved && session && !session.custodyPriv &&
         !session.signerSeed)
       session = null;
@@ -2674,6 +2761,7 @@ async function handleSdkReqInner() {
 function showStep() {
   const accountMode = location.hash.includes("account=1");
   const stage = currentPanel === "stepPairDone" ? "stepPairDone"
+    : currentPanel === "stepFullAccess" ? "stepFullAccess"
     : currentPanel === "stepDevicePass" ? "stepDevicePass"
     : currentPanel === "stepPairing" ? "stepPairing"
     : session && !session.fid ? "stepRegister"
@@ -2683,13 +2771,19 @@ function showStep() {
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
     : !session ? "stepStart"
+    : isGuestSession() && !sdkReq && !switchChooser &&
+      !(selectChooser && !selectChooserDone) ? "stepHome"
+    : currentPanel === "stepHome" && session && session.fid &&
+      !createdInFlow ? "stepHome"
+    : ["stepCast","stepVerify"].includes(currentPanel) &&
+      session && session.fid ? currentPanel
     : createdInFlow && session && session.fid && !sdkReq && !profileDone ? "stepProfile"
     : currentPanel === "stepBackup" && session && session.fid ? "stepBackup"
     : createdInFlow && session && session.fid && !sdkReq && profileDone && !backupComplete() && !backupSkippedThisFlow ? "stepBackup"
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepDevicePass","stepBackup"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup"])
     $(id).style.display = id === stage ? "block" : "none";
   const currentBundle = load();
   const accounts = knownAccounts();
@@ -2722,10 +2816,12 @@ function showStep() {
   createBtn.textContent = "Create my Hypersnap ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
-  $("ftueNote").style.display = choosingAny || creating || !known ? "none" : "";
+  $("ftueNote").style.display = creating || !known ? "none" : "";
   $("ftueNote").textContent = creating
     ? "A separate Hypersnap ID in Hyperpass, with its " +
       "own passkey. Your existing ID stays as it is."
+    : choosingAny ? "Use your synced passkey first. Another device " +
+      "can give this device a guest pass under Other ways in."
     : known ? "Pick a Hypersnap ID from Hyperpass, " +
       "or create a separate one."
     : "Powered by Hyperpass. Your passkey unlocks your encrypted backup.";
@@ -2734,9 +2830,9 @@ function showStep() {
   // known account, Use existing opens the passkey picker.
   $("unlock").style.display =
     choosingAny && accounts.length ? "none" : "block";
-  $("unlock").textContent = choosing ? "Continue with passkey"
+  $("unlock").textContent = choosing ? "Continue with synced passkey"
     : creating || !known || otherKnown
-    ? "Use my Hypersnap ID" : "Continue with passkey";
+    ? "Use my Hypersnap ID" : "Continue with synced passkey";
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
@@ -2763,10 +2859,22 @@ function showStep() {
       ? "Check the code, then approve. You can revoke this anytime."
       : "First, choose the Hypersnap ID to approve with.";
   } else if (stage === "stepPairDone") {
-    $("authHeadline").textContent = "You're in";
-    $("authIntro").textContent = session && session.devicePass
-      ? "This device can sign for your Hypersnap ID."
-      : "Your Hypersnap ID is ready on this device.";
+    $("authHeadline").textContent = isGuestSession()
+      ? "You're in as a guest" : "Full access is ready";
+    $("authIntro").textContent = isGuestSession()
+      ? "This device can sign for your Hypersnap ID. Full access " +
+        "is separate and optional."
+      : "Your encrypted backup is unlocked on this device.";
+  } else if (stage === "stepFullAccess") {
+    $("authHeadline").textContent = "Add full access";
+    $("authIntro").textContent =
+      "Two steps: unlock your encrypted backup, then create a " +
+      "passkey for this device.";
+  } else if (stage === "stepHome" && session && session.fid) {
+    $("authHeadline").textContent = "Your Hypersnap ID";
+    $("authIntro").textContent = "Signed in as " +
+      accountName({ fid: session.fid }) + " · FID " + session.fid +
+      (isGuestSession() ? " · Guest pass" + guestUntilText() : "") + ".";
   } else if (sdkReq) {
     const appName = callerNameFor(sdkReq.app);
     $("authHeadline").textContent = creating
@@ -2835,7 +2943,8 @@ function showStep() {
   $("statusLine").style.display =
     (!session || choosingAny || creating || stage === "stepKeys" ||
      stage === "stepHome" || stage === "stepDevicePass" ||
-     stage === "stepPairing" || stage === "stepPairDone") ? "none" : "";
+     stage === "stepPairing" || stage === "stepPairDone" ||
+     stage === "stepFullAccess") ? "none" : "";
   $("statusLine").textContent = siteUnlockWait
     ? "Unlock your account to finish. Your permission is already saved."
     : !session ? ""
@@ -2936,6 +3045,139 @@ async function requireProfileForSite() {
   $("displayName").focus();
   return false;
 }
+
+function renderPairDone() {
+  if (!session || !session.fid) return;
+  const guest = isGuestSession();
+  const name = accountName({ fid: session.fid });
+  $("pairDoneTitle").textContent = guest
+    ? "Signed in as " + name : name + " has full access here";
+  $("pairDoneMeta").textContent = "FID " + session.fid +
+    (guest ? " · Guest pass" + guestUntilText() : " · Full access");
+  $("pairAccessBadge").textContent = guest ? "Guest pass" : "Full access";
+  const can = $("pairCan"), cannot = $("pairCannot");
+  can.innerHTML = ""; cannot.innerHTML = "";
+  const add = (ul, text) => { const li = document.createElement("li");
+    li.textContent = text; ul.appendChild(li); };
+  if (guest) {
+    const words = scopeWordsFor(session.guestScopes);
+    (words.length ? words : ["Sign for your Hypersnap ID"])
+      .forEach(w => add(can, w));
+    ["Encrypted backup", "Passkey for this device", "Site key",
+     "Custody and recovery changes"].forEach(w => add(cannot, w));
+    $("pairPasskeyNote").textContent =
+      "Nothing else moved to this device. Add full access only if " +
+      "this is your device and you want it to unlock your account.";
+  } else {
+    ["Encrypted backup unlocked", "Profile, site, and backup settings",
+     "Permissions and recovery"].forEach(w => add(can, w));
+    add(cannot, hasPasskeyForSession()
+      ? "Nothing required is missing"
+      : "Passkey for this device, until you create one");
+    $("pairPasskeyNote").textContent = hasPasskeyForSession()
+      ? "Your passkey can unlock this account here."
+      : "Create a passkey now so this device can unlock full access next time.";
+  }
+  $("pairAccessLists").style.display = "";
+}
+function renderAccessState() {
+  const guest = isGuestSession();
+  const card = $("guestAccessCard");
+  if (card) {
+    card.style.display = guest && !sdkReq ? "block" : "none";
+    if (guest) $("guestAccessText").textContent =
+      "Signed in as " + accountName({ fid: session.fid }) +
+      " with a guest pass" + guestUntilText() +
+      ". Your encrypted backup, passkey, and site key are not on this device.";
+  }
+  for (const id of ["menuVerify", "returnIndex"])
+    if ($(id)) $(id).style.display = guest ? "none" : "";
+  if (guest) {
+    $("siteBox").style.display = "none";
+    $("backupReminder").style.display = "none";
+  }
+  const signed = $("settingsSignedIn");
+  if (signed && session && session.fid) {
+    signed.innerHTML = "";
+    const dot = document.createElement("span");
+    dot.setAttribute("aria-hidden", "true");
+    dot.style.cssText = "width:9px;height:9px;border-radius:50%;" +
+      "background:var(--hp-ok);display:inline-block";
+    signed.append(dot, document.createTextNode(guest
+      ? "Signed in · Guest pass" + guestUntilText() : "Signed in"));
+    signed.setAttribute("aria-label", guest ? "Signed in with guest pass" : "Signed in");
+  }
+  for (const id of ["settingsSiteFullAccess", "settingsBackupFullAccess",
+                    "settingsFullAccess"])
+    if ($(id)) $(id).style.display = guest ? "" : "none";
+  if (guest) {
+    for (const id of ["settingsPublishSite", "settingsSiteSetup",
+        "settingsSiteUnlock", "settingsSetProfileUrl", "settingsSaveSiteKey",
+        "settingsSaveSiteKeyChoice", "settingsBackupFileShare",
+        "settingsBackupFileDownload", "settingsImportFullOpen",
+        "settingsAdoptOpen", "settingsExportPem", "settingsBackupOpen",
+        "showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
+        "newRecovery", "settingsPassphrase", "settingsPassphrase2",
+        "setPassphraseSettings", "exportKeys"])
+      if ($(id)) $(id).style.display = "none";
+    $("settingsSiteNote").textContent =
+      "Your site key is not on this device. Add full access to manage your site here.";
+    $("settingsSiteNote").style.display = "";
+    $("settingsBackupIntro").textContent =
+      "Your encrypted backup and site key are not on this device.";
+    $("settingsBackupNote").textContent =
+      "A guest pass cannot back up or export this account.";
+    $("passkeyState").textContent =
+      "Guest pass only. No passkey or encrypted backup is attached to this device.";
+    $("backupStatus").textContent = "";
+  }
+  renderPairDone();
+}
+function openFullAccess(note) {
+  if (!session || !session.fid) return;
+  fullAccessTarget = { custody: session.custody, fid: session.fid,
+    guestScopes: session.guestScopes || [],
+    guestExpiresAt: session.guestExpiresAt || null };
+  $("fullAccessAccount").textContent =
+    "Add full access for " + accountName({ fid: session.fid });
+  $("fullAccessMeta").textContent = "FID " + session.fid +
+    " · Guest pass" + guestUntilText();
+  $("fullAccessNote").textContent = note ||
+    "Your guest pass stays saved if you back out.";
+  setFullAccessMethod(null);
+  showPanel("stepFullAccess");
+}
+function setFullAccessMethod(method) {
+  const map = { recovery: ["fullMethodRecovery", "fullRecoveryBox"],
+    password: ["fullMethodPassword", "fullPasswordBox"],
+    file: ["fullMethodFile", "fullFileBox"] };
+  for (const [name, [btn, box]] of Object.entries(map)) {
+    $(btn).setAttribute("aria-pressed", String(method === name));
+    $(box).style.display = method === name ? "block" : "none";
+  }
+  if (method === "recovery") $("fullRecoveryCode").focus();
+  if (method === "password") $("fullBackupPassword").focus();
+}
+function finishFullAccessUnlock(method) {
+  if (!session || !session.custodyPriv) return false;
+  session.devicePass = false; session.access = "full";
+  session.fullAccess = true;
+  const target = fullAccessTarget;
+  fullAccessTarget = null;
+  setSession(session, method || "full access");
+  const hasPasskey = hasPasskeyForSession();
+  showPanel("stepPairDone");
+  $("pairPasskey").style.display = hasPasskey ? "none" : "";
+  $("pairContinue").style.display = hasPasskey ? "" : "none";
+  $("pairContinue").textContent = "Go to my Hypersnap ID";
+  $("pairContinue").className = "";
+  $("pairFullAccessBtn").style.display = "none";
+  $("pairSkipPasskey").style.display = hasPasskey ? "none" : "";
+  renderAccessState(); showStep();
+  log("full access unlocked for FID " + session.fid +
+    (target ? "; guest pass replaced on this device" : ""));
+  return true;
+}
 function hasPasskeyForSession() {
   if (!session) return false;
   const rec = load();
@@ -2954,33 +3196,40 @@ function renderPasskeyState() {
       : "Create a passkey on this device";
     btn.disabled = !session;
   }
-  const pairBtn = $("pairPasskey"), pairNote = $("pairPasskeyNote"),
-    pairContinue = $("pairContinue");
-  const pairFull = $("pairFullAccess");
-  if (pairBtn && pairNote && session && session.devicePass) {
-    // Guest pass: no custody here, so attaching a passkey first
-    // requires unlocking the encrypted backup. Say that plainly
-    // behind one optional disclosure; Continue stays primary.
+  const pairBtn = $("pairPasskey"), pairContinue = $("pairContinue");
+  const pairFull = $("pairFullAccessBtn"), pairSkip = $("pairSkipPasskey");
+  if (pairBtn && session && isGuestSession()) {
     pairBtn.style.display = "none";
     if (pairFull) pairFull.style.display = "";
+    if (pairSkip) pairSkip.style.display = "none";
     if (pairContinue) {
       pairContinue.style.display = "";
-      pairContinue.textContent = sdkReq ? "Continue to app" : "Continue";
+      pairContinue.textContent = sdkReq
+        ? "Continue to " + callerNameFor(sdkReq.app)
+        : "Go to my Hypersnap ID";
       pairContinue.className = "";
     }
-  } else if (pairBtn && pairNote) {
+  } else if (pairBtn && session && session.fullAccess) {
     if (pairFull) pairFull.style.display = "none";
     pairBtn.style.display = has ? "none" : "";
-    pairNote.textContent = has
-      ? "A passkey is already ready for this account."
-      : "One last step: create a passkey on this device so you can unlock here next time.";
+    if (pairSkip) pairSkip.style.display = has ? "none" : "";
+    if (pairContinue) {
+      pairContinue.style.display = has ? "" : "none";
+      pairContinue.textContent = "Go to my Hypersnap ID";
+      pairContinue.className = "";
+    }
+  } else if (pairBtn) {
+    if (pairFull) pairFull.style.display = "none";
+    if (pairSkip) pairSkip.style.display = "none";
+    pairBtn.style.display = has ? "none" : "";
     if (pairContinue) {
       pairContinue.style.display = has ? "" : pairContinue.style.display;
-      pairContinue.textContent = has ? "Continue" :
-        "Continue to app without a passkey here";
+      pairContinue.textContent = has ? "Go to my Hypersnap ID" :
+        "Continue without a passkey here";
       pairContinue.className = has ? "" : "secondary";
     }
   }
+  renderAccessState();
 }
 function profileInitials(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
@@ -3108,6 +3357,11 @@ async function saveProfileSettings() {
         signerOk = !!mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now()) &&
           (!mine.scopes || mine.scopes.includes(11));
       } catch (e) { /* relay read failed: try the submit, it decides */ }
+    }
+    if (!signerOk && isGuestSession()) {
+      openFullAccess("This guest pass cannot update your profile. " +
+        "Add full access, then save your profile.");
+      return fail("Profile not saved. This guest pass cannot update it.");
     }
     if (!signerOk) {
       if (!(await askConfirm("This device's permission to edit your profile has expired.\n\nConfirm with your passkey to renew it for 7 days, then save?")))
@@ -3278,6 +3532,7 @@ async function refreshProfile() {
     if (r.profile.display && !$("displayName").value)
       syncFtueProfile(r.profile);
   } catch (e) { /* relay offline: keep current stage */ }
+  renderAccessState();
   showStep();
   applyPendingCast();
 }
@@ -3823,11 +4078,18 @@ function setSession(s, how) {
     navigator.storage.persist().catch(() => {});
   try {
     if (s) {
+      const guest = isGuestSession(s);
       const rec = { signerRef: s.signerRef || null,
         custody: s.custody,
         signerPub: s.signerPub ? A.hex(s.signerPub) : null,
-        fid: s.fid || null,
-        exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+        fid: s.fid || null, access: guest ? "guest" : "full",
+        devicePass: guest,
+        guestScopes: guest ? (s.guestScopes || []) : null,
+        guestExpiresAt: guest ? (s.guestExpiresAt || null) : null,
+        exp: guest && s.guestExpiresAt ? s.guestExpiresAt
+          : Date.now() + 7 * 24 * 60 * 60 * 1000 };
+      if (guest) rememberAccount({ fid: s.fid, custody: s.custody,
+        guest: true });
       localStorage.setItem("hs-session", JSON.stringify(rec));
       // Per-account session cache so switching back does not strand
       // the user in a passkey unlock for an account this device
@@ -4201,7 +4463,7 @@ async function resolveFid(rec) {
   } catch (e) {}
   return rec;
 }
-async function unlockWithPasskey(onlyCredentialId, strict) {
+async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
   if (!originGuard()) return;
   try {
     let rec = load();
@@ -4223,8 +4485,23 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
     }
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
+      if (expectedCustody && rec.custody !== expectedCustody) {
+        const msg = "That passkey belongs to a different Hypersnap ID. " +
+          "Your guest pass is unchanged.";
+        $("startHint").textContent = msg;
+        if ($("fullAccessNote")) $("fullAccessNote").textContent = msg;
+        log("passkey unlock refused: different account than guest pass");
+        return false;
+      }
       save(rec);
       log("found your encrypted backup for this passkey");
+    }
+    if (expectedCustody && rec.custody !== expectedCustody) {
+      const msg = "That passkey belongs to a different Hypersnap ID. " +
+        "Your guest pass is unchanged.";
+      $("startHint").textContent = msg;
+      if ($("fullAccessNote")) $("fullAccessNote").textContent = msg;
+      return false;
     }
     if (!rec.prfSealed) {
       log("this encrypted backup has no passkey seal. Use your backup password or recovery code.");
@@ -4245,11 +4522,20 @@ async function unlockWithPasskey(onlyCredentialId, strict) {
       log("encrypted backup migrated to custody-only; legacy shared signer still active until revoked in Settings");
     }
     prf.fill(0);
+    if (expectedCustody) unlocked.fullAccess = true;
     setSession(unlocked, "passkey");
     uploadBundle(rec); // keep relay copy current so incognito discovery works
+    if (expectedCustody) finishFullAccessUnlock("synced passkey");
     return true;
   } catch (e) {
     log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
+    if (expectedCustody && fullAccessTarget) {
+      $("fullAccessNote").textContent =
+        "That passkey did not unlock this ID. Try your synced passkey " +
+        "again, or use a recovery method below. Your guest pass is unchanged.";
+      showPanel("stepFullAccess");
+      return false;
+    }
     if (sdkReq) sdkStage = "account-options";
     showPanel("stepStart"); showStep();
     if (typeof isInAppBrowser === "function" && isInAppBrowser()) {
@@ -4353,6 +4639,7 @@ function renderAccountSwitch() {
     nm.textContent = (i === 0 ? "Continue as " : "") + name;
     const fd = document.createElement("span"); fd.className = "acctFid";
     fd.textContent = (a.fid ? "FID " + a.fid : "Not registered yet") +
+      (a.guest ? " · Guest pass" : "") +
       (pr && pr.url ? " · " + pr.url.replace(/^https:\/\//, "") : "");
     meta.append(nm, fd);
     b.append(av, meta);
@@ -4372,14 +4659,18 @@ function renderAccountSwitch() {
         if (cached && cached.exp > Date.now() && cached.signerRef) {
           const rec = await loadSignerRecord(cached.signerRef);
           if (rec) {
-            if (!load() || load().custody !== a.custody) {
+            if (a.credentialId &&
+                (!load() || load().custody !== a.custody)) {
               try { save(await relay("/api/bundle/" + a.credentialId)); }
               catch (e) {}
             }
             setSession({ custodyPriv: null,
               signerSeed: rec.privateKey, signerRef: cached.signerRef,
               custody: cached.custody,
-              signerPub: A.unhex(cached.signerPub), fid: cached.fid },
+              signerPub: A.unhex(cached.signerPub), fid: cached.fid,
+              access: cached.access, devicePass: !!cached.devicePass,
+              guestScopes: cached.guestScopes || rec.scopes || [],
+              guestExpiresAt: cached.guestExpiresAt || rec.exp || null },
               "account switch");
             return;
           }
@@ -4412,6 +4703,11 @@ function switchAccount() {
 $("menuSwitch").onclick = switchAccount;
 $("settingsSwitch").onclick = switchAccount;
 async function requireCustody(expectedCustody) {
+  if (isGuestSession() && !sdkReq) {
+    openFullAccess("That needs full access. Unlock your encrypted " +
+      "backup here first; your guest pass stays saved if you back out.");
+    return false;
+  }
   const want = expectedCustody || (session && session.custody) ||
     (load() && load().custody);
   if (session && session.custodyPriv &&
@@ -4481,39 +4777,68 @@ $("setPassphraseSettings").onclick = async () => {
     showPanel("stepKeys");
   } catch (e) { $("keysNote").textContent = e.message; }
 };
+async function unlockWithBackupPassword(pass, expectedCustody) {
+  const rec = load();
+  if (!rec) throw new Error("Choose your encrypted backup file first, then enter its backup password.");
+  if (expectedCustody && rec.custody !== expectedCustody)
+    throw new Error("That encrypted backup belongs to a different Hypersnap ID. Choose the backup file for this ID. Your guest pass is unchanged.");
+  if (!rec.passphraseSealed)
+    throw new Error("No backup password is set on this encrypted backup. Use the recovery code.");
+  const { key, current } = await passphraseKeyFor(rec, pass);
+  let plain;
+  try {
+    plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
+  } catch (e) { throw new Error("That backup password did not unlock this encrypted backup."); }
+  const unlocked = await sessionFromBundle(plain.slice(), await resolveFid(rec));
+  if (!current) {
+    try {
+      await sealPassphraseInto(rec, pass, plain);
+      save(rec); await uploadBundle(rec);
+      log("backup password seal upgraded to current strength");
+    } catch (e) {}
+  }
+  plain.fill(0);
+  if (expectedCustody) unlocked.fullAccess = true;
+  setSession(unlocked, "backup password");
+  if (expectedCustody) finishFullAccessUnlock("backup password");
+  return true;
+}
 $("passUnlock").onclick = async () => {
   try {
-    const rec = load();
-    if (!rec) return log("no encrypted backup here yet.");
-    if (!rec.passphraseSealed) return log("no backup password set on this encrypted backup. Use the recovery code.");
-    const pass = $("passphrase").value;
-    // Versioned KDF header: legacy bundles unlock at their stored
-    // params, then re-seal current (fresh salt, domain, 600k).
-    const { key, current } = await passphraseKeyFor(rec, pass);
-    const plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
+    await unlockWithBackupPassword($("passphrase").value);
     $("passphrase").value = "";
-    const unlocked = await sessionFromBundle(plain.slice(), await resolveFid(rec));
-    if (!current) {
-      try {
-        await sealPassphraseInto(rec, pass, plain);
-        save(rec); await uploadBundle(rec);
-        log("backup password seal upgraded to current strength");
-      } catch (e) {}
-    }
-    plain.fill(0);
-    setSession(unlocked, "backup password");
-  } catch (e) { log("backup password unlock failed: wrong password or damaged encrypted backup"); }
+  } catch (e) {
+    $("startHint").textContent = e.message;
+    log("backup password unlock failed: " + e.message);
+  }
 };
-
+async function unlockWithRecoveryCode(code, expectedCustody) {
+  const rec = load();
+  if (!rec) throw new Error("Choose your encrypted backup file first, then enter its recovery code.");
+  if (expectedCustody && rec.custody !== expectedCustody)
+    throw new Error("That encrypted backup belongs to a different Hypersnap ID. Choose the backup file for this ID. Your guest pass is unchanged.");
+  if (!rec.recoverySealed)
+    throw new Error("This encrypted backup has no recovery-code seal. Use your backup password or synced passkey.");
+  const key = await A.aesKeyFromRecovery(
+    String(code || "").trim().toUpperCase(), A.unb64(rec.salt));
+  let plain;
+  try {
+    plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
+  } catch (e) { throw new Error("That recovery code did not unlock this encrypted backup."); }
+  const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+  if (expectedCustody) unlocked.fullAccess = true;
+  setSession(unlocked, "recovery code");
+  if (expectedCustody) finishFullAccessUnlock("recovery code");
+  return true;
+}
 $("recover").onclick = async () => {
   try {
-    const rec = load();
-    if (!rec) return log("no encrypted backup here yet.");
-    const code = $("code").value.trim().toUpperCase();
-    const key = await A.aesKeyFromRecovery(code, A.unb64(rec.salt));
-    const plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
-    setSession(await sessionFromBundle(plain, await resolveFid(rec)), "recovery code");
-  } catch (e) { log("recovery failed: wrong code or damaged encrypted backup"); }
+    await unlockWithRecoveryCode($("code").value);
+    $("code").value = "";
+  } catch (e) {
+    $("startHint").textContent = e.message;
+    log("recovery failed: " + e.message);
+  }
 };
 
 
@@ -5214,10 +5539,12 @@ async function parseEncryptedBackupFile(text) {
     throw new Error("not an encrypted backup file");
   return rec;
 }
-async function importEncryptedBackupText(text) {
+async function importEncryptedBackupText(text, expectedCustody) {
   const rec = await parseEncryptedBackupFile(text);
+  if (expectedCustody && rec.custody !== expectedCustody)
+    throw new Error("That backup file belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
   save(rec);
-  localStorage.removeItem("hs-session");
+  if (!expectedCustody) localStorage.removeItem("hs-session");
   const note = $("importNote");
   if (note) note.textContent = "Encrypted backup imported for FID " +
     (rec.fid || "pending") + ". Unlock with your passkey, recovery code, or backup password.";
@@ -5242,16 +5569,19 @@ $("importFile").onchange = async () => {
   $("importFile").value = "";
 };
 $("reseal").onclick = async () => {
-  if (!session) return;
-  if (!originGuard()) return;
+  if (!session) return false;
+  if (isGuestSession()) { openFullAccess(); return false; }
+  if (!originGuard()) return false;
   try {
-    if (!session.custodyPriv && !(await requireCustody())) return;
+    if (!session.custodyPriv && !(await requireCustody())) return false;
     log("creating passkey for " + location.hostname + "...");
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
       rp: { name: "Hypersnap Auth" },
-      user: { id: A.rand(16), name: "fid-" + (session.fid || "pending"),
-              displayName: "Hypersnap FID " + (session.fid || "") },
+      user: { id: A.rand(16),
+              name: accountName({ fid: session.fid }) + " · FID " +
+                (session.fid || "pending"),
+              displayName: accountName({ fid: session.fid }) },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 120000,
@@ -5262,7 +5592,7 @@ $("reseal").onclick = async () => {
       log("no passkey seal; encrypted backup unchanged, recovery code still works");
       $("noPrf").style.display = "block";
       $("noPrf").scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
+      return false;
     }
     const rec = load();
     const { plain } = await bundleFromSession();
@@ -5276,7 +5606,8 @@ $("reseal").onclick = async () => {
     log("encrypted backup re-sealed with passkey for " + location.hostname);
     renderPasskeyState();
     await uploadBundle(rec);
-  } catch (e) { log("re-seal failed: " + e.message); }
+    return true;
+  } catch (e) { log("re-seal failed: " + e.message); return false; }
 };
 
 $("xStart").onclick = async () => {
@@ -5367,7 +5698,13 @@ async function loadSigners() {
     $("signerCount").textContent = live.length ? "(" + live.length + " active)" : "";
     const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
     const mine = session.signerPub ? A.hex(session.signerPub) : "";
-    if (live.length > 1) {
+    if (isGuestSession()) {
+      const note = document.createElement("p");
+      note.textContent = "Guest pass: you can remove this pass from " +
+        "this device. Revoking other devices needs full access.";
+      el.appendChild(note);
+    }
+    if (live.length > 1 && !isGuestSession()) {
       const all = document.createElement("button");
       all.textContent = "Revoke all except this device";
       all.onclick = async () => {
@@ -5397,9 +5734,19 @@ async function loadSigners() {
         sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
         " until " + exp + " ";
       const b = document.createElement("button");
-      b.textContent = "Revoke"; b.className = "secondary";
+      const guestOwn = isGuestSession() && sg.key === mine;
+      b.textContent = guestOwn ? "Remove from this device" : "Revoke";
+      b.className = "secondary";
       b.style.cssText = "width:auto;padding:6px 12px";
+      if (isGuestSession() && !guestOwn) b.style.display = "none";
       b.onclick = async () => {
+        if (guestOwn) {
+          if (!(await askConfirm("Remove this guest pass from this device?\n\nYou will be signed out here. The pass can still be revoked from a device with full access."))) return;
+          await deleteSignerRecordsByPub(sg.key);
+          localStorage.removeItem("hs-session");
+          setSession(null); switchAccount();
+          return;
+        }
         if (!(await requireCustody())) return;
         await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
           signerSeed: session.signerSeed, signerPub: session.signerPub,
@@ -5573,12 +5920,13 @@ function showPanel(id) {
       refreshProfile();
     }
   }
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepDevicePass","stepBackup"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup"])
     $(p).style.display = p === id ? "block" : "none";
   if (id === "stepPairing" && typeof renderPairingState === "function")
     renderPairingState();
-  if (id === "stepDevicePass" || id === "stepPairing" ||
-      id === "stepPairDone") showStep();
+  if (["stepDevicePass","stepPairing","stepPairDone","stepFullAccess",
+       "stepHome"].includes(id)) showStep();
+  renderAccessState();
 }
 let pairingReturn = null;
 let bridgeCtx = null;
@@ -5619,7 +5967,8 @@ function pairingRedirect(status, fid) {
   // which requesting app set to the page user came from, validated
   // same way. Manual link always shown in case redirect is blocked.
   const target = pairingReturn ||
-    validReturnUrl(pairingReq && pairingReq.context);
+    (pairingReq && pairingReq.kind === "device" ? null
+      : validReturnUrl(pairingReq && pairingReq.context));
   if (!target) return;
   const u = new URL(target.href);
   u.searchParams.set("hyperpass", status);
@@ -5648,19 +5997,36 @@ function renderPairingPermissionsSummary() {
 }
 function renderPairingState() {
   if (!pairingReq) return;
-  const signedIn = !!(session && session.fid);
+  const guest = isGuestSession();
+  const signedIn = !!(session && session.fid) && !guest;
   const device = pairingReq.kind === "device";
   $("pairingUnlock").style.display = signedIn ? "none" : "block";
+  $("pairingUnlock").textContent = guest
+    ? "Add full access to approve" : "Use my Hypersnap ID";
   $("pairingDeviceControls").style.display =
     signedIn && device ? "block" : "none";
   $("pairingApprove").style.display = signedIn ? "block" : "none";
+  $("pairingDeny").style.display = signedIn ? "" : "none";
   $("pairingApprove").textContent = device
     ? "Approve device pass" : "Approve signer";
   $("pairingApprove").disabled = device &&
     $("pairingSas").value.replace(/\D/g, "").length !== 6;
   const box = $("pairingAccount");
   box.innerHTML = "";
-  if (signedIn) {
+  if (guest) {
+    box.className = "accountLine";
+    const meta = document.createElement("div");
+    const name = document.createElement("b");
+    name.textContent = accountName({ fid: session.fid }) + " · Guest pass";
+    const fid = document.createElement("span");
+    fid.textContent = "A guest pass cannot approve another device. " +
+      "Add full access here, or approve from a device that has it.";
+    meta.append(name, fid);
+    const sw = document.createElement("button");
+    sw.type = "button"; sw.className = "quiet"; sw.textContent = "Switch";
+    sw.onclick = () => switchAccount();
+    box.append(meta, sw);
+  } else if (signedIn) {
     box.className = "accountLine";
     const meta = document.createElement("div");
     const name = document.createElement("b");
@@ -5695,7 +6061,7 @@ async function approvePairingSigner(id) {
     const shared = await ecdhShared(kp.privateKey, r.pairingPub);
     pairingReq.sas = await pairCode(shared, id);
     $("pairingInfo").textContent =
-      "That device gets a scoped guest pass. Your custody key and " +
+      "That device gets a scoped guest pass. Your account keys and " +
       "encrypted backup stay here.";
     $("pairingDuration").value = String(r.durationDays || 30);
     for (const box of document.querySelectorAll(".pairingScope"))
@@ -5822,17 +6188,30 @@ async function pairingApproveInner() {
       custody: session.custody, scopes: approveScopes,
       durationDays: approveDays }) });
   $("pairingDone").style.display = "block";
-  $("pairingDone").textContent =
-    "Approved. Returning you now. Revoke anytime in Settings.";
+  $("pairingDone").textContent = pairingReq.kind === "device"
+    ? "Approved. The other device is finishing sign-in as a guest. " +
+      "You can revoke its guest pass anytime in Settings."
+    : "Approved. Returning you now. Revoke anytime in Settings.";
+  $("pairingApprove").style.display = "none";
+  $("pairingDeny").style.display = "none";
+  $("pairingDeviceControls").style.display = "none";
+  if (pairingReq.kind === "device" && !pairingReturn)
+    $("pairingDoneGo").style.display = "block";
   log("pairing signer approved for " + pairingReq.app);
   if (bridgeCtx) bridgeResult(true, session.fid);
   else pairingRedirect("approved", session.fid);
 };
 $("pairingUnlock").onclick = () => {
+  if (isGuestSession()) { openFullAccess(); return; }
   // One known account: passkey immediately. Several: chooser.
   // pairingReq is retained; setSession returns here after unlock.
-  if (knownAccounts().length === 1) unlockWithPasskey();
+  if (knownAccounts().filter(a => a.credentialId).length === 1)
+    unlockWithPasskey();
   else switchAccount();
+};
+$("pairingDoneGo").onclick = () => {
+  pairingReq = null;
+  showPanel("stepHome"); window.scrollTo({ top: 0 });
 };
 $("pairingSas").addEventListener("input", renderPairingState);
 $("pairingDuration").addEventListener("change",
@@ -5845,6 +6224,10 @@ $("pairingDeny").onclick = async () => {
     body: JSON.stringify({ status: "denied" }) });
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = "Denied. Nothing was granted.";
+  $("pairingApprove").style.display = "none";
+  $("pairingDeny").style.display = "none";
+  if (pairingReq.kind === "device" && !pairingReturn)
+    $("pairingDoneGo").style.display = "block";
   if (bridgeCtx) bridgeResult(false, null);
   else pairingRedirect("denied", null);
 };
@@ -5883,24 +6266,73 @@ if (new URLSearchParams(location.search).get("bridge") === "1" &&
   });
 }
 $("pairPasskey").onclick = async () => {
-  await $("reseal").onclick();
-  if (sdkReq) { sdkHandling = false; handleSdkReq(); }
-  else showPanel("stepHome");
+  const ok = await $("reseal").onclick();
+  if (ok) {
+    if (session) session.fullAccess = true;
+    showPanel("stepPairDone"); renderAccessState(); showStep();
+    return;
+  }
+  $("pairPasskeyNote").textContent =
+    "Full access is unlocked, but a passkey was not attached. " +
+    "You can try again, or skip and unlock with your recovery method next time.";
+  $("pairSkipPasskey").style.display = "";
 };
 $("pairContinue").onclick = () => {
   if (sdkReq) { sdkHandling = false; handleSdkReq(); }
-  else showPanel("stepHome");
+  else { showPanel("stepHome"); window.scrollTo({ top: 0 }); }
 };
-$("pairUnlockBackup").onclick = () => {
-  // Full access means unlocking the encrypted backup here; only
-  // then can a passkey attach to this device. Guest pass remains
-  // saved if they back out.
-  switchAccount();
-  $("otherWays").open = true;
-  $("startHint").textContent =
-    "Unlock your encrypted backup with your synced passkey, recovery " +
-    "code, backup password, or backup file. Then create a passkey " +
-    "for this device in Settings.";
+$("pairSkipPasskey").onclick = () => {
+  showPanel("stepHome"); window.scrollTo({ top: 0 });
+};
+$("pairFullAccessBtn").onclick = () => openFullAccess();
+for (const id of ["homeFullAccess", "settingsSiteFullAccess",
+                  "settingsBackupFullAccess", "settingsFullAccess"])
+  $(id).onclick = () => openFullAccess();
+$("fullAccessBack").onclick = () => {
+  fullAccessTarget = null;
+  showPanel("stepHome"); window.scrollTo({ top: 0 });
+};
+$("fullMethodRecovery").onclick = () => setFullAccessMethod("recovery");
+$("fullMethodPassword").onclick = () => setFullAccessMethod("password");
+$("fullMethodFile").onclick = () => setFullAccessMethod("file");
+$("fullAccessPasskey").onclick = async () => {
+  if (!fullAccessTarget) return;
+  $("fullAccessNote").textContent = "Waiting for your synced passkey…";
+  await unlockWithPasskey(null, false, fullAccessTarget.custody);
+};
+$("fullRecoveryGo").onclick = async () => {
+  if (!fullAccessTarget) return;
+  try {
+    await unlockWithRecoveryCode($("fullRecoveryCode").value,
+      fullAccessTarget.custody);
+    $("fullRecoveryCode").value = "";
+  } catch (e) { $("fullAccessNote").textContent = e.message; }
+};
+$("fullPasswordGo").onclick = async () => {
+  if (!fullAccessTarget) return;
+  try {
+    await unlockWithBackupPassword($("fullBackupPassword").value,
+      fullAccessTarget.custody);
+    $("fullBackupPassword").value = "";
+  } catch (e) { $("fullAccessNote").textContent = e.message; }
+};
+$("fullFilePick").onclick = () => $("fullFile").click();
+$("fullFile").onchange = async () => {
+  const file = $("fullFile").files && $("fullFile").files[0];
+  if (!file || !fullAccessTarget) return;
+  try {
+    if (file.size > 262144) throw new Error("That encrypted backup file is too large.");
+    const rec = await importEncryptedBackupText(await file.text(),
+      fullAccessTarget.custody);
+    $("fullAccessNote").textContent =
+      "Encrypted backup file accepted for this ID. Now unlock it with " +
+      (rec.recoverySealed && rec.passphraseSealed
+        ? "your recovery code or backup password."
+        : rec.passphraseSealed ? "your backup password."
+        : "your recovery code.");
+    setFullAccessMethod(rec.recoverySealed ? "recovery" : "password");
+  } catch (e) { $("fullAccessNote").textContent = e.message; }
+  $("fullFile").value = "";
 };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
 $("returnIndex").onclick = () => {
@@ -6548,20 +6980,15 @@ async function startDevicePass() {
       setSession({ custodyPriv: null, entropy: null, siteSeed: null,
         signerSeed: saved.privateKey, signerRef: ref,
         signerPub: A.unhex(saved.pub), custody: st.custody,
-        fid: st.fid, devicePass: true, deviceSignerLive: true },
-        "device pass");
+        fid: st.fid, access: "guest", devicePass: true,
+        guestScopes: scopes,
+        guestExpiresAt: Date.now() + days * 86400000,
+        deviceSignerLive: true }, "device pass");
       log("device pass approved for FID " + st.fid +
         "; no custody or encrypted backup received");
-      const scopeWords = (st.scopes || [])
-        .map(x => PAIRING_SCOPE_WORDS[x] || x).join(", ");
-      $("pairDoneTitle").textContent =
-        "Signed in as " + accountName({ fid: st.fid }) + ".";
-      $("pairPasskeyNote").textContent =
-        "Guest pass for " + days + (days === 1 ? " day" : " days") +
-        (scopeWords ? ": " + scopeWords + "." : ".") +
-        " This device did not receive your custody key or encrypted backup.";
-      $("pairFullAccess").open = false;
       showPanel("stepPairDone");
+      renderAccessState(); showStep();
+      window.scrollTo({ top: 0 });
       return;
     }
     if (run === devicePassRun) {
@@ -6696,11 +7123,18 @@ if (location.hash.startsWith("#pair=") ||
     if (saved && saved.exp > Date.now() &&
         (!bundleRec || bundleRec.custody === saved.custody)) {
       const rec = await loadSignerRecord(saved.signerRef);
+      const legacyGuest = !saved.access && rec && rec.kind === "device" &&
+        rec.exp && (!bundleRec || bundleRec.custody !== saved.custody);
       setSession({ custodyPriv: null,
         signerSeed: rec ? rec.privateKey : null,
         signerRef: saved.signerRef || null, custody: saved.custody,
         signerPub: saved.signerPub ? A.unhex(saved.signerPub) : null,
-        fid: saved.fid }, "restore");
+        fid: saved.fid,
+        access: saved.access || (legacyGuest ? "guest" : "full"),
+        devicePass: !!saved.devicePass || !!legacyGuest,
+        guestScopes: saved.guestScopes || (rec && rec.scopes) || [],
+        guestExpiresAt: saved.guestExpiresAt || (rec && rec.exp) || null },
+        "restore");
       log("session restored, no passkey needed");
     } else if (saved) localStorage.removeItem("hs-session");
   } catch (e) {}
