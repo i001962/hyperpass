@@ -400,7 +400,7 @@
     var sess = Hyperpass.session();
     if (!sess) return null;
     if (scopesReadyFor === String(sess.fid)) return sess;
-    sess = await withProvider(function(){ return Hyperpass.connect({app:APP, scopes:SCOPES}); });
+    sess = await withProvider(function(){ return Hyperpass.connect({app:APP, appName:"__HP_NAME__", scopes:SCOPES}); });
     scopesReadyFor = String(sess.fid);
     render(sess);
     return sess;
@@ -585,7 +585,7 @@
     if(isNew==="switch") prompt="switch_account";
     else if(isNew) prompt="create_account";
     try{
-      sess=await withProvider(function(){ return Hyperpass.connect({app:APP,scopes:scopes,prompt:prompt}); });
+      sess=await withProvider(function(){ return Hyperpass.connect({app:APP,appName:"__HP_NAME__",scopes:scopes,prompt:prompt}); });
     }catch(err){
       console.error("[snap-cms] sign-in failed",err);
       if(!/cancel/i.test(String(err&&err.message||err)))
@@ -802,7 +802,7 @@
       }else if(d.action==="state"){
         reply(e.source,d.id,true,Hyperpass.session());
       }else if(d.action==="connect"){
-        var s2=await withProvider(function(){ return Hyperpass.connect({app:APP,scopes:SCOPES,prompt:"select_account"}); });
+        var s2=await withProvider(function(){ return Hyperpass.connect({app:APP,appName:"__HP_NAME__",scopes:SCOPES,prompt:"select_account"}); });
         render(s2); reply(e.source,d.id,true,s2);
       }else if(d.action==="request"){
         var r=await Hyperpass.request(d.request); reply(e.source,d.id,true,r);

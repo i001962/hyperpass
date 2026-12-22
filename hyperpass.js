@@ -13,8 +13,29 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "0d4d835fa77dc973262ceb8b57f8f4e339c020aca7a429558b15ad33cdd8b42b";
+  let authHash = "bab7edc67bfb7a0899a6dd4d5cb925849978ba72fd93aae6112394068153d6dd";
   let authVerified = null;
+  // Display name for "Continue to <site>": explicit appName wins,
+  // else the page's own site name/title. A renamed Croptop site
+  // keeps its stable app id (grants/signer reuse) while planet
+  // name changes; without this fallback auth humanized the stale
+  // slug ("your-site" -> "Your Site" on Banny Fan Club).
+  // Display only; grants stay keyed by app id + proven origin.
+  function callerDisplayName(opts) {
+    const named = opts && (opts.appName || opts.appDisplayName);
+    if (named) return named;
+    try {
+      const meta = document.querySelector(
+        'meta[property="og:site_name"],meta[name="application-name"]');
+      const fromMeta = meta && meta.getAttribute("content");
+      const raw = String(fromMeta ||
+          String(document.title || "").split(/\s+[|\u2013\u2014-]\s+/)[0])
+        .replace(/[<>"]/g, "").trim().slice(0, 64);
+      if (raw && !/^(your site|untitled|home|index|sign into hypersnap)$/i.test(raw))
+        return raw;
+    } catch (e) {}
+    return null;
+  }
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
   // turns on enforcement: SDK fetches
@@ -218,7 +239,11 @@
   }
   function payloadFor(req, id) {
     req = { ...req, node: nodes[0], nodes, network, relayFallback, appUrl: location.href, theme: req.theme || hostTheme() };
-    return btoa(JSON.stringify({ ...req, id }))
+    // UTF-8 safe: app display names may carry em dashes/accents
+    // (page-title fallback); plain btoa throws outside Latin1.
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...req, id }));
+    let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin)
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
   // One stable dialog shell: loading state at final size, provider
@@ -814,7 +839,7 @@
         // Display only, Google-connect style: the caller site is
         // prominent in "Continue to <site>"; the account is the
         // user's Hypersnap ID in Hyperpass, not an ID for the site.
-        appName: (opts && (opts.appName || opts.appDisplayName)) || null,
+        appName: callerDisplayName(opts),
         icon: (opts && (opts.icon || opts.logo)) || null,
         scopes: (opts && opts.scopes) || [],
         sitePublish: (opts && opts.sitePublish) || null,

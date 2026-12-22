@@ -150,11 +150,10 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <div id="stepStart">
 <p id="startTitle"><b>Get your Hypersnap ID</b></p>
 <p id="ftueNote">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
-<div id="deviceChoiceHead" style="display:none"><p><b>This is my device</b></p><p>Continue with your synced passkey for full access: manage your ID, site, and recovery here.</p></div>
 <div id="accountSwitch"></div>
 <button id="create">Create my Hypersnap ID</button>
 <button id="unlock" class="secondary">Use my Hypersnap ID</button>
-<div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Just use my ID here</button><p>Guest pass approved from another device. Scoped and expiring. No encrypted backup, passkey, or custody on this device.</p></div>
+<div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Just use my ID here</button><p>Guest pass from another device. Nothing to back up here.</p></div>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -558,7 +557,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1025";
+const APP_VERSION = "v2026.12.22-1040";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -942,7 +941,8 @@ function readSdkReq() {
   if (!location.hash.startsWith("#sdk=")) return;
   try {
     const raw = location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/");
-    sdkReq = JSON.parse(atob(raw));
+    sdkReq = JSON.parse(new TextDecoder().decode(
+      Uint8Array.from(atob(raw), c => c.charCodeAt(0))));
     if (sdkReq.theme) applyTheme(sdkReq.theme);
     history.replaceState(null, "", location.pathname);
   } catch (e) { sdkReq = null; }
@@ -2928,12 +2928,10 @@ function showStep() {
   createBtn.textContent = "Create my Hypersnap ID";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
-  $("ftueNote").style.display = creating || !known ? "none" : "";
+  $("ftueNote").style.display = creating || choosingAny || !known ? "none" : "";
   $("ftueNote").textContent = creating
     ? "A separate Hypersnap ID in Hyperpass, with its " +
       "own passkey. Your existing ID stays as it is."
-    : choosingAny ? "Apps always get scoped, expiring permission, " +
-      "never your encrypted backup. The choice here is about this device."
     : known ? "Pick a Hypersnap ID from Hyperpass, " +
       "or create a separate one."
     : "Powered by Hyperpass. Your passkey unlocks your encrypted backup.";
@@ -2956,7 +2954,6 @@ function showStep() {
     pairingRecovery ? "none" : "";
   const deviceChoice = choosingAny && !pairingRecovery &&
     sdkStage !== "passkey";
-  $("deviceChoiceHead").style.display = deviceChoice ? "" : "none";
   $("guestChoice").style.display = deviceChoice ? "" : "none";
   $("haveElsewhere").style.display =
     pairingRecovery || deviceChoice ? "none" : "";
@@ -3039,9 +3036,7 @@ function showStep() {
       : sdkStage === "passkey"
       ? "Confirm with your passkey to continue to " + appName + "."
       : choosing
-      ? "Is this your device, or are you just passing through? " +
-        appName + " gets scoped, expiring permission either way, " +
-        "never your encrypted backup."
+      ? "Is this your device, or are you just passing through?"
       : appName + " wants to sign you in with your Hypersnap ID " +
         "from Hyperpass.";
   } else if (location.hash.includes("account=1")) {
@@ -3074,10 +3069,11 @@ function showStep() {
   }
   $("startHint").textContent = "";
   renderAccountSwitch();
-  // One education line at the decision moments (chooser, create,
-  // consent), nowhere else. No clutter in settings or home.
+  // One education line at create/consent only. The chooser already
+  // asks the device question; repeating permission copy there was
+  // three paragraphs saying the same thing (Banny screenshot).
   $("eduLine").style.display =
-    !pairingRecovery &&
+    !pairingRecovery && !choosingAny &&
     (stage === "stepStart" || sdkStage === "consent") ? "" : "none";
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).

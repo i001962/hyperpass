@@ -29,6 +29,11 @@ for (const term of ["Passkey", "Encrypted backup", "Backup password",
 assert(help.includes("One locked file with account and site recovery"));
 assert(help.includes("Normal site recovery is inside encrypted backup"));
 assert(copy["auth.html"].includes("Save your backup"));
+// Renamed Croptop site: stable app id may stay "your-site", display
+// name comes from og:site_name/title (SDK) and planet name (starter).
+assert(read("hyperpass.js").includes('og:site_name'));
+assert(read("site-starter/index.html").includes('appName:"__HP_NAME__"'));
+assert(!copy["auth.html"].includes("gets scoped, expiring permission either way"));
 assert(!copy["auth.html"].includes("settingsBackupFileDownload"));
 assert(help.includes("Not needed for everyday sign-in"));
 assert(help.includes("Moving your passkey to another provider"));

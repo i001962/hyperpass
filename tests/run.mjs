@@ -727,7 +727,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !ih.createVisible && ih.createInOtherWays && !ih.unlockVisible &&
     !ih.otherWaysOpen &&
     !ih.visibleButtons.some(t => /Create|Use existing/.test(t)) &&
-    ih.intro === "Is this your device, or are you just passing through? Snap CMS Test gets scoped, expiring permission either way, never your encrypted backup.",
+    ih.intro === "Is this your device, or are you just passing through?",
     JSON.stringify(ih));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
@@ -775,7 +775,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.evaluate(() => {
     selectChooser = true; selectChooserDone = false;
     sdkReq = { type: "identity.read", prompt: "select_account",
-      app: "snap-cms-test", scopes: ["cast.publish"] };
+      app: "your-site", appName: "Banny Fan Club",
+      scopes: ["cast.publish"] };
     sdkStage = "account-options";
     showPanel("stepStart"); showStep();
   });
@@ -786,18 +787,19 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     unlockPrimary: !document.getElementById("unlock").classList.contains("secondary"),
     createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
     otherWaysOpen: document.getElementById("otherWays").open,
-    choiceText: /full access: manage your ID, site, and recovery/.test(
-      document.getElementById("deviceChoiceHead").textContent) &&
-      /Scoped and expiring\. No encrypted backup, passkey, or custody/.test(
+    choiceText: document.getElementById("authIntro").textContent ===
+        "Is this your device, or are you just passing through?" &&
+      document.getElementById("eduLine").offsetParent === null &&
+      document.getElementById("ftueNote").offsetParent === null &&
+      /Guest pass from another device\. Nothing to back up here\./.test(
       document.getElementById("guestChoice").textContent) &&
-      /never your encrypted backup/.test(
-      document.getElementById("authIntro").textContent),
+      !/scoped, expiring permission/.test(document.body.innerText),
     headline: document.getElementById("authHeadline").textContent }));
   check("I have an ID, no known account: my device vs guest choice",
     JSON.stringify(ih2.visibleButtons) ===
       JSON.stringify(["This is my device", "Just use my ID here"]) &&
     ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
-    ih2.headline === "Continue to Snap CMS Test" && ih2.choiceText,
+    ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));
   await pS.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/i-have-id-mobile.png" });
