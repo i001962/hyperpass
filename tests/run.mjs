@@ -3299,7 +3299,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     upgraded.savedAccess === "full" &&
     JSON.stringify(upgraded.primary) ===
       JSON.stringify(["Create a passkey on this device"]) &&
-    upgraded.skip !== "none" && upgraded.backupNote === "",
+    upgraded.skip !== "none" && /Recovery worked/.test(upgraded.backupNote) &&
+    /save your updated backup/.test(upgraded.backupNote),
     JSON.stringify(upgraded));
   await pR.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/hyperpass-full-access-ready-mobile.png" });
@@ -3401,6 +3402,76 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxB.close();
 }
 
+
+{ // Provider transfer: PRF absent or different routes to recovery,
+  // never a dead end or wrong-account error. UV flag is enforced.
+  const ctxP = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const pP = await ctxP.newPage();
+  pP.on("pageerror", e => { console.log("PAGEERROR prf", e.message); failures++; });
+  await pP.goto(base + "/auth", { waitUntil: "load" });
+  await pP.waitForTimeout(500);
+  const prfCases = await pP.evaluate(async () => {
+    const priv = new Uint8Array(32); priv[31] = 7;
+    const custody = A.custodyAddress(priv), salt = A.rand(16);
+    const { plain } = await bundleFromKeys(priv, null, {});
+    const goodKey = await A.aesKeyFromSecret(
+      new Uint8Array(32).fill(1), salt, "hs-auth-bundle-v1");
+    const rec = { v: 2, credentialId: "prf-cred", salt: A.b64(salt),
+      custody, signerPub: "aa".repeat(32), fid: 4294967999,
+      prfSealed: await A.seal(goodKey, plain, "custody:" + custody),
+      recoverySealed: "sealed", passphraseSealed: null };
+    plain.fill(0); priv.fill(0); save(rec);
+    const originalGet = navigator.credentials.get.bind(navigator.credentials);
+    const mock = (prf, uv) => {
+      Object.defineProperty(navigator.credentials, "get", {
+        configurable: true, value: async opts => {
+          window.__uvRequested = opts.publicKey.userVerification;
+          const authData = new Uint8Array(37);
+          authData[32] = uv ? 0x05 : 0x01;
+          return { rawId: A.unb64("prf-cred").buffer,
+            response: { authenticatorData: authData.buffer,
+              userHandle: new Uint8Array(16).buffer },
+            getClientExtensionResults: () => prf
+              ? { prf: { results: { first: prf.buffer } } } : {} };
+        } });
+    };
+    const snap = () => ({ hint: document.getElementById("startHint").textContent,
+      otherOpen: document.getElementById("otherWays").open,
+      recoverOpen: document.getElementById("recoverAccount").open,
+      codeBox: document.getElementById("recoverCodeBox").style.display,
+      uv: window.__uvRequested, session: !!session });
+    mock(null, true);
+    const absentOk = await unlockWithPasskey();
+    const absent = { ok: absentOk, ...snap() };
+    mock(new Uint8Array(32).fill(2), true);
+    const differentOk = await unlockWithPasskey();
+    const different = { ok: differentOk, ...snap() };
+    mock(new Uint8Array(32).fill(1), false);
+    const noUvOk = await unlockWithPasskey();
+    const noUv = { ok: noUvOk, ...snap() };
+    Object.defineProperty(navigator.credentials, "get",
+      { configurable: true, value: originalGet });
+    return { absent, different, noUv };
+  });
+  const routed = c => c.ok === false && c.otherOpen && c.recoverOpen &&
+    c.codeBox === "block" && c.uv === "required" && !c.session &&
+    /cannot unlock your encrypted backup/.test(c.hint) &&
+    /Moving a passkey between providers/.test(c.hint) &&
+    !/different Hypersnap ID/.test(c.hint);
+  check("PRF absent routes plainly to recovery", routed(prfCases.absent),
+    JSON.stringify(prfCases.absent));
+  check("PRF different routes plainly to recovery, not wrong account",
+    routed(prfCases.different), JSON.stringify(prfCases.different));
+  check("presence-only passkey cannot unlock custody",
+    prfCases.noUv.ok === false && !prfCases.noUv.session &&
+    prfCases.noUv.uv === "required" && prfCases.noUv.recoverOpen &&
+    /did not confirm Face ID/.test(prfCases.noUv.hint),
+    JSON.stringify(prfCases.noUv));
+  await pP.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-prf-recovery-mobile.png" });
+  await ctxP.close();
+}
 
 await browser.close();
 server.close();

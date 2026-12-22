@@ -31,6 +31,15 @@ assert(help.includes("Normal site recovery is inside encrypted backup"));
 assert(copy["auth.html"].includes("Save your backup"));
 assert(!copy["auth.html"].includes("settingsBackupFileDownload"));
 assert(help.includes("Not needed for everyday sign-in"));
+assert(help.includes("Moving your passkey to another provider"));
+assert(help.includes("preserve sign-in but break"));
+assert(help.includes("create a fresh passkey on this device"));
+assert(help.includes("save your updated backup"));
+assert(!/AAL2|Credential Exchange|CXF|CXP/.test(help), "help: standards claim");
+assert(!/userVerification:\s*"(preferred|discouraged)"/.test(copy["auth.html"]),
+  "auth: UV downgrade");
+assert((copy["auth.html"].match(/userVerification:\s*"required"/g) || []).length >= 4,
+  "auth: UV required on get/create");
 assert(copy["auth.html"].includes("Continue with backup password"));
 assert(copy["auth.html"].includes("Import encrypted backup"));
 assert(copy["auth.html"].includes("Export seed phrase for another wallet or client"));

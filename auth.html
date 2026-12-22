@@ -554,7 +554,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-2335";
+const APP_VERSION = "v2026.12.22-0855";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3262,6 +3262,8 @@ function setFullAccessMethod(method) {
 }
 function finishFullAccessUnlock(method) {
   if (!session || !session.custodyPriv) return false;
+  if (method === "recovery code" || method === "backup password")
+    markBackupFileStale();
   session.devicePass = false; session.access = "full";
   session.fullAccess = true;
   const target = fullAccessTarget;
@@ -3276,6 +3278,11 @@ function finishFullAccessUnlock(method) {
     : "Go to my Hypersnap ID";
   $("pairContinue").className = "";
   $("pairSaveBackup").style.display = hasPasskey ? "" : "none";
+  $("pairSaveBackup").textContent = backupState(load()).fileStaleAt
+    ? "Save your updated backup" : "Save your backup";
+  if (backupState(load()).fileStaleAt)
+    $("pairBackupNote").textContent =
+      "Recovery worked. Create a passkey, then save your updated backup.";
   $("pairFullAccessBtn").style.display = "none";
   $("pairSkipPasskey").style.display = hasPasskey ? "none" : "";
   renderAccessState(); showStep();
@@ -3317,8 +3324,11 @@ function renderPasskeyState() {
     }
   } else if (pairBtn && session && session.fullAccess) {
     if (pairFull) pairFull.style.display = "none";
-    if ($("pairSaveBackup"))
+    if ($("pairSaveBackup")) {
       $("pairSaveBackup").style.display = has ? "" : "none";
+      $("pairSaveBackup").textContent = backupState(load()).fileStaleAt
+        ? "Save your updated backup" : "Save your backup";
+    }
     pairBtn.style.display = has ? "none" : "";
     if (pairSkip) pairSkip.style.display = has ? "none" : "";
     if (pairContinue) {
@@ -4258,6 +4268,11 @@ async function prfOutput(credentialId) {
   if (credentialId) opts.publicKey.allowCredentials =
     [{ type: "public-key", id: A.unb64(credentialId) }];
   const cred = await navigator.credentials.get(opts);
+  const authData = cred.response && cred.response.authenticatorData
+    ? new Uint8Array(cred.response.authenticatorData) : null;
+  if (!authData || authData.length < 33 || !(authData[32] & 0x04))
+    throw new Error("Passkey user verification was not confirmed. " +
+      "Use Face ID, fingerprint, or PIN, or recover your account instead.");
   const ext = cred.getClientExtensionResults();
   const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
   const assertedCredentialId = A.b64(new Uint8Array(cred.rawId));
@@ -4577,7 +4592,34 @@ async function resolveFid(rec) {
   } catch (e) {}
   return rec;
 }
+let passkeyRecoveryRouted = false;
+function routePasskeyToRecovery(expectedCustody, rec, reason) {
+  passkeyRecoveryRouted = true;
+  const msg = reason || "This passkey signed in, but it cannot unlock your " +
+    "encrypted backup here. Moving a passkey between providers can " +
+    "do that. Use your recovery code, backup password, or encrypted " +
+    "backup file, then create a fresh passkey on this device.";
+  log("passkey PRF missing or different; routing to recovery");
+  if (expectedCustody && fullAccessTarget) {
+    showPanel("stepFullAccess"); showStep();
+    $("fullAccessNote").textContent = msg + " Your guest pass is unchanged.";
+    setFullAccessMethod(rec && rec.recoverySealed ? "recovery" :
+      rec && rec.passphraseSealed ? "password" : "file");
+    return false;
+  }
+  switchChooser = false; selectChooser = false; selectChooserDone = true;
+  showPanel("stepStart"); showStep();
+  $("otherWays").open = true;
+  $("recoverAccount").open = true;
+  setRecoverMethod(rec && rec.recoverySealed ? "code" :
+    rec && rec.passphraseSealed ? "password" : "file");
+  $("startHint").textContent = msg;
+  $("recoverAccount").scrollIntoView({ behavior: "smooth", block: "center" });
+  sdkReady();
+  return false;
+}
 async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
+  passkeyRecoveryRouted = false;
   if (!originGuard()) return;
   try {
     let rec = load();
@@ -4592,7 +4634,8 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
       log("no PRF for named credential, retrying with passkey picker");
       ({ credentialId, prf } = await prfOutput());
     }
-    if (!prf) { log("no PRF output from this passkey provider."); return false; }
+    if (!prf) return strict && !expectedCustody ? false :
+      routePasskeyToRecovery(expectedCustody, load());
     if (strict && onlyCredentialId && credentialId !== onlyCredentialId) {
       log("passkey confirmation was for a different account; pending account preserved");
       return false;
@@ -4617,15 +4660,17 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
       if ($("fullAccessNote")) $("fullAccessNote").textContent = msg;
       return false;
     }
-    if (!rec.prfSealed) {
-      log("this encrypted backup has no passkey seal. Use your backup password or recovery code.");
-      $("startHint").textContent =
-        "This passkey cannot unlock the account on this device. " +
-        "Open Can't use your passkey here? and use your backup password or recovery code.";
-      return false;
-    }
+    if (!rec.prfSealed) return strict && !expectedCustody ? false :
+      routePasskeyToRecovery(expectedCustody, rec);
     const key = await A.aesKeyFromSecret(prf, A.unb64(rec.salt), "hs-auth-bundle-v1");
-    const plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
+    let plain;
+    try {
+      plain = await A.open(key, rec.prfSealed, "custody:" + rec.custody);
+    } catch (e) {
+      prf.fill(0);
+      return strict && !expectedCustody ? false :
+        routePasskeyToRecovery(expectedCustody, rec);
+    }
     const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
     if (unlocked.legacyBundle) {
       const v2 = await bundleFromKeys(unlocked.custodyPriv, unlocked.entropy, unlocked);
@@ -4642,6 +4687,14 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
     if (expectedCustody) finishFullAccessUnlock("synced passkey");
     return true;
   } catch (e) {
+    if (/user verification was not confirmed/i.test(e.message || "") &&
+        !(strict && !expectedCustody))
+      return routePasskeyToRecovery(expectedCustody, load(),
+        "Your passkey did not confirm Face ID, fingerprint, or PIN, " +
+        "so it cannot unlock your encrypted backup here. Try again " +
+        "with user verification, or use your recovery code, backup " +
+        "password, or encrypted backup file, then create a fresh " +
+        "passkey on this device.");
     log("passkey cancelled or failed. Create a new account, use a recovery code, or try again.");
     if (expectedCustody && fullAccessTarget) {
       $("fullAccessNote").textContent =
@@ -4807,7 +4860,7 @@ function renderAccountSwitch() {
       session = null; setSession(null);
       const ok = await unlockWithPasskey(a.credentialId)
         .catch(e => { log("switch unlock failed: " + e.message); return false; });
-      if (!ok) { switchChooser = true; showStep(); }
+      if (!ok && !passkeyRecoveryRouted) { switchChooser = true; showStep(); }
     };
     box.appendChild(b);
   });
