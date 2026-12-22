@@ -554,7 +554,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-2320";
+const APP_VERSION = "v2026.12.21-2335";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -616,6 +616,66 @@ function rememberAccount(r) {
   try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
 const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
+// WebAuthn Signal API, narrow slice only. The user handle is the
+// opaque user.id chosen at passkey creation. Older credentials were
+// created before Hyperpass stored it, so capture response.userHandle
+// on every assertion and the generated id on every creation. This
+// map is local to this browser: it is not account recovery material,
+// never enters the encrypted backup, and is never uploaded. It lets
+// us ask the passkey provider to replace placeholder picker labels
+// (the old placeholder) with the profile/FID label. Providers
+// treat this as a hint and may ignore it, so no UI promises a rename.
+// Removal signals stay parked: Hyperpass has no complete credential
+// inventory, so an accepted-credentials list could hide/delete valid
+// passkeys, and an unknown-credential hint is only safe for a
+// credential definitively proven unknown. Neither is called here.
+const PASSKEY_USER_HANDLES = "hp-passkey-user-handles";
+function rememberPasskeyUserHandle(credentialId, userHandle) {
+  try {
+    if (!credentialId || !userHandle) return;
+    const bytes = userHandle instanceof Uint8Array
+      ? userHandle : new Uint8Array(userHandle);
+    if (!bytes.length || bytes.length > 64) return;
+    const all = JSON.parse(localStorage.getItem(PASSKEY_USER_HANDLES) || "{}");
+    all[credentialId] = A.b64(bytes);
+    localStorage.setItem(PASSKEY_USER_HANDLES, JSON.stringify(all));
+  } catch (e) {}
+}
+function passkeyUserHandle(credentialId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(PASSKEY_USER_HANDLES) || "{}");
+    const bytes = all[credentialId] ? A.unb64(all[credentialId]) : null;
+    return bytes && bytes.length && bytes.length <= 64 ? bytes : null;
+  } catch (e) { return null; }
+}
+const passkeyNameSignaled = new Set();
+async function signalPasskeyName() {
+  try {
+    if (!session || !session.fid || isGuestSession(session)) return;
+    const rec = load();
+    if (!rec || !rec.credentialId || rec.custody !== session.custody) return;
+    const userId = passkeyUserHandle(rec.credentialId);
+    const signal = window.PublicKeyCredential &&
+      PublicKeyCredential.signalCurrentUserDetails;
+    if (!userId || typeof signal !== "function") return;
+    const profile = cachedProfile(session.fid) || {};
+    const displayName = String(profile.display || profile.username || "")
+      .trim().slice(0, 64) || "Hypersnap FID " + session.fid;
+    const name = (displayName === "Hypersnap FID " + session.fid
+      ? displayName : displayName + " · FID " + session.fid).slice(0, 64);
+    const key = rec.credentialId + "|" + name + "|" + displayName;
+    if (passkeyNameSignaled.has(key)) return;
+    passkeyNameSignaled.add(key);
+    // Fire-and-forget hint: feature-detected, short timeout, every
+    // failure swallowed. Sign-in/profile flows never wait on a
+    // provider that may ignore the hint or never settle.
+    await Promise.race([
+      signal.call(PublicKeyCredential, {
+        rpId: location.hostname, userId, name, displayName }),
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ]);
+  } catch (e) {}
+}
 // Access level is a first-class state, not a footnote. A device
 // pass is a scoped signer only: no encrypted backup, no passkey,
 // no custody on this device. Full access means the encrypted
@@ -3447,6 +3507,7 @@ async function saveProfileSettings() {
     const cached = cachedProfile(session.fid) || {};
     rememberProfile(session.fid, { ...cached, display: name,
       pfp: pfp || null, url: url || null });
+    void signalPasskeyName();
     updateProfilePreview();
     note.textContent = profileDone
       ? "Profile saved. Apps may take a moment to show it."
@@ -3564,6 +3625,7 @@ async function refreshProfile() {
   try {
     const r = await nodeProfile(session.fid);
     rememberProfile(session.fid, r.profile);
+    void signalPasskeyName();
     renderProfileSettings(r.profile);
     profileDone = isProfileComplete(r.profile, session.fid);
     syncFtueProfile(r.profile);
@@ -4152,7 +4214,7 @@ function setSession(s, how) {
   if (s && pairingReq) showPanel("stepPairing");
   renderSiteName(); renderBackupReminder();
   applyPendingCast();
-  if (s && s.fid) { refreshProfile(); handleSdkReq();
+  if (s && s.fid) { void signalPasskeyName(); refreshProfile(); handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
 
   $("register").disabled = !(s && !s.fid);
@@ -4198,7 +4260,10 @@ async function prfOutput(credentialId) {
   const cred = await navigator.credentials.get(opts);
   const ext = cred.getClientExtensionResults();
   const out = ext && ext.prf && ext.prf.results && ext.prf.results.first;
-  return { credentialId: A.b64(new Uint8Array(cred.rawId)),
+  const assertedCredentialId = A.b64(new Uint8Array(cred.rawId));
+  rememberPasskeyUserHandle(assertedCredentialId,
+    cred.response && cred.response.userHandle);
+  return { credentialId: assertedCredentialId,
            prf: out ? new Uint8Array(out) : null };
 }
 async function bundleFromKeys(custodyPriv, entropy, extra) {
@@ -4449,15 +4514,17 @@ $("create").onclick = async () => {
     // in the registry, never replace its keys.
     rememberAccount(load());
     log("creating passkey...");
+    const passkeyUserId = A.rand(16);
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
-      rp: { name: "Hypersnap Auth (prototype)" },
-      user: { id: A.rand(16), name: "hyperpass-new-account", displayName: "Hyperpass new account" },
+      rp: { name: "Hyperpass" },
+      user: { id: passkeyUserId, name: "Hypersnap ID", displayName: "Hypersnap ID" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       timeout: 120000,
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
+    rememberPasskeyUserHandle(credentialId, passkeyUserId);
     const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
     const prfEnabled = !!(ext.prf && ext.prf.enabled);
     log("passkey created, PRF enabled: " + prfEnabled + ", asking for PRF output...");
@@ -5070,11 +5137,12 @@ $("seedImportConfirm").onclick = async () => {
   note.textContent = "Create a passkey for this account…";
   try {
     rememberAccount(load());
+    const passkeyUserId = A.rand(16);
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
       rp: { name: "Hyperpass" },
-      user: { id: A.rand(16),
-        name: pending.fid ? "fid-" + pending.fid : "hyperpass-imported-account",
+      user: { id: passkeyUserId,
+        name: pending.fid ? "Hypersnap FID " + pending.fid : "Hypersnap ID",
         displayName: pending.fid ? "Hypersnap FID " + pending.fid
           : "Hypersnap ID" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 },
@@ -5084,6 +5152,7 @@ $("seedImportConfirm").onclick = async () => {
       timeout: 120000,
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
+    rememberPasskeyUserHandle(credentialId, passkeyUserId);
     const credExt = cred.getClientExtensionResults
       ? cred.getClientExtensionResults() : {};
     let { prf } = await prfOutput(credentialId);
@@ -5539,6 +5608,7 @@ $("profile").onclick = async () => {
     const cached = cachedProfile(session.fid) || {};
     rememberProfile(session.fid, { ...cached, display: name,
       pfp: pfp || null, bio: bio || cached.bio || null });
+    void signalPasskeyName();
     renderProfileSettings({ display: name, pfp });
     renderSiteState();
     note.textContent = "Profile saved.";
@@ -5714,10 +5784,11 @@ $("reseal").onclick = async () => {
   try {
     if (!session.custodyPriv && !(await requireCustody())) return false;
     log("creating passkey for " + location.hostname + "...");
+    const passkeyUserId = A.rand(16);
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: A.rand(32),
-      rp: { name: "Hypersnap Auth" },
-      user: { id: A.rand(16),
+      rp: { name: "Hyperpass" },
+      user: { id: passkeyUserId,
               name: accountName({ fid: session.fid }) + " · FID " +
                 (session.fid || "pending"),
               displayName: accountName({ fid: session.fid }) },
@@ -5726,6 +5797,7 @@ $("reseal").onclick = async () => {
       timeout: 120000,
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
+    rememberPasskeyUserHandle(credentialId, passkeyUserId);
     const { prf } = await prfOutput(credentialId);
     if (!prf) {
       log("no passkey seal; encrypted backup unchanged, recovery code still works");

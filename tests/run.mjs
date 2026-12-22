@@ -219,6 +219,40 @@ await cdp.send("WebAuthn.addVirtualAuthenticator", { options: {
   protocol: "ctap2", transport: "internal", hasResidentKey: true,
   hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
 
+// Signal API narrow slice: mock provider hints before auth loads.
+// Current-user details may be signaled; removal hints must never be.
+await page.addInitScript(() => {
+  window.__passkeySignals = [];
+  window.__passkeyRemovalSignals = [];
+  const define = (name, fn) => {
+    try { Object.defineProperty(window.PublicKeyCredential, name,
+      { configurable: true, writable: true, value: fn }); }
+    catch (e) { try { window.PublicKeyCredential[name] = fn; } catch (_) {} }
+  };
+  define("signalCurrentUserDetails", async options => {
+    window.__passkeySignals.push({ rpId: options.rpId,
+      userId: [...new Uint8Array(options.userId)],
+      name: options.name, displayName: options.displayName });
+  });
+  define("signalUnknownCredential", async options => {
+    window.__passkeyRemovalSignals.push(["unknown", options]);
+  });
+  define("signalAllAcceptedCredentials", async options => {
+    window.__passkeyRemovalSignals.push(["all", options]);
+  });
+});
+{
+  const authSrc = fs.readFileSync(path.join(ROOT, "auth.html"), "utf8");
+  const sdkSrc = fs.readFileSync(path.join(ROOT, "hyperpass.js"), "utf8");
+  check("Signal API: current-user hint only, removal hints absent",
+    authSrc.includes("signalCurrentUserDetails") &&
+    !authSrc.includes("signalUnknownCredential") &&
+    !authSrc.includes("signalAllAcceptedCredentials") &&
+    !sdkSrc.includes("signalUnknownCredential") &&
+    !sdkSrc.includes("signalAllAcceptedCredentials") &&
+    !authSrc.includes("hyperpass-new-account"));
+}
+
 // 1. FTUE doors on direct auth.
 await page.goto(base + "/auth");
 await page.waitForTimeout(800);
@@ -389,6 +423,26 @@ if (regEnabled) {
     Object.values(profileSaved.choice).some(x =>
       x.display === "Banny" && x.pfpChoice === "initials"),
     JSON.stringify(profileSaved));
+  await page.waitForTimeout(300);
+  const passkeySignal = await page.evaluate(() => ({
+    signals: window.__passkeySignals || [],
+    removals: window.__passkeyRemovalSignals || [],
+    handles: JSON.parse(localStorage.getItem("hp-passkey-user-handles") || "{}"),
+    rec: JSON.parse(localStorage.getItem("hs-auth-v1") || "{}"),
+  }));
+  const bundleText = Object.values(state.bundles).join("\n");
+  check("Signal API: userHandle captured locally, profile/FID label hinted",
+    passkeySignal.signals.some(x => x.rpId === "localhost" &&
+      x.userId.length === 16 && x.displayName === "Banny" &&
+      x.name === "Banny · FID " + state.fid) &&
+    passkeySignal.removals.length === 0 &&
+    Object.keys(passkeySignal.handles).includes(
+      passkeySignal.rec.credentialId) &&
+    !("userHandle" in passkeySignal.rec) &&
+    !bundleText.includes("hp-passkey-user-handles") &&
+    !Object.values(passkeySignal.handles).some(v =>
+      v && bundleText.includes(v)),
+    JSON.stringify(passkeySignal.signals));
   await page.click("#backupSkip");
   await page.waitForFunction(() =>
     document.getElementById("confirmBox")?.style.display !== "none");

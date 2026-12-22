@@ -60,3 +60,21 @@ device pass uses /api/pairing-signer/, ephemeral ECDH SAS typed match,
 sender-chosen scopes/duration, custody KEY_ADD only. Relay stores
 public keys and decision metadata, never custody/entropy/sealed
 account payload. Old pair-request/pair-seal/pair endpoints removed.
+
+30. DONE v2026.12.21-2335, narrow WebAuthn Signal API slice:
+`signalCurrentUserDetails` only. Passkey creation stores the generated
+opaque user handle locally by credential ID; assertions capture
+`response.userHandle` for older credentials. After FID/profile are
+known, Hyperpass feature-detects the API and fire-and-forgets a
+profile/FID picker-label hint with a 1.5s timeout; failures never
+block sign-in or profile save, and no UI promises the provider acted
+(providers may ignore hints). The handle map is browser-local only:
+not in the encrypted backup, backup file, or relay upload. New
+passkeys no longer use the `hyperpass-new-account` placeholder.
+Removal signals remain parked. Do not call the all-accepted-credentials
+hint until Hyperpass has a complete, trustworthy credential inventory
+for the user handle; an incomplete list can hide/delete valid
+passkeys, and iOS cross-account deletion behavior must be disproven
+with throwaway multi-account tests. Do not call the unknown-credential
+hint except for a credential definitively proven unknown (never on
+relay 404, missing PRF, wrong account, or transient failure).

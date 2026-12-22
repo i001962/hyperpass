@@ -26,3 +26,11 @@ Rules of thumb:
   the account is gone. Never create a new account to fix it.
 - Identity (FID) is portable. Passkeys, grants, and sessions are per
   domain, per browser, per webview.
+
+Passkey picker labels are provider hints. Hyperpass captures the opaque
+user handle at creation/assertion and, where supported, signals the
+current profile/FID label so new credentials do not stay under a
+placeholder name. Some providers ignore the hint, so the picker label
+is never proof of account state. Hyperpass does not signal passkey
+removal: it has no complete credential inventory, and an incomplete
+accepted list could hide or delete a valid passkey.
