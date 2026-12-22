@@ -359,6 +359,8 @@ account once, then registration continues.</p>
 <p id="pairingInfo"></p>
 <div id="pairingAccount"></div>
 <button id="pairingUnlock" style="display:none">Use my Hypersnap ID</button>
+<button id="pairingRecover" class="secondary" style="display:none">No passkey for my ID here</button>
+<p id="pairingNote" aria-live="polite"></p>
 <div id="pairingDeviceControls" style="display:none">
 <label class="field" for="pairingSas">1. Type the code shown on the other device</label>
 <input id="pairingSas" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
@@ -554,7 +556,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-0855";
+const APP_VERSION = "v2026.12.22-0925";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -759,6 +761,7 @@ window.addEventListener("message", e => {
   try { e.source.postMessage({ type: "hyperpass-vault-hello-ack", id: d.id }, e.origin); } catch (err) {}
 });
 let sdkStage = null; // consent | passkey | account-options
+let pairingRecovery = false; // approving device recovering same ID first
 let siteUnlockWait = false; // consent saved, waiting on bundle unlock
 let siteRevokeConfirmedFor = null; // cert ids already confirmed
 // Create intent: prompt:"create_account" from the app, or the
@@ -2917,7 +2920,7 @@ function showStep() {
   } else if (createBtn.parentNode === otherWays) {
     $("accountSwitch").after(createBtn);
   }
-  createBtn.style.display = sdkStage === "passkey" ? "none" : "";
+  createBtn.style.display = pairingRecovery || sdkStage === "passkey" ? "none" : "";
   createBtn.className = choosing ? "secondary"
     : (creating || !known) ? "" : "secondary";
   createBtn.textContent = "Create my Hypersnap ID";
@@ -2937,14 +2940,26 @@ function showStep() {
   // known account, Use existing opens the passkey picker.
   $("unlock").style.display =
     choosingAny && accounts.length ? "none" : "block";
-  $("unlock").textContent = choosing ? "Continue with synced passkey"
+  $("unlock").textContent = pairingRecovery ? "Try synced passkey again"
+    : choosing ? "Continue with synced passkey"
     : creating || !known || otherKnown
     ? "Use my Hypersnap ID" : "Continue with synced passkey";
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
   $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
-  $("otherWays").querySelector("summary").textContent = "Can't use your passkey here?";
+  $("otherWays").querySelector("summary").textContent =
+    "Can't use your passkey here?";
+  $("otherWays").querySelector("summary").style.display =
+    pairingRecovery ? "none" : "";
+  $("haveElsewhere").style.display = pairingRecovery ? "none" : "";
+  $("otherWaysIntro").style.display = pairingRecovery ? "none" : "";
+  $("recoverAccount").querySelector("summary").textContent = pairingRecovery
+    ? "Choose how to open your encrypted backup"
+    : "Recover your account instead";
+  $("recoverAccount").querySelector("p").textContent = pairingRecovery
+    ? "Choose one way to open your encrypted backup."
+    : "Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.";
   $("startTitle").innerHTML = creating || choosingAny ? ""
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
@@ -2965,6 +2980,11 @@ function showStep() {
     $("authIntro").textContent = session && session.fid
       ? "Check the code, then approve. You can revoke this anytime."
       : "First, choose the Hypersnap ID to approve with.";
+  } else if (pairingRecovery && !session) {
+    $("authHeadline").textContent = "Recover your Hypersnap ID";
+    $("authIntro").textContent =
+      "Use the same ID you already have. After recovery you will " +
+      "return to approve the other device. Do not create a new ID.";
   } else if (stage === "stepPairDone") {
     $("authHeadline").textContent = isGuestSession()
       ? "You're in as a guest" : "Full access is ready";
@@ -3044,6 +3064,7 @@ function showStep() {
   // One education line at the decision moments (chooser, create,
   // consent), nowhere else. No clutter in settings or home.
   $("eduLine").style.display =
+    !pairingRecovery &&
     (stage === "stepStart" || sdkStage === "consent") ? "" : "none";
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
@@ -4220,6 +4241,7 @@ function setSession(s, how) {
     else localStorage.removeItem("hs-session");
   } catch (e) {}
   if (!s) profileDone = false;
+  if (s) pairingRecovery = false;
   showStep();
   if (s && pairingReq) showPanel("stepPairing");
   renderSiteName(); renderBackupReminder();
@@ -4608,6 +4630,7 @@ function routePasskeyToRecovery(expectedCustody, rec, reason) {
     return false;
   }
   switchChooser = false; selectChooser = false; selectChooserDone = true;
+  if (pairingReq) pairingRecovery = true;
   showPanel("stepStart"); showStep();
   $("otherWays").open = true;
   $("recoverAccount").open = true;
@@ -4701,6 +4724,14 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
         "That passkey did not unlock this ID. Try your synced passkey " +
         "again, or use a recovery method below. Your guest pass is unchanged.";
       showPanel("stepFullAccess");
+      return false;
+    }
+    if (pairingReq && !expectedCustody) {
+      showPanel("stepPairing");
+      $("pairingNote").textContent =
+        "No usable passkey for your Hypersnap ID was found here. " +
+        "If this ID has no passkey yet, recover the same ID below; " +
+        "you will come back here to approve. Do not create a new ID.";
       return false;
     }
     if (sdkReq) sdkStage = "account-options";
@@ -6269,7 +6300,9 @@ function renderPairingState() {
   const device = pairingReq.kind === "device";
   $("pairingUnlock").style.display = signedIn ? "none" : "block";
   $("pairingUnlock").textContent = guest
-    ? "Add full access to approve" : "Use my Hypersnap ID";
+    ? "Add full access to approve" : "Continue with synced passkey";
+  $("pairingRecover").style.display =
+    !signedIn && !guest && device ? "block" : "none";
   $("pairingDeviceControls").style.display =
     signedIn && device ? "block" : "none";
   $("pairingApprove").style.display = signedIn ? "block" : "none";
@@ -6310,6 +6343,16 @@ function renderPairingState() {
   }
   renderPairingPermissionsSummary();
 }
+function pairingAppLabel(r) {
+  const app = callerNameFor(r.app);
+  let host = "";
+  try { host = new URL(r.context).host; } catch (e) {}
+  const named = app && !/^hyperpass( device)?$/i.test(app);
+  if (named && host && host !== location.host)
+    return app + " (" + host + ")";
+  if (host && host !== location.host) return host;
+  return named ? app : "";
+}
 async function approvePairingSigner(id) {
   const r = await relay("/api/pairing-signer/" + id);
   if (r.status !== "pending") { log("pairing request " + r.status); return; }
@@ -6327,9 +6370,15 @@ async function approvePairingSigner(id) {
       body: JSON.stringify({ senderPub }) });
     const shared = await ecdhShared(kp.privateKey, r.pairingPub);
     pairingReq.sas = await pairCode(shared, id);
-    $("pairingInfo").textContent =
-      "That device gets a scoped guest pass. Your account keys and " +
-      "encrypted backup stay here.";
+    const where = pairingAppLabel(r);
+    $("pairingInfo").textContent = where
+      ? "Sign-in started in " + where + ". This approval link " +
+        "opens Hyperpass here on purpose; approve here, and the " +
+        "other device returns to " + where + " signed in as a guest. " +
+        "Your account keys and encrypted backup stay here."
+      : "This approval link opens Hyperpass here on purpose. " +
+        "That device gets a scoped guest pass. Your account keys " +
+        "and encrypted backup stay here.";
     $("pairingDuration").value = String(r.durationDays || 30);
     for (const box of document.querySelectorAll(".pairingScope"))
       box.checked = r.scopes.includes(box.value);
@@ -6470,12 +6519,31 @@ async function pairingApproveInner() {
 };
 $("pairingUnlock").onclick = () => {
   if (isGuestSession()) { openFullAccess(); return; }
-  // One known account: passkey immediately. Several: chooser.
+  $("pairingNote").textContent = "";
+  // Known accounts: chooser only when there is a real choice.
+  // None known here (legacy FID, new browser): discoverable synced
+  // passkey picker directly, never the FTUE Create door.
   // pairingReq is retained; setSession returns here after unlock.
-  if (knownAccounts().filter(a => a.credentialId).length === 1)
-    unlockWithPasskey();
-  else switchAccount();
+  if (knownAccounts().filter(a => a.credentialId).length > 1)
+    switchAccount();
+  else unlockWithPasskey();
 };
+function openPairingRecovery() {
+  pairingRecovery = true;
+  switchChooser = false; selectChooser = false; selectChooserDone = true;
+  showPanel("stepStart"); showStep();
+  $("otherWays").open = true;
+  $("recoverAccount").open = true;
+  const rec = load();
+  setRecoverMethod(rec && rec.recoverySealed ? "code" :
+    rec && rec.passphraseSealed ? "password" : "file");
+  $("startHint").textContent =
+    "Recover the same Hypersnap ID with your recovery code, backup " +
+    "password, encrypted backup file, or seed phrase. Then you " +
+    "will return to approve the other device.";
+  $("recoverAccount").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("pairingRecover").onclick = openPairingRecovery;
 $("pairingDoneGo").onclick = () => {
   pairingReq = null;
   showPanel("stepHome"); window.scrollTo({ top: 0 });
@@ -7074,7 +7142,10 @@ async function startDevicePass() {
     showPanel("stepDevicePass");
     if (sdkReq) {
       $("deviceStepShare").innerHTML =
-        "<b>Stay in " + callerNameFor(sdkReq.app) + ".</b> Open the approval link on the device that has your Hypersnap ID.";
+        "<b>Stay in " + callerNameFor(sdkReq.app) + " here.</b> " +
+        "Share the approval link to the device that has your " +
+        "Hypersnap ID. It opens Hyperpass there on purpose, not " +
+        callerNameFor(sdkReq.app) + ".";
       $("deviceStepCode").innerHTML =
         "<b>Type the code below</b> on that device, then approve. You will return to " +
         callerNameFor(sdkReq.app) + " signed in as a guest.";
@@ -7103,8 +7174,9 @@ async function startDevicePass() {
     const req = await relay("/api/pairing-signer/request", { method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ kind: "device", pubkey: signer.pub,
-        pairingPub, app: "Hyperpass device",
-        context: location.origin,
+        pairingPub,
+        app: sdkReq ? callerNameFor(sdkReq.app) : "Hyperpass device",
+        context: (sdkReq && sdkReq.appUrl) || location.origin,
         scopes: ["cast.publish", "cast.remove", "reaction.like",
           "reaction.remove", "link.follow", "link.unfollow",
           "profile.update"],
@@ -7124,7 +7196,11 @@ async function startDevicePass() {
       ? "Share approval link" : "Copy approval link";
     cp.onclick = async () => {
       if (navigator.share && ownScreen) {
-        await navigator.share({ title: "Approve this Hyperpass device", url })
+        await navigator.share({
+          title: "Approve this Hyperpass device",
+          text: "Open this Hyperpass approval link on the device " +
+            "that has your Hypersnap ID, then type the code shown " +
+            "on the other device.", url })
           .catch(() => {});
         return;
       }

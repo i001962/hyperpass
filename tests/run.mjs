@@ -2954,7 +2954,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   pS.on("pageerror", e => { console.log("PAGEERROR sender", e.message); failures++; });
   await pR.goto(base + "/auth", { waitUntil: "load" });
   await pR.waitForTimeout(500);
-  await pR.evaluate(() => { startDevicePass(); });
+  await pR.evaluate(() => {
+    sdkReq = { app: "domain-one", appName: "Domain One",
+      appUrl: "https://domain1.example/post", type: "identity.read" };
+    startDevicePass();
+  });
   await pR.waitForFunction(() =>
     document.getElementById("copyPairLink").style.display === "block",
     null, { timeout: 10000 });
@@ -2967,19 +2971,68 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     null, { timeout: 10000 });
   const approverSignedOut = await pS.evaluate(() => ({
     headline: document.getElementById("authHeadline").textContent,
+    info: document.getElementById("pairingInfo").textContent,
     controls: document.getElementById("pairingDeviceControls").style.display,
     approve: document.getElementById("pairingApprove").style.display,
+    recover: document.getElementById("pairingRecover").textContent,
+    recoverVisible: document.getElementById("pairingRecover").offsetParent !== null,
     primary: [...document.querySelectorAll("#stepPairing button")]
       .filter(b => b.offsetParent !== null && !b.className)
       .map(b => b.textContent.trim()),
   }));
   check("approver chooses account before code or permissions",
     approverSignedOut.headline === "Approve this device" &&
+    /Domain One \(domain1\.example\)/.test(approverSignedOut.info) &&
+    /opens Hyperpass here on purpose/.test(approverSignedOut.info) &&
+    /returns to Domain One/.test(approverSignedOut.info) &&
+    state.pairingRecords[pairId].app === "Domain One" &&
+    state.pairingRecords[pairId].context ===
+      "https://domain1.example/post" &&
     approverSignedOut.controls === "none" &&
     approverSignedOut.approve === "none" &&
+    approverSignedOut.recoverVisible &&
+    approverSignedOut.recover === "No passkey for my ID here" &&
     JSON.stringify(approverSignedOut.primary) ===
-      JSON.stringify(["Use my Hypersnap ID"]),
+      JSON.stringify(["Continue with synced passkey"]),
     JSON.stringify(approverSignedOut));
+  await pS.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-handoff-approver-signed-out-mobile.png" });
+  // Legacy FID with no passkey on approver: recovery is a direct
+  // door, Create/another-device are hidden, unlock returns here.
+  await pS.click("#pairingRecover");
+  const pairingRecoveryUx = await pS.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    createVisible: document.getElementById("create").offsetParent !== null,
+    bringVisible: document.getElementById("haveElsewhere").offsetParent !== null,
+    recoverOpen: document.getElementById("recoverAccount").open,
+    hint: document.getElementById("startHint").textContent,
+  }));
+  check("legacy no-passkey approver recovers same ID, no Create door",
+    pairingRecoveryUx.headline === "Recover your Hypersnap ID" &&
+    /Do not create a new ID/.test(pairingRecoveryUx.intro) &&
+    !pairingRecoveryUx.createVisible && !pairingRecoveryUx.bringVisible &&
+    pairingRecoveryUx.recoverOpen &&
+    /return to approve/.test(pairingRecoveryUx.hint),
+    JSON.stringify(pairingRecoveryUx));
+  await pS.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-handoff-legacy-recovery-mobile.png" });
+  await pS.evaluate(() => {
+    const priv = new Uint8Array(32); priv[31] = 2;
+    setSession({ fid: 4294967998, custody: A.custodyAddress(priv),
+      custodyPriv: priv, signerSeed: null,
+      signerPub: new Uint8Array(32), signerRef: null }, "recovery test");
+  });
+  const backToPairing = await pS.evaluate(() => ({
+    panel: document.getElementById("stepPairing").style.display,
+    headline: document.getElementById("authHeadline").textContent,
+    account: document.getElementById("pairingAccount").textContent,
+  }));
+  check("recovery unlock returns to device approval",
+    backToPairing.panel === "block" &&
+    backToPairing.headline === "Approve this device" &&
+    /Approving as/.test(backToPairing.account),
+    JSON.stringify(backToPairing));
   await pR.waitForFunction(() =>
     /^\d{6}$/.test(document.getElementById("devicePassCode").textContent),
     null, { timeout: 10000 });
@@ -3081,7 +3134,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     received.diagnostics === "none" &&
     received.fullAccess !== "none" &&
     JSON.stringify(received.primary) ===
-      JSON.stringify(["Go to my Hypersnap ID"]),
+      JSON.stringify(["Continue to Domain One"]),
     JSON.stringify(received));
   check("device pass decision payload has no custody material",
     state.pairingDecision.status === "approved" &&
@@ -3103,6 +3156,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     approverDone.path === "/auth", JSON.stringify(approverDone));
   // Exact stuck state regression: Continue must land on a correctly
   // rendered account home that still says guest, not a stale success.
+  await pR.evaluate(() => { sdkReq = null; renderAccessState(); showStep(); });
   await pR.click("#pairContinue");
   const guestHome = await pR.evaluate(() => ({
     headline: document.getElementById("authHeadline").textContent,
