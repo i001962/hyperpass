@@ -271,7 +271,8 @@ const ftueDoors = await page.evaluate(() => ({
 }));
 check("FTUE two doors, passkey-help collapsed",
   JSON.stringify(ftueDoors.visibleButtons) ===
-    JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
+    JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
+      "I have a seed phrase"]) &&
   ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
   !ftueDoors.otherWaysOpen && !ftueDoors.duplicateDoors.length,
   JSON.stringify(ftueDoors));
@@ -292,7 +293,8 @@ check("FTUE two doors, passkey-help collapsed",
   }));
   check("mobile FTUE two doors + collapsed passkey help",
     JSON.stringify(mobile.visibleButtons) ===
-      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
+      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
+        "I have a seed phrase"]) &&
     !mobile.otherWaysOpen && mobile.summary === "Can't use your passkey here?",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
@@ -556,21 +558,31 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     null, { timeout: 15000 }).catch(() => {});
   check("wrong recovery code fails plainly", await page.evaluate(() =>
     document.getElementById("codeCheckNote").textContent.includes("does not match") &&
+    document.getElementById("recovery").style.display !== "none" &&
     document.getElementById("codeOut").textContent.trim().length >= 16));
   await page.fill("#codeCheckInput", code);
   await page.click("#codeCheck");
   await page.waitForFunction(() =>
-    document.getElementById("codeCheckNote").textContent.includes("Saved right"),
+    document.getElementById("recovery").style.display === "none" &&
+    document.getElementById("recoverySaved").style.display === "block",
     null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(400);
   const verified = await page.evaluate(() => {
     const rec = JSON.parse(localStorage.getItem("hs-auth-v1"));
-    return { note: document.getElementById("codeCheckNote").textContent,
-      codeCleared: document.getElementById("codeOut").textContent === "",
+    return { note: document.getElementById("recoverySaved").textContent,
+      boxHidden: document.getElementById("recovery").style.display === "none",
+      codeCleared: document.getElementById("codeOut").textContent === "" &&
+        document.getElementById("backupCodeOut").textContent === "",
+      inputCleared: document.getElementById("codeCheckInput").value === "",
+      focus: document.activeElement && document.activeElement.id,
       stamp: !!rec.recoveryVerifiedAt,
       status: document.getElementById("recoveryCheckStatus").textContent };
   });
-  check("right recovery code verifies + clears shown code",
-    verified.note.includes("Saved right") && verified.codeCleared);
+  check("right recovery code verifies, box hides, code/input clear, focus advances",
+    verified.note.includes("Recovery saved") && verified.boxHidden &&
+    verified.codeCleared && verified.inputCleared &&
+    verified.focus && verified.focus !== "codeCheckInput" &&
+    verified.focus !== "codeCheck", JSON.stringify(verified));
   check("recovery verified stamp persists in bundle record",
     verified.stamp && verified.status.includes("Recovery checked"));
 
@@ -709,9 +721,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ch.createVisible && ch.createSecondary);
   check("chooser rows + Create + guest, Other ways collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
-    ch.visibleButtons.length === 4 &&
+    ch.visibleButtons.length === 5 &&
     ch.visibleButtons[2] === "Create my Hypersnap ID" &&
-    ch.visibleButtons[3] === "Just use my ID here",
+    ch.visibleButtons[3] === "Just use my ID here" &&
+    ch.visibleButtons[4] === "I have a seed phrase",
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
     ch.statusHidden && ch.headline === "Choose your Hypersnap ID");
@@ -819,7 +832,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     headline: document.getElementById("authHeadline").textContent }));
   check("I have an ID, no known account: my device vs guest choice",
     JSON.stringify(ih2.visibleButtons) ===
-      JSON.stringify(["This is my device", "Just use my ID here"]) &&
+      JSON.stringify(["This is my device", "Just use my ID here",
+        "I have a seed phrase"]) &&
     ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
     ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));
@@ -839,7 +853,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("signed-out leads with Create, no chooser rows",
     so.createPrimary && so.rows === 0 && !so.otherWaysOpen &&
     JSON.stringify(so.visibleButtons) ===
-      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]),
+      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
+        "I have a seed phrase"]),
     JSON.stringify(so));
   await ctxS.close();
 }

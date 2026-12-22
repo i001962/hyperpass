@@ -86,11 +86,18 @@ async function newPage() {
     automaticPresenceSimulation: true } });
   await page.goto(base + "/auth");
   await page.waitForTimeout(600);
-  await page.click("#otherWays summary");
-  await page.click("#recoverAccount summary");
-  await page.evaluate(() => {
-    document.getElementById("seedImportAdvanced").open = true; });
-  await page.click("#seedImportOpen");
+  // One tap from the chooser to the phrase field.
+  await page.click("#seedPhraseDoor");
+  await page.waitForTimeout(400);
+  const door = await page.evaluate(() => ({
+    otherWays: document.getElementById("otherWays").open,
+    recover: document.getElementById("recoverAccount").open,
+    seed: document.getElementById("seedImportAdvanced").open,
+    visible: document.getElementById("seedPhrase").offsetParent !== null,
+    focused: document.activeElement.id === "seedPhrase" }));
+  check("seed phrase door: one tap to focused phrase field",
+    !door.otherWays && !door.recover && door.seed && door.visible &&
+    door.focused, JSON.stringify(door));
   return { ctx, page };
 }
 
@@ -103,9 +110,9 @@ async function newPage() {
   check("import panel warns origin, copies elsewhere, separate site key",
     ui.origin.startsWith("localhost") &&
     /Paste it only here/.test(ui.text) &&
-    /does not cancel copies/.test(ui.text) &&
-    /does not create a new FID when one already exists/.test(ui.text) &&
-    /seed phrase alone will not restore your site/.test(ui.text),
+    /Copies of this phrase elsewhere keep working/.test(ui.text) &&
+    /no new FID is created/.test(ui.text) &&
+    /phrase alone will not restore your site/.test(ui.text),
     JSON.stringify(ui).slice(0, 200));
   await page.fill("#seedPhrase", Array(12).fill("abandon").join(" "));
   await page.click("#seedImportPreview");

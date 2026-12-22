@@ -60,7 +60,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    backup warning visible in the Backup summary.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   seed phrase export, and 12/24-word seed phrase import under Can't use your passkey here? (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
+   seed phrase export, and 12/24-word seed phrase import from the visible I have a seed phrase door beside Use my Hypersnap ID (hidden on explicit Create intent) (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## SDK: drop-in script for any app
@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-mAX2yMLh0PGtkQV4TFztRTfHWfQClQsgxHFJeVE1/X44W7wYObhgYtaGOF2PvBZ4" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-Wh5of8zaxoBjFsI3Ldl3Im5mvJP8bo7puYhDXWK3+I6P7LX0jRWSJJKLwQUMT9JL" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -492,7 +492,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-mAX2yMLh0PGtkQV4TFztRTfHWfQClQsgxHFJeVE1/X44W7wYObhgYtaGOF2PvBZ4" crossorigin="anonymous"></script>
+            integrity="sha384-Wh5of8zaxoBjFsI3Ldl3Im5mvJP8bo7puYhDXWK3+I6P7LX0jRWSJJKLwQUMT9JL" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
