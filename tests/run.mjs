@@ -3217,6 +3217,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     save(rec);
     return code;
   });
+  await pR.evaluate(() => {
+    document.getElementById("pairBackupNote").textContent =
+      "Permission denied";
+  });
   await pR.click("#fullMethodRecovery");
   await pR.fill("#fullRecoveryCode", recoveryCode);
   await pR.click("#fullRecoveryGo");
@@ -3232,7 +3236,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     primary: [...document.querySelectorAll("#stepPairDone button")]
       .filter(b => b.offsetParent !== null && !b.className)
       .map(b => b.textContent.trim()),
-    skip: document.getElementById("pairSkipPasskey").style.display }));
+    skip: document.getElementById("pairSkipPasskey").style.display,
+    backupNote: document.getElementById("pairBackupNote").textContent }));
   check("recovery unlock upgrades guest to full access + passkey step",
     upgraded.headline === "Full access is ready" &&
     /has full access here/.test(upgraded.title) &&
@@ -3240,9 +3245,57 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     upgraded.savedAccess === "full" &&
     JSON.stringify(upgraded.primary) ===
       JSON.stringify(["Create a passkey on this device"]) &&
-    upgraded.skip !== "none", JSON.stringify(upgraded));
+    upgraded.skip !== "none" && upgraded.backupNote === "",
+    JSON.stringify(upgraded));
   await pR.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/hyperpass-full-access-ready-mobile.png" });
+  // Screenshot regression: full access + passkey ready, Save your
+  // backup share is denied by the embedding browser. Success must
+  // not sit over a raw Permission denied; download is the fallback.
+  await pR.evaluate(() => {
+    save({ ...load(), credentialId: "test-cred" });
+    Object.defineProperty(navigator, "canShare",
+      { configurable: true, value: () => true });
+    Object.defineProperty(navigator, "share", { configurable: true,
+      value: async () => { throw new DOMException(
+        "Permission denied", "NotAllowedError"); } });
+    showPanel("stepPairDone"); renderAccessState(); showStep();
+  });
+  const deniedDownload = Promise.race([
+    pR.waitForEvent("download", { timeout: 5000 })
+      .then(d => d.suggestedFilename()).catch(() => null),
+    pR.waitForTimeout(5500).then(() => null)]);
+  await pR.click("#pairSaveBackup");
+  const deniedName = await deniedDownload;
+  await pR.waitForTimeout(250);
+  const denied = await pR.evaluate(() => ({
+    note: document.getElementById("pairBackupNote").textContent,
+    primary: document.getElementById("pairContinue").textContent,
+    primaryVisible: document.getElementById("pairContinue")
+      .offsetParent !== null,
+    saveVisible: document.getElementById("pairSaveBackup")
+      .offsetParent !== null }));
+  check("share denied on full-access success downloads backup, no raw error",
+    deniedName === "hyperpass-encrypted-backup-fid-4294967999.json" &&
+    /Downloaded/.test(denied.note) &&
+    !/Permission denied/.test(denied.note) &&
+    denied.primary === "Go to my Hypersnap ID" &&
+    denied.primaryVisible && denied.saveVisible,
+    JSON.stringify({ deniedName, ...denied }));
+  await pR.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-full-access-share-denied-mobile.png" });
+  await pR.evaluate(() => {
+    Object.defineProperty(navigator, "share", { configurable: true,
+      value: async () => { throw new DOMException(
+        "Share canceled", "AbortError"); } });
+  });
+  await pR.click("#pairSaveBackup");
+  await pR.waitForTimeout(250);
+  const cancelled = await pR.evaluate(() =>
+    document.getElementById("pairBackupNote").textContent);
+  check("share cancelled clears prior backup status with next action",
+    /Backup not saved/.test(cancelled) &&
+    /Save your backup/.test(cancelled), cancelled);
   await ctxR.close(); await ctxS.close();
 }
 { // Encrypted backup file: checksum wrapper, picker import,

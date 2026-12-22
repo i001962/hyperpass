@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "7c8ec3b123749bc888f6141633e215ad8caa09fe0a8ef660da1d7793a28d47e8";
+  let authHash = "fdee2893bd870f28f01e68029772601c7b8056113d7191f7da338abde0095ee5";
   let authVerified = null;
   // Signed release manifest, off by default on the dev channel.
   // configure({ manifestKey: "<base64 raw Ed25519 public key>" })
@@ -268,7 +268,8 @@
     const frame = document.createElement("iframe");
     frame.title = title;
     frame.allow = "publickey-credentials-get " + origin +
-      "; publickey-credentials-create " + origin;
+      "; publickey-credentials-create " + origin +
+      "; web-share " + origin;
     frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;" +
       "border:0;background:transparent;opacity:0;transition:opacity .12s ease";
     shell.append(loading, frame);

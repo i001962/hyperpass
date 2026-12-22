@@ -64,7 +64,7 @@ await writeFile(path.join(publicDir, "_headers"), `/*
   Access-Control-Allow-Origin: *
   Content-Security-Policy: default-src 'self'; script-src 'self' blob: ${scriptHashes}; worker-src blob:; style-src 'self' ${styleHashes}; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; object-src 'none'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
-  Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*
+  Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*, web-share=*
   Referrer-Policy: no-referrer
   Cache-Control: no-cache, no-transform
 /*.html

@@ -554,7 +554,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-2305";
+const APP_VERSION = "v2026.12.21-2320";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -5590,22 +5590,68 @@ function markBackupFileStale() {
   renderBackupReminder(); renderSettingsBackupRow();
 }
 async function saveEncryptedBackup(noteEl) {
-  const text = await encryptedBackupFileText();
-  const rec = load();
-  const name = "hyperpass-encrypted-backup-fid-" + (rec.fid || "pending") + ".json";
-  const file = new File([text], name, { type: "application/json" });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    await navigator.share({ title: "Hyperpass encrypted backup", files: [file] });
-    markBackupFileSaved();
+  // Every attempt replaces the prior status. A success screen must
+  // never keep an old share error, and a cancelled share must not
+  // leave an old "saved" message standing.
+  if (noteEl) noteEl.textContent = "Preparing your backup…";
+  let text, rec;
+  try {
+    text = await encryptedBackupFileText();
+    rec = load();
+    if (!rec) throw new Error("no encrypted backup here yet");
+  } catch (e) {
     if (noteEl) noteEl.textContent =
-      "Backup saved. Keep your recovery code separately; your passkey opens it normally.";
-    return text;
+      "Backup could not be prepared here. Tap Save your backup to try again.";
+    return null;
   }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  markBackupFileSaved();
+  const name = "hyperpass-encrypted-backup-fid-" + (rec.fid || "pending") + ".json";
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    markBackupFileSaved();
+  };
+  let canShare = false;
+  try {
+    const file = new File([text], name, { type: "application/json" });
+    canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+    if (canShare) {
+      await navigator.share({ title: "Hyperpass encrypted backup", files: [file] });
+      markBackupFileSaved();
+      if (noteEl) noteEl.textContent =
+        "Backup saved. Keep your recovery code separately; your passkey opens it normally.";
+      return text;
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") {
+      if (noteEl) noteEl.textContent =
+        "Backup not saved. Tap Save your backup when you're ready.";
+      return null;
+    }
+    // Embedded browsers and app webviews can advertise file share,
+    // then deny it (NotAllowedError / "Permission denied"). That is
+    // not an account failure: fall through to the same one file as
+    // a download instead of contradicting the success state.
+    try {
+      download();
+      if (noteEl) noteEl.textContent =
+        "Sharing is not allowed here, so Downloaded " + name +
+        ". Store it somewhere you trust and keep your recovery code separately.";
+      return text;
+    } catch (downloadError) {
+      if (noteEl) noteEl.textContent =
+        "Backup could not be saved here. Tap Save your backup to try again.";
+      return null;
+    }
+  }
+  try {
+    download();
+  } catch (e) {
+    if (noteEl) noteEl.textContent =
+      "Backup could not be saved here. Tap Save your backup to try again.";
+    return null;
+  }
   if (noteEl) noteEl.textContent = "Downloaded " + name +
     ". Store it somewhere you trust and keep your recovery code separately.";
   return text;
@@ -5998,6 +6044,9 @@ if (location.hash.includes("view=profile")) {
 }
 function showPanel(id) {
   currentPanel = id;
+  // Entering a success state starts with a clean status line; an
+  // error from an earlier attempt never rides along underneath it.
+  if (id === "stepPairDone") $("pairBackupNote").textContent = "";
   renderPasskeyState();
   if (id === "stepKeys") {
     loadSigners();
@@ -6380,8 +6429,8 @@ $("pairSkipPasskey").onclick = () => {
 };
 $("pairSaveBackup").onclick = async () => {
   try { await saveEncryptedBackup($("pairBackupNote")); }
-  catch (e) { if (e.name !== "AbortError")
-    $("pairBackupNote").textContent = e.message; }
+  catch (e) { $("pairBackupNote").textContent =
+    "Backup could not be saved here. Tap Save your backup to try again."; }
 };
 $("pairFullAccessBtn").onclick = () => openFullAccess();
 for (const id of ["homeFullAccess", "settingsBackupFullAccess"])
@@ -6470,15 +6519,15 @@ $("xReset").onclick = () => {
 };
 $("settingsSaveBackup").onclick = async () => {
   try { await saveEncryptedBackup($("settingsBackupNote")); }
-  catch (e) { if (e.name !== "AbortError")
-    $("settingsBackupNote").textContent = e.message; }
+  catch (e) { $("settingsBackupNote").textContent =
+    "Backup could not be saved here. Tap Save your backup to try again."; }
 };
 $("backupSaveFile").onclick = async () => {
   try {
     await saveEncryptedBackup($("backupFileNote"));
     renderBackupStep();
-  } catch (e) { if (e.name !== "AbortError")
-    $("backupFileNote").textContent = e.message; }
+  } catch (e) { $("backupFileNote").textContent =
+    "Backup could not be saved here. Tap Save your backup to try again."; }
 };
 // Guided recovery check: prove the saved code/passphrase opens
 // this account before it is needed. Opens the sealed bundle in
