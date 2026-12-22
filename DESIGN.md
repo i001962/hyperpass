@@ -82,3 +82,5 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
   relay never plaintext, recovery seed standard BIP39 exit.
 
 - Backup is one artifact: Save your backup shares/downloads one encrypted file containing account and site recovery, including sealed bound-site material when present. Passkey opens it normally; recovery code or optional backup password opens it when passkey is unavailable. Site-key and seed exports are advanced leaving/Croptop/CLI tools, not backup steps.
+
+- Social-first site: posting never requires site setup. Account home and FTUE do not promote a site; Settings order is Profile, Backup, Permissions, Passkey and recovery, then collapsed Your site (Optional). Opening Your site is the intent: Create my site publishes starter and auto-sets empty profile link; existing site shows link plus Write on your site composer. Advanced site tools stay nested.

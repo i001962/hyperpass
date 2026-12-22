@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Your site</title>
+<title>Write on your site</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
@@ -53,15 +53,12 @@
 </style>
 </head>
 <body>
-<h1>Your site</h1>
-<p class="quiet">Write a post, add a photo, publish. Your site address
-stays yours, and people can comment and follow from the page.</p>
+<h1>Write on your site</h1>
+<p class="quiet">Write, publish, share the link.</p>
 
 <section id="signinBox">
   <p><button id="signin" class="primary">Sign into Hypersnap</button></p>
-  <p class="quiet">Signing in asks Hyperpass to let this app publish
-  your site. Your site key stays with your account; this app never
-  sees it. You can take the permission back in Hyperpass settings.</p>
+  <p class="quiet">One approval lets this page publish for you. Revoke anytime in Hyperpass settings.</p>
 </section>
 
 <section id="editorBox" hidden>
@@ -97,8 +94,10 @@ stays yours, and people can comment and follow from the page.</p>
   </p>
 </section>
 
+<section id="logBox" hidden>
 <h2>What happened</h2>
 <ul id="log"></ul>
+</section>
 
 <script src="/hyperpass.js"></script>
 <script type="module">
@@ -121,6 +120,7 @@ function log(text, bad = false) {
   const li = document.createElement("li");
   li.textContent = text;
   if (bad) li.className = "bad";
+  $("logBox").hidden = false;
   $("log").appendChild(li);
 }
 

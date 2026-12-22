@@ -394,10 +394,10 @@ if (regEnabled) {
     initials: document.getElementById("ftuePfpInitialsChoice").checked,
     publishLabel: document.getElementById("publishSite").textContent,
     text: document.getElementById("stepProfile").innerText }));
-  check("FTUE profile before site, initials choice explicit",
+  check("FTUE social profile, initials choice explicit, no site setup",
     ftueProfile.profile !== "none" && ftueProfile.home === "none" &&
     ftueProfile.initials && ftueProfile.publishLabel === "Complete profile first" &&
-    /Finish your profile before creating your site/.test(ftueProfile.text) &&
+    /how people see you when you post/.test(ftueProfile.text) && !/creating your site/.test(ftueProfile.text) &&
     /Use my initials/.test(ftueProfile.text) &&
     /Use a picture link/.test(ftueProfile.text), JSON.stringify(ftueProfile));
   await page.evaluate(() => document.getElementById("publishSite").click());
@@ -452,15 +452,32 @@ if (regEnabled) {
   await page.waitForFunction(() =>
     /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || ""),
     null, { timeout: 10000 }).catch(() => {});
-  check("site name derived in auth UI", await page.evaluate(() =>
-    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "")));
+  check("site address derived silently, not promoted on home", await page.evaluate(() =>
+    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "") &&
+    !document.getElementById("siteBox").checkVisibility() &&
+    !/Create my site|Publish starter/.test(document.getElementById("stepHome").innerText)));
+  await page.click("#menuKeys");
   await page.waitForFunction(() =>
-    document.getElementById("publishSite")?.style.display !== "none",
+    document.getElementById("stepKeys")?.style.display !== "none");
+  const siteIntent = await page.evaluate(() => ({
+    open: document.getElementById("settingsSiteDetails").open,
+    meta: document.getElementById("settingsSiteSummaryMeta").textContent,
+    publishVisible: document.getElementById("settingsPublishSite").checkVisibility(),
+  }));
+  check("site deferred collapsed optional in Settings", !siteIntent.open &&
+    siteIntent.meta === "Optional" && !siteIntent.publishVisible,
+    JSON.stringify(siteIntent));
+  await page.evaluate(() => {
+    document.getElementById("settingsSiteDetails").open = true;
+    document.getElementById("settingsSite").scrollIntoView();
+  });
+  await page.waitForFunction(() =>
+    document.getElementById("settingsPublishSite")?.checkVisibility(),
     null, { timeout: 5000 }).catch(() => {});
-  check("publish starter offered", await page.evaluate(() =>
-    document.getElementById("publishSite")?.style.display !== "none"));
-  check("export site key offered", await page.evaluate(() =>
-    document.getElementById("exportSiteKey")?.style.display !== "none"));
+  check("create site offered only after opening Your site", await page.evaluate(() =>
+    document.getElementById("settingsPublishSite").checkVisibility() &&
+    document.getElementById("settingsPublishSite").textContent === "Create my site" &&
+    /Optional/.test(document.getElementById("settingsSiteNote").textContent)));
   // Fresh publish UX: progress phases + spinner + elapsed while the
   // host push is slow, and no identity-file fetch for a fresh site
   // (its CORS-masked 404 was console noise).
@@ -469,31 +486,31 @@ if (regEnabled) {
   const onReq = r => { if (/binding\.cbor|succession\.cbor/.test(r.url()))
     identityFetches.push(r.url()); };
   page.on("request", onReq);
-  await page.evaluate(() => document.getElementById("publishSite").click());
+  await page.click("#settingsPublishSite");
   await page.waitForTimeout(1200);
   const publishing = await page.evaluate(() => ({
-    note: document.getElementById("siteNote").textContent,
-    btn: document.getElementById("publishSite").textContent,
-    spinner: Boolean(document.querySelector("#publishSite .spinner")),
-    disabled: document.getElementById("publishSite").disabled,
-    busy: document.getElementById("publishSite").getAttribute("aria-busy"),
+    note: document.getElementById("settingsSiteNote").textContent,
+    btn: document.getElementById("settingsPublishSite").textContent,
+    spinner: Boolean(document.querySelector("#settingsPublishSite .spinner")),
+    disabled: document.getElementById("settingsPublishSite").disabled,
+    busy: document.getElementById("settingsPublishSite").getAttribute("aria-busy"),
   }));
   check("starter publish shows phase, spinner, elapsed",
     publishing.disabled && publishing.spinner && publishing.busy === "true" &&
     /Publishing… \d+s/.test(publishing.btn) &&
-    /starter page|site link|site address/.test(publishing.note) &&
+    /site|link|address/.test(publishing.note) &&
     /\(\d+s\)/.test(publishing.note),
     JSON.stringify(publishing));
   await page.waitForFunction(() =>
-    /Your site is live|Publish failed/.test(
-      document.getElementById("siteNote")?.textContent || ""),
+    document.getElementById("settingsSiteLink").href.includes(".crop.top/") &&
+    !document.getElementById("settingsPublishSite").disabled,
     null, { timeout: 45000 }).catch(() => {});
   page.off("request", onReq);
   state.sitePushDelayMs = 0;
   check("fresh publish fetches no identity files",
     identityFetches.length === 0, identityFetches.join(","));
   console.log("siteNote", await page.evaluate(() =>
-    document.getElementById("siteNote").textContent));
+    document.getElementById("settingsSiteNote").textContent));
   check("starter publish pushes per-user folder and posts record",
     Boolean(state.siteRecordPost?.record) &&
     Boolean(state.sitePush?.headers["x-croptop-sig"]) &&
@@ -504,12 +521,17 @@ if (regEnabled) {
     state.sitePush.headers["x-croptop-cid"] !==
       "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" &&
     await page.evaluate(() =>
-      document.getElementById("siteNote").textContent.includes("starter page") &&
-      document.getElementById("openSite").style.display !== "none"),
+      document.getElementById("settingsSiteLink").href.includes(".crop.top/") &&
+      document.getElementById("settingsOpenComposer").href.endsWith("/composer/")),
     JSON.stringify({ push: state.sitePush && { ipns: state.sitePush.planetIpns,
       hdr: state.sitePush.headers["x-croptop-ipns"],
       fid: state.sitePush.ownerFid, cid: state.sitePush.headers["x-croptop-cid"] },
-      record: Boolean(state.siteRecordPost?.record) }));
+      record: Boolean(state.siteRecordPost?.record),
+      rawNames: [...(state.sitePush?.raw || "").matchAll(/"name"\s*:\s*"[^"]*"/g)].map(m => m[0]).slice(0,10),
+      dom: await page.evaluate(() => ({
+        link: document.getElementById("settingsSiteLink").href,
+        composer: document.getElementById("settingsOpenComposer").href,
+        note: document.getElementById("settingsSiteNote").textContent })) }));
 }
 
 // 3. No raw seed in app-origin storage keys naming.
@@ -1567,16 +1589,27 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pP.waitForFunction(() =>
     document.getElementById("settingsPublishSite").style.display !== "none");
+  const siteDeferred = await pP.evaluate(() => ({
+    open: document.getElementById("settingsSiteDetails").open,
+    meta: document.getElementById("settingsSiteSummaryMeta").textContent,
+    publishVisible: document.getElementById("settingsPublishSite").checkVisibility() }));
+  check("existing settings site stays collapsed optional until intent",
+    !siteDeferred.open && siteDeferred.meta === "Optional" &&
+    !siteDeferred.publishVisible, JSON.stringify(siteDeferred));
+  await pP.evaluate(() => {
+    document.getElementById("settingsSiteDetails").open = true;
+    document.getElementById("settingsSite").scrollIntoView();
+  });
   const siteUnpub = await pP.evaluate(() => ({
     link: document.getElementById("settingsSiteLink").style.display,
     copyButton: !!document.getElementById("settingsSiteCopy"),
     publish: document.getElementById("settingsPublishSite").style.display,
     addr: document.getElementById("settingsSiteAddrPlain").textContent,
     note: document.getElementById("settingsSiteNote").textContent }));
-  check("settings site unpublished: derived address, no fake link, publish offered",
+  check("settings site unpublished: optional, no fake link/address, create offered",
     siteUnpub.link === "none" && !siteUnpub.copyButton &&
-    siteUnpub.publish !== "none" && siteUnpub.addr.startsWith("k51") &&
-    siteUnpub.addr.includes("…") && /Not published yet/.test(siteUnpub.note),
+    siteUnpub.publish !== "none" && !siteUnpub.addr &&
+    /Optional/.test(siteUnpub.note),
     JSON.stringify(siteUnpub));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-site-row.png") });
   const submitsBeforePublish = state.submits.length;
@@ -1589,11 +1622,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     addr: document.getElementById("settingsSiteAddr").textContent,
     copyButton: !!document.getElementById("settingsSiteCopy"),
     publish: document.getElementById("settingsPublishSite").style.display,
+    composer: document.getElementById("settingsOpenComposer").href,
+    composerVisible: document.getElementById("settingsOpenComposer").checkVisibility(),
     note: document.getElementById("settingsSiteNote").textContent }));
   check("settings site published: tap-open link, display name title, no copy button",
     /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
     sitePub.title === "New Name" && sitePub.addr.includes("…") &&
     !sitePub.copyButton && sitePub.publish !== "none" &&
+    sitePub.composer.endsWith("/composer/") && sitePub.composerVisible &&
     !/verified on Hypersnap/.test(sitePub.note), JSON.stringify(sitePub));
   // Automatic profile link: existing external link is an explicit
   // choice, starter publish must not overwrite it.
@@ -1623,9 +1659,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     updateProfilePreview(); renderSettingsSite();
   });
   const submitsBeforeAuto = state.submits.length;
+  await pP.evaluate(() => { document.getElementById("settingsSiteDetails").open = true; });
   await pP.click("#settingsPublishSite");
   await pP.waitForFunction(href =>
-    document.getElementById("settingsProfileUrl").textContent === href &&
+    document.getElementById("settingsProfileUrlInput").value === href &&
     !document.getElementById("settingsSiteDetails").open,
     sitePub.href, { timeout: 15000 });
   const autoLink = await pP.evaluate(() => ({
@@ -1637,7 +1674,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     btnVisible: document.getElementById("settingsSetProfileUrl")
       .checkVisibility() }));
   check("starter publish auto-sets profile link, Site collapses quiet",
-    autoLink.profileUrlText === sitePub.href &&
+    autoLink.profileUrlText.includes("…") && autoLink.profileUrlText.endsWith(".crop.top/") &&
     state.profileUrl === sitePub.href &&
     state.submits.length === submitsBeforeAuto + 1 && !autoLink.btnVisible &&
     !autoLink.siteOpen && !autoLink.linkVisible && !autoLink.note &&
@@ -1654,9 +1691,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     updateProfilePreview(); renderSettingsSite();
   });
   const submitsBeforeTap = state.submits.length;
+  await pP.evaluate(() => { document.getElementById("settingsSiteDetails").open = true; });
   await pP.click("#settingsSetProfileUrl");
   await pP.waitForFunction(href =>
-    document.getElementById("settingsProfileUrl").textContent === href &&
+    document.getElementById("settingsProfileUrlInput").value === href &&
     !document.getElementById("settingsSiteDetails").open,
     sitePub.href, { timeout: 15000 });
   const tapLink = await pP.evaluate(() => ({
@@ -1666,14 +1704,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     btnVisible: document.getElementById("settingsSetProfileUrl")
       .checkVisibility() }));
   check("one-tap Use this site as profile link replaces external, Site collapses",
-    tapLink.profileUrlText === sitePub.href &&
+    tapLink.profileUrlText.includes("…") && tapLink.profileUrlText.endsWith(".crop.top/") &&
     state.profileUrl === sitePub.href &&
     state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible &&
     !tapLink.siteOpen && !tapLink.note,
     JSON.stringify(tapLink));
   const settingsOrder = await pP.evaluate(() => {
-    const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
-      "settingsPermissions", "settingsCustody"];
+    const ids = ["profileSettings", "settingsBackupRow",
+      "settingsPermissions", "settingsCustody", "settingsSite"];
     const tops = ids.map(id => document.getElementById(id)
       .getBoundingClientRect().top + window.scrollY);
     return { ids, tops,
@@ -1684,10 +1722,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       resealInCustody: document.getElementById("settingsCustody")
         .contains(document.getElementById("reseal")) };
   });
-  check("settings progressive order profile site backup permissions custody",
+  check("settings social-first order profile backup permissions custody optional site last",
     settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
     settingsOrder.headings[0] === "Profile" &&
-    settingsOrder.headings[1].startsWith("Site") &&
+    settingsOrder.headings.includes("Backup") &&
+    settingsOrder.headings.some(h => h.startsWith("Your site")) &&
     settingsOrder.headings.includes("Backup") &&
     settingsOrder.resealInCustody &&
     /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
@@ -1725,7 +1764,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       ["settingsSaveBackup","settingsBackupFullAccess"]) &&
     !backupIdle.advancedOpen && backupIdle.advancedHidden &&
     !backupIdle.duplicateDoors.length &&
-    /One encrypted file contains your account and site recovery/.test(backupIdle.upfront) &&
+    /One encrypted file for recovery/.test(backupIdle.upfront) &&
     /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
     JSON.stringify(backupIdle));
   await pP.locator("#settingsBackupRow").screenshot({ path:
@@ -1856,7 +1895,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       starter.summaryMeta.includes("New Name") && !starter.note &&
       starter.exportFlat &&
       !starter.backupInSite && starter.setProfileUrl &&
-      starter.profileUrlText === sitePub.href,
+      starter.profileUrlText.includes("…") && starter.profileUrlText.endsWith(".crop.top/"),
       JSON.stringify(starter));
     await pP.evaluate(() => {
       localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999,
@@ -2017,9 +2056,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       publish: document.getElementById("settingsPublishSite").style.display,
       pemDisabled: document.getElementById("settingsExportPem").disabled };
   });
-  check("restored session shows cached k51 unpublished, no predates label",
-    restored.shown === restored.name && restored.addr.startsWith("k51") &&
-    /Not published yet/.test(restored.note) && restored.publish !== "none" &&
+  check("restored session keeps cached site optional, no predates label",
+    restored.shown === restored.name && !restored.addr &&
+    /Optional/.test(restored.note) && restored.publish !== "none" &&
     !restored.pemDisabled, JSON.stringify(restored));
   // True legacy bundle: proven no entropy after unlock -> setup derives
   // deterministically from custody, binding cached, PEM enabled.
@@ -2048,7 +2087,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     legacy.setupShown !== "none" && legacy.pemBefore &&
     /^k51[0-9a-z]{50,}$/.test(legacy.name1) && legacy.name1 === legacy.name2 &&
     legacy.derivation === "custody-legacy-v1" && !legacy.pemAfter &&
-    /Not published yet/.test(legacy.note), JSON.stringify(legacy));
+    /Optional/.test(legacy.note), JSON.stringify(legacy));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-legacy-site.png") });
   const xss = await pP.evaluate(async () => {
     const payload = "<img src=x onerror=window.__xss=1>";
@@ -2904,7 +2943,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pC.waitForTimeout(800);
   const composerOk = await pC.evaluate(() =>
     Boolean(document.getElementById("signin")) &&
-    document.title === "Your site");
+    document.title === "Write on your site");
   check("composer page loads at /composer/", composerOk);
   await pC.close();
 }

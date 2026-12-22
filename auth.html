@@ -60,7 +60,10 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
 summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
 details:not([open])>:not(summary){display:none!important}
 #settingsSiteDetails{margin:0}
-#settingsSiteDetails>summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;font-weight:500}
+#settingsSiteDetails>summary{display:flex;align-items:baseline;gap:8px;margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;font-weight:500;list-style:none}
+#settingsSiteDetails>summary::before{content:"▸";color:var(--hp-muted);font-size:13px;transition:transform .15s}
+#settingsSiteDetails[open]>summary::before{transform:rotate(90deg)}
+#settingsSiteDetails>summary>span:first-of-type{flex:1}
 #settingsSiteSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
  border-radius:14px;padding:10px 14px}
@@ -113,6 +116,7 @@ legend{padding:0 6px;color:var(--hp-fg);font-weight:500}
 label.field{display:block;font-weight:500;margin-top:14px}
 .spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--hp-border);border-top-color:currentColor;border-radius:50%;animation:hp-spin .8s linear infinite}
 @keyframes hp-spin{to{transform:rotate(360deg)}}
+.buttonLink{display:block;width:100%;margin:10px 0;padding:12px 20px;font-size:15px;font-weight:500;text-align:center;text-decoration:none;background:transparent;color:var(--hp-bg);border:1px solid var(--hp-border);border-radius:999px}.buttonLink:hover{background:var(--hp-surface2)}
 button.quiet{background:transparent;border:none;color:var(--hp-muted);font-weight:400;padding:8px}
 button.quiet:hover{background:var(--hp-surface2);filter:none}
 .handoffSteps{margin:16px 0;padding:0;list-style:none;counter-reset:handoff}
@@ -248,7 +252,7 @@ account once, then registration continues.</p>
 </div>
 <div id="stepProfile" style="display:none">
 <p><b>Step 3 of 4: who are you?</b></p>
-<p>Finish your profile before creating your site. Your site will use this name.</p>
+<p>This is how people see you when you post.</p>
 <div class="profilePreview"><span class="acctAvatar"><img id="ftuePfpPreview" alt="" style="display:none"><span id="ftuePfpInitials">?</span></span><span class="profilePreviewName" id="ftueProfileName">Your name</span></div>
 <label class="field" for="displayName">Display name</label>
 <input id="displayName" placeholder="Display name" maxlength="32" autocomplete="name">
@@ -269,7 +273,7 @@ account once, then registration continues.</p>
 <textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
  style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
 <button id="copySiteName" class="secondary" disabled>Copy site link</button>
-<button id="publishSite" style="display:none">Publish starter page</button>
+<button id="publishSite" style="display:none">Create my site</button>
 <button id="openSite" class="secondary" style="display:none">View site</button>
 </div>
 <div id="guestAccessCard" class="accessCard" style="display:none">
@@ -278,7 +282,7 @@ account once, then registration continues.</p>
 <p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup, passkey, and site key are not on this device.</p>
 <button id="homeFullAccess" class="secondary">This is my device — add full access</button>
 </div>
-<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>You're set up. Save your backup so you can recover</b> if you lose this device. One encrypted file contains your account and site recovery. Save it somewhere you trust, not only here.</p><button id="backupOpenHome">Save your backup</button></div>
+<div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>You're set up. Save your backup so you can recover</b> if you lose this device. Save it somewhere you trust, not only here.</p><button id="backupOpenHome">Save your backup</button></div>
 <button id="menuKeys">Manage your Hypersnap ID</button>
 <p id="xVerifiedNote" style="display:none;color:var(--hp-ok)"></p>
 <button id="menuSwitch" class="secondary">Switch account</button>
@@ -286,7 +290,7 @@ account once, then registration continues.</p>
 </div>
 <div id="stepBackup" style="display:none">
 <p><b>You're set up</b></p>
-<p>Save your backup so you can recover if you lose this device. One encrypted file contains your account and site recovery. Hyperpass cannot open it. Save it somewhere you trust, not only on this device. In a hurry? Do this later; the reminder stays until it is saved.</p>
+<p>Save your backup so you can recover if you lose this device. Hyperpass cannot open it. Save it somewhere you trust, not only on this device. In a hurry? Do this later; the reminder stays until it is saved.</p>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 <div id="backupCode" style="display:none">
 <p><b>First, check your recovery code</b><br>This is your backup unlock if your passkey is unavailable. Save it separately from the backup file.</p>
@@ -304,7 +308,7 @@ account once, then registration continues.</p>
 <button id="backupPassSet" class="secondary">Set backup password</button><p id="backupPassNote"></p>
 </details>
 </div>
-<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup saved.</b> Your account and site recovery are in that one encrypted file.</p>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup saved.</b> Keep that one encrypted file somewhere you trust.</p>
 <p>Keep your recovery code separately. Your passkey opens the backup normally; the recovery code or backup password is for when your passkey is unavailable.</p>
 <button id="backupFinish">Done</button></div>
 <button id="backupSkip" class="quiet">Do this later</button>
@@ -329,7 +333,7 @@ account once, then registration continues.</p>
 <ol class="handoffSteps">
 <li id="fullStepUnlock"><b>Unlock your encrypted backup here.</b> Use your synced passkey first, or a recovery method below.</li>
 <li id="fullStepPasskey"><b>Create a passkey for this device.</b> Then this device can unlock full access next time.</li>
-<li id="fullStepBackup"><b>Save your backup.</b> One encrypted file contains your account and site recovery for future recovery.</li>
+<li id="fullStepBackup"><b>Save your backup.</b> One encrypted file for future recovery.</li>
 </ol>
 <button id="fullAccessPasskey">Continue with synced passkey</button>
 <p style="text-align:center;margin:14px 0 4px">No synced passkey here?</p>
@@ -422,7 +426,7 @@ no server record, anyone can re-check it.</p>
 <div id="settingsUrlEditor" style="display:none">
 <label for="settingsProfileUrlInput">Profile link</label>
 <input id="settingsProfileUrlInput" placeholder="https://example.com" maxlength="256" autocomplete="off" inputmode="url">
-<p style="font-size:13px;color:var(--hp-muted)">Any https link. Your site address works here; apps can find your site from your FID.</p>
+<p style="font-size:13px;color:var(--hp-muted)">Any https link you want people to find.</p>
 <div class="row">
 <button id="settingsUrlRemove" class="secondary">Remove link</button>
 <button id="settingsUrlCancel" class="secondary">Cancel</button>
@@ -447,39 +451,9 @@ no server record, anyone can re-check it.</p>
 <p id="settingsProfileNote" aria-live="polite"></p>
 <p id="xStatus" style="display:none">X: checking…</p><button id="menuVerify" class="secondary">Verify my X account</button><button id="reverify" style="display:none">Re-verify X account</button>
 </div>
-<div id="settingsSite" class="settingsSection">
-<details id="settingsSiteDetails" open><summary><span>Site</span><span id="settingsSiteSummaryMeta"></span></summary>
-<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
-<span id="settingsSiteAddrPlain" style="display:none"></span>
-<p id="settingsSiteNote">Checking your site…</p>
-<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
-<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
-<button id="settingsPublishSite" style="display:none">Publish starter page</button>
-<button id="settingsSiteSetup" style="display:none">Set up your site</button>
-<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to see your site</button>
-<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
-<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
-<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
-<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
-<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
-<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
-<div id="settingsImportFull" style="display:none">
-<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. After importing, save your backup again so the one file contains it.</p>
-<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off"></textarea>
-<button id="settingsImportFullGo">Import full backup</button>
-<p id="settingsImportFullNote" aria-live="polite"></p>
-</div>
-<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
-<div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
-<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
-</div>
-</details>
-</details>
-</div>
 <div id="settingsBackupRow" class="settingsSection">
 <details id="settingsBackupDetails" open><summary><b>Backup</b></summary>
-<p id="settingsBackupIntro">One encrypted file contains your account and site recovery. Hyperpass cannot open it.</p>
+<p id="settingsBackupIntro">One encrypted file for recovery. Hyperpass cannot open it.</p>
 <p id="backupStatus"></p>
 <button id="settingsSaveBackup">Save your backup</button>
 <button id="settingsBackupFullAccess" style="display:none">This is my device — add full access</button>
@@ -521,6 +495,37 @@ no server record, anyone can re-check it.</p>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
 </details>
 </details></div>
+<div id="settingsSite" class="settingsSection">
+<details id="settingsSiteDetails"><summary><span>Your site</span><span id="settingsSiteSummaryMeta"></span></summary>
+<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
+<span id="settingsSiteAddrPlain" style="display:none"></span>
+<p id="settingsSiteNote">Optional. Set up a page only when you want one to share.</p>
+<a id="settingsOpenComposer" class="buttonLink" href="/composer/" style="display:none">Write on your site</a>
+<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
+<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
+<button id="settingsPublishSite" style="display:none">Create my site</button>
+<button id="settingsSiteSetup" style="display:none">Create my site</button>
+<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to create your site</button>
+<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
+<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
+<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
+<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
+<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
+<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
+<div id="settingsImportFull" style="display:none">
+<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. After importing, save your backup again so the one file contains it.</p>
+<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off"></textarea>
+<button id="settingsImportFullGo">Import full backup</button>
+<p id="settingsImportFullNote" aria-live="polite"></p>
+</div>
+<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
+<div id="settingsAdoptHelp" style="display:none">
+<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
+<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+</div>
+</details>
+</details>
+</div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
@@ -557,7 +562,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1040";
+const APP_VERSION = "v2026.12.22-1224";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3123,12 +3128,20 @@ function isProfileComplete(profile, fid) {
   return !!(choice && choice.pfpChoice);
 }
 function currentProfile() {
+  let profile = null;
   if (profileSettingsLoaded && session &&
       String(profileSettingsLoaded.fid) === String(session.fid))
-    return profileSettingsLoaded;
-  const cached = session && session.fid ? cachedProfile(session.fid) : null;
-  return cached ? { fid: session.fid, display: cached.display || "",
-    pfp: cached.pfp || "", url: cached.url || "" } : null;
+    profile = profileSettingsLoaded;
+  else {
+    const cached = session && session.fid ? cachedProfile(session.fid) : null;
+    profile = cached ? { fid: session.fid, display: cached.display || "",
+      pfp: cached.pfp || "", url: cached.url || "" } : null;
+  }
+  // A just-saved local profile can beat a lagging node read when
+  // entering Settings. Site creation must use the name user chose.
+  const choice = session && session.fid ? profileChoice(session.fid) : null;
+  return profile && choice && choice.display
+    ? { ...profile, display: choice.display } : profile;
 }
 function profileCompleteNow() {
   const profile = currentProfile();
@@ -3250,7 +3263,7 @@ function renderAccessState() {
   if ($("settingsSaveBackup"))
     $("settingsSaveBackup").style.display = guest ? "none" : "";
   if (guest) {
-    for (const id of ["settingsPublishSite", "settingsSiteSetup",
+    for (const id of ["settingsPublishSite", "settingsSiteSetup", "settingsOpenComposer",
         "settingsSiteUnlock", "settingsSetProfileUrl", "settingsSiteAdvanced",
         "showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
         "settingsRecoveryAdvanced", "exportKeys"])
@@ -3411,9 +3424,20 @@ function validProfileUrl(value) {
   if (!u.hostname.includes(".")) return "Profile link needs a real host name.";
   return null;
 }
+function displayProfileUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname.length > 32) {
+      const suffix = u.hostname.endsWith(".crop.top") ? ".crop.top" : "";
+      const host = suffix ? u.hostname.slice(0, -suffix.length) : u.hostname;
+      return host.slice(0, 10) + "…" + host.slice(-6) + suffix + u.pathname;
+    }
+  } catch (e) {}
+  return url;
+}
 function updateProfilePreview() {
   const url = $("settingsProfileUrlInput").value.trim();
-  $("settingsProfileUrl").textContent = url || "Add a link";
+  $("settingsProfileUrl").textContent = url ? displayProfileUrl(url) : "Add a link";
   $("settingsPfpRemove").textContent =
     $("settingsPfpUrl").value.trim() || profileSettingsLoaded?.pfp
       ? "Remove picture" : "Use initials";
@@ -3759,15 +3783,15 @@ function renderSiteState() {
   $("siteBoxTitle").textContent = display || "Site";
   if (!siteRecord) {
     note.textContent = profileCompleteNow()
-      ? "Your permanent site address. Publish the starter page to make your link live."
-      : "Your permanent site address. Finish your profile first; your site will use that name.";
+      ? "Optional. Create a page when you want one to share."
+      : "Optional. Finish your profile first; your site will use that name.";
     publish.textContent = profileCompleteNow()
-      ? "Publish starter page" : "Complete profile first";
+      ? "Create my site" : "Complete profile first";
     publish.style.display = ""; open.style.display = "none";
   } else if (isHelloRecord()) {
-    note.textContent = "Your site is live. This starter page holds your address until you publish your own site.";
+    note.textContent = "Your site is live.";
     publish.textContent = profileCompleteNow()
-      ? "Update starter page" : "Complete profile first";
+      ? "Update my site" : "Complete profile first";
     publish.style.display = "";
     open.style.display = "";
   } else {
@@ -3852,30 +3876,34 @@ function renderSettingsSite() {
   const setComplete = (complete, meta) => {
     if (summaryMeta) summaryMeta.textContent = meta || "";
     if (!details) return;
+    // Social-first: never auto-open optional site setup. Collapse
+    // only on transition to complete; if user reopens existing
+    // site, renders must not slam it shut.
     if (details.dataset.complete !== String(!!complete)) {
       details.dataset.complete = String(!!complete);
-      details.open = !complete;
+      if (complete) details.open = false;
     }
   };
   link.style.display = "none"; plain.style.display = "none";
   publish.style.display = "none";
+  $("settingsOpenComposer").style.display = "none";
   $("settingsSiteState").style.display = "none";
   $("settingsSetProfileUrl").style.display = "none";
   note.style.display = "";
   if (!session) {
-    setComplete(false, "");
-    note.textContent = "Unlock your account to see your site.";
+    setComplete(false, "Optional");
+    note.textContent = "Optional. Unlock only when you want to create or edit your site.";
     return;
   }
   $("settingsSiteSetup").style.display = "none";
   $("settingsSiteUnlock").style.display = "none";
   if (!derived) {
-    setComplete(false, "");
+    setComplete(false, "Optional");
     if (session.entropyKnown && !session.entropy && !siteDerivation()) {
-      note.textContent = "Set up your site key once. Recovery restores the same address.";
+      note.textContent = "Optional. Create a page when you want one to share.";
       $("settingsSiteSetup").style.display = "";
     } else {
-      note.textContent = "Unlock with your passkey to see your site address.";
+      note.textContent = "Optional. Unlock only when you want to create or edit your site.";
       $("settingsSiteUnlock").style.display = "";
     }
     renderSettingsBackupRow();
@@ -3883,19 +3911,19 @@ function renderSettingsSite() {
   }
   renderSettingsBackupRow();
   if (siteRecordError) {
-    setComplete(false, truncSiteName(name));
+    setComplete(false, "Optional");
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = "Could not check whether your site is published.";
     return;
   }
   if (!siteRecord) {
-    setComplete(false, truncSiteName(name));
-    plain.textContent = truncSiteName(name); plain.style.display = "block";
+    setComplete(false, "Optional");
+    plain.style.display = "none";
     note.textContent = profileCompleteNow()
-      ? "Not published yet."
-      : "Not published yet. Finish your profile first.";
+      ? "Optional. Create a page when you want one to share."
+      : "Optional. Finish your profile first; your site will use that name.";
     publish.textContent = profileCompleteNow()
-      ? "Publish starter page" : "Complete profile first";
+      ? "Create my site" : "Complete profile first";
     publish.style.display = "";
     return;
   }
@@ -3903,6 +3931,7 @@ function renderSettingsSite() {
   $("settingsSiteTitle").textContent = display || "Site";
   $("settingsSiteAddr").textContent = truncSiteName(name);
   link.href = siteLinkUrl(name); link.style.display = "flex";
+  $("settingsOpenComposer").style.display = "";
   // Derive adopted/updated live from the host, memory only.
   if (siteHostBoundFor !== name) {
     siteHostBoundFor = name; siteHostBound = null;
@@ -3927,12 +3956,12 @@ function renderSettingsSite() {
     : profileLinkNote ? profileLinkNote.trim()
     : profileUrl ? "Your profile link points elsewhere."
     : isHelloRecord() && !sig.updated && !sig.marked
-    ? "Starter page live."
+    ? "Your site is live."
     : "";
   note.style.display = note.textContent ? "" : "none";
   if (isHelloRecord() && !sig.updated && !sig.marked) {
     publish.textContent = profileCompleteNow()
-      ? "Update starter page" : "Complete profile first";
+      ? "Update my site" : "Complete profile first";
     publish.style.display = "";
   }
   // The site row itself is the open action. No separate Copy
@@ -3948,7 +3977,7 @@ async function renderSiteName() {
     renderSettingsSite();
     return;
   }
-  box.style.display = sdkReq ? "none" : "";
+  box.style.display = "none"; // Social-first: site lives in Settings, never account home.
   const mat = siteMaterial();
   if (!mat) {
     const cached = cachedSiteName();
@@ -3970,9 +3999,7 @@ async function renderSiteName() {
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
-    note.textContent = session.entropyKnown && !session.entropy
-      ? "This account was created before site keys. Set up your site key in Settings."
-      : "Unlock with your passkey to see your site address.";
+    note.textContent = "Optional. Create a page when you want one to share.";
     renderSettingsSite();
     return;
   }
@@ -4012,7 +4039,7 @@ async function publishHelloSite() {
   const settingsBtn = $("settingsPublishSite");
   btn.disabled = true; settingsBtn.disabled = true;
   const startedAt = Date.now();
-  let phaseText = "Publishing your starter page…";
+  let phaseText = "Creating your site…";
   const renderProgress = () => {
     const secs = Math.round((Date.now() - startedAt) / 1000);
     const label = "Publishing… " + secs + "s";
@@ -4036,7 +4063,7 @@ async function publishHelloSite() {
     cacheSiteName(key.ipnsName, mat.derivation);
     // Per-user render: planet ipns = derived k51, fresh stable site
     // id, display name, owner FID/app template settings, welcome post.
-    say("Loading your starter page files…");
+    say("Loading your site…");
     const manifest = await (await fetch("./site-starter/manifest.json")).json();
     const bundle = new Map();
     await Promise.all(manifest.files.map(async path => {
@@ -4046,7 +4073,7 @@ async function publishHelloSite() {
       if (!r.ok) throw new Error("starter file missing: " + path);
       bundle.set(path, new Uint8Array(await r.arrayBuffer()));
     }));
-    say("Preparing your starter page…");
+    say("Preparing your site…");
     const display = currentProfile()?.display || "";
     if (!display) throw new Error("finish your profile before creating your site");
     const rendered = await starter.renderStarter(bundle, {
@@ -4084,7 +4111,7 @@ async function publishHelloSite() {
             !rendered.files.has(path)) throw e;
       }
     }
-    say("Signing your starter page…");
+    say("Signing your site…");
     const { cid, root } = await starter.unixfsFolderCid(rendered.files);
     // Sequence must beat both our stored record and the host head.
     let sequence = (siteRecord ? siteRecord.sequence : 0) + 1;
@@ -4148,7 +4175,7 @@ async function publishHelloSite() {
     // own hostname; signing another domain is the old 403). Relayed
     // through our Worker because crop.top sends no CORS headers.
     let hostNote = "";
-    say("Sending your starter page files…");
+    say("Sending your site files…");
     try {
       const time = Math.floor(Date.now() / 1000);
       const sig = new Uint8Array(await crypto.subtle.sign(
@@ -4212,7 +4239,7 @@ async function publishHelloSite() {
     if (publishFailed) {
       // Restore button labels without overwriting the failure note.
       const label = !profileCompleteNow() ? "Complete profile first"
-        : siteRecord ? "Update starter page" : "Publish starter page";
+        : siteRecord ? "Update my site" : "Create my site";
       btn.textContent = label; settingsBtn.textContent = label;
     } else { renderSiteState(); renderSettingsSite();
       if (publishFinalNote) {
@@ -6820,7 +6847,7 @@ function renderSettingsBackupRow() {
   }
   if (!guest) {
     $("settingsBackupIntro").textContent = done
-      ? "Backup saved. One encrypted file contains your account and site recovery. Hyperpass cannot open it."
+      ? "Backup saved. One encrypted file for recovery. Hyperpass cannot open it."
       : "You're set up. Save your backup so you can recover if you lose this device. One encrypted file contains your account and site recovery. Hyperpass cannot open it.";
     $("settingsSaveBackup").textContent = b.fileStaleAt
       ? "Save your updated backup" : "Save your backup";
