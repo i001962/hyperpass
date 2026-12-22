@@ -464,8 +464,8 @@ if (regEnabled) {
     meta: document.getElementById("settingsSiteSummaryMeta").textContent,
     publishVisible: document.getElementById("settingsPublishSite").checkVisibility(),
   }));
-  check("site deferred collapsed optional in Settings", !siteIntent.open &&
-    siteIntent.meta === "Optional" && !siteIntent.publishVisible,
+  check("site deferred collapsed under profile in Settings", !siteIntent.open &&
+    siteIntent.meta === "" && !siteIntent.publishVisible,
     JSON.stringify(siteIntent));
   await page.evaluate(() => {
     document.getElementById("settingsSiteDetails").open = true;
@@ -477,7 +477,7 @@ if (regEnabled) {
   check("create site offered only after opening Your site", await page.evaluate(() =>
     document.getElementById("settingsPublishSite").checkVisibility() &&
     document.getElementById("settingsPublishSite").textContent === "Create my site" &&
-    /Optional/.test(document.getElementById("settingsSiteNote").textContent)));
+    !/Optional/.test(document.getElementById("settingsSiteNote").textContent)));
   // Fresh publish UX: progress phases + spinner + elapsed while the
   // host push is slow, and no identity-file fetch for a fresh site
   // (its CORS-masked 404 was console noise).
@@ -1593,8 +1593,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     open: document.getElementById("settingsSiteDetails").open,
     meta: document.getElementById("settingsSiteSummaryMeta").textContent,
     publishVisible: document.getElementById("settingsPublishSite").checkVisibility() }));
-  check("existing settings site stays collapsed optional until intent",
-    !siteDeferred.open && siteDeferred.meta === "Optional" &&
+  check("existing settings site stays collapsed until intent",
+    !siteDeferred.open && siteDeferred.meta === "" &&
     !siteDeferred.publishVisible, JSON.stringify(siteDeferred));
   await pP.evaluate(() => {
     document.getElementById("settingsSiteDetails").open = true;
@@ -1606,10 +1606,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     publish: document.getElementById("settingsPublishSite").style.display,
     addr: document.getElementById("settingsSiteAddrPlain").textContent,
     note: document.getElementById("settingsSiteNote").textContent }));
-  check("settings site unpublished: optional, no fake link/address, create offered",
+  check("settings site unpublished: no fake link/address, create offered",
     siteUnpub.link === "none" && !siteUnpub.copyButton &&
     siteUnpub.publish !== "none" && !siteUnpub.addr &&
-    /Optional/.test(siteUnpub.note),
+    !/Optional/.test(siteUnpub.note),
     JSON.stringify(siteUnpub));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-site-row.png") });
   const submitsBeforePublish = state.submits.length;
@@ -1760,9 +1760,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     profileLinkEdit.expanded === "true",
     JSON.stringify(profileLinkEdit));
   await pP.click("#settingsUrlCancel");
-  const settingsOrder = await pP.evaluate(() => {
-    const ids = ["profileSettings", "settingsBackupRow",
-      "settingsPermissions", "settingsCustody", "settingsSite"];
+  const settingsOrder = await pP.evaluate(async () => {
+    const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
+      "settingsPermissions", "settingsCustody"];
     const tops = ids.map(id => document.getElementById(id)
       .getBoundingClientRect().top + window.scrollY);
     return { ids, tops,
@@ -1771,18 +1771,86 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       passkeyNote: document.getElementById("passkeyState").textContent,
       resealText: document.getElementById("reseal").textContent,
       resealInCustody: document.getElementById("settingsCustody")
-        .contains(document.getElementById("reseal")) };
+        .contains(document.getElementById("reseal")),
+      chevrons: await (async () => {
+        const ids = ["settingsXDetails", "settingsSiteDetails",
+          "settingsBackupDetails", "settingsPermissions", "settingsCustody"];
+        const read = () => ids.map(id => {
+          const summary = document.getElementById(id).querySelector(":scope > summary");
+          const before = getComputedStyle(summary, "::before");
+          const style = getComputedStyle(summary);
+          return { content: before.content, fontSize: before.fontSize,
+            width: before.width, transform: before.transform,
+            display: style.display, alignItems: style.alignItems,
+            gap: style.gap, summaryFontSize: style.fontSize,
+            summaryFontWeight: style.fontWeight };
+        });
+        const nestedIds = ["settingsSiteAdvanced",
+          "settingsImportFullPaste", "recoveryCheckBox",
+          "settingsRecoveryAdvanced"];
+        const readNested = () => nestedIds.map(id => {
+          const summary = document.getElementById(id)
+            .querySelector(":scope > summary");
+          const before = getComputedStyle(summary, "::before");
+          const style = getComputedStyle(summary);
+          return { content: before.content, fontSize: before.fontSize,
+            width: before.width,
+            transform: before.transform === "none"
+              ? "matrix(1, 0, 0, 1, 0, 0)" : before.transform,
+            display: style.display, alignItems: style.alignItems,
+            gap: style.gap };
+        });
+        [...ids, ...nestedIds].forEach(id => {
+          document.getElementById(id).open = false; });
+        await new Promise(r => setTimeout(r, 220));
+        const closed = read();
+        document.getElementById("settingsImportFull").style.display = "block";
+        ids.forEach(id => { document.getElementById(id).open = true; });
+        await new Promise(r => setTimeout(r, 220));
+        const nestedClosed = readNested();
+        nestedIds.forEach(id => {
+          document.getElementById(id).open = true; });
+        await new Promise(r => setTimeout(r, 220));
+        const open = read();
+        const nestedOpen = readNested();
+        [...ids, ...nestedIds].forEach(id => {
+          document.getElementById(id).open = false; });
+        document.getElementById("settingsImportFull").style.display = "none";
+        return { closed, open, nestedClosed, nestedOpen };
+      })() };
   });
-  check("settings social-first order profile backup permissions custody optional site last",
+  check("settings order profile/x site backup permissions custody",
     settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
     settingsOrder.headings[0] === "Profile" &&
-    settingsOrder.headings.some(h => h.startsWith("Backup")) &&
-    settingsOrder.headings.some(h => h.startsWith("X account")) &&
-    settingsOrder.headings.some(h => h.startsWith("Your site")) &&
+    settingsOrder.headings.findIndex(h => h.startsWith("X account")) <
+      settingsOrder.headings.findIndex(h => h.startsWith("Your site")) &&
+    settingsOrder.headings.findIndex(h => h.startsWith("Your site")) <
+      settingsOrder.headings.findIndex(h => h.startsWith("Backup")) &&
+    !settingsOrder.headings.some(h => h === "Your siteOptional") &&
     settingsOrder.resealInCustody &&
     /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
-    /Add another passkey|Create a passkey/.test(settingsOrder.resealText),
+    /Add another passkey|Create a passkey/.test(settingsOrder.resealText) &&
+    settingsOrder.chevrons.closed.every(c =>
+      JSON.stringify(c) === JSON.stringify(settingsOrder.chevrons.closed[0]) &&
+      c.content.includes("▸") && c.fontSize === "13px" &&
+      c.width === "13px" && c.transform === "matrix(1, 0, 0, 1, 0, 0)" &&
+      c.display === "flex" && c.alignItems === "center") &&
+    settingsOrder.chevrons.open.every(c =>
+      JSON.stringify(c) === JSON.stringify(settingsOrder.chevrons.open[0]) &&
+      c.transform === "matrix(0, 1, -1, 0, 0, 0)") &&
+    settingsOrder.chevrons.nestedClosed.every(c =>
+      JSON.stringify(c) ===
+        JSON.stringify(settingsOrder.chevrons.nestedClosed[0]) &&
+      c.content.includes("▸") && c.fontSize === "13px" &&
+      c.width === "13px" && c.transform === "matrix(1, 0, 0, 1, 0, 0)" &&
+      c.display === "flex" && c.alignItems === "center" &&
+      c.gap === "8px") &&
+    settingsOrder.chevrons.nestedOpen.every(c =>
+      JSON.stringify(c) ===
+        JSON.stringify(settingsOrder.chevrons.nestedOpen[0]) &&
+      c.transform === "matrix(0, 1, -1, 0, 0, 0)"),
     JSON.stringify(settingsOrder));
+  await pP.waitForTimeout(220);
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-organized.png"), fullPage: true });
   // Settings Backup is its own section with one primary action.
@@ -2303,9 +2371,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       publish: document.getElementById("settingsPublishSite").style.display,
       pemDisabled: document.getElementById("settingsExportPem").disabled };
   });
-  check("restored session keeps cached site optional, no predates label",
+  check("restored session keeps cached site, no predates label",
     restored.shown === restored.name && !restored.addr &&
-    /Optional/.test(restored.note) && restored.publish !== "none" &&
+    !/Optional/.test(restored.note) && restored.publish !== "none" &&
     !restored.pemDisabled, JSON.stringify(restored));
   // True legacy bundle: proven no entropy after unlock -> setup derives
   // deterministically from custody, binding cached, PEM enabled.
@@ -2334,7 +2402,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     legacy.setupShown !== "none" && legacy.pemBefore &&
     /^k51[0-9a-z]{50,}$/.test(legacy.name1) && legacy.name1 === legacy.name2 &&
     legacy.derivation === "custody-legacy-v1" && !legacy.pemAfter &&
-    /Optional/.test(legacy.note), JSON.stringify(legacy));
+    !/Optional/.test(legacy.note), JSON.stringify(legacy));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-legacy-site.png") });
   const xss = await pP.evaluate(async () => {
     const payload = "<img src=x onerror=window.__xss=1>";

@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-sejPlQGPalgasZ48OdJTWxM/xBEx/8yb/df6brMEAPJtxgVfmBNWK9e/2dAPJR+t" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-mAX2yMLh0PGtkQV4TFztRTfHWfQClQsgxHFJeVE1/X44W7wYObhgYtaGOF2PvBZ4" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -492,7 +492,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-sejPlQGPalgasZ48OdJTWxM/xBEx/8yb/df6brMEAPJtxgVfmBNWK9e/2dAPJR+t" crossorigin="anonymous"></script>
+            integrity="sha384-mAX2yMLh0PGtkQV4TFztRTfHWfQClQsgxHFJeVE1/X44W7wYObhgYtaGOF2PvBZ4" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

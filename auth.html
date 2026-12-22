@@ -60,17 +60,24 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
 summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
 details:not([open])>:not(summary){display:none!important}
 #settingsSiteDetails{margin:0}
-#settingsSiteDetails>summary{display:flex;align-items:baseline;gap:8px;margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;font-weight:500;list-style:none}
-#settingsSiteDetails>summary::before{content:"▸";color:var(--hp-muted);font-size:13px;transition:transform .15s}
-#settingsSiteDetails[open]>summary::before{transform:rotate(90deg)}
-#settingsSiteDetails>summary>span:first-of-type{flex:1}
-#settingsSiteSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settingsXDetails{margin:10px 0 0}
-#settingsXDetails>summary,#settingsBackupDetails>summary{display:flex;align-items:baseline;gap:8px;list-style:none}
-#settingsXDetails>summary::before,#settingsBackupDetails>summary::before{content:"▸";color:var(--hp-muted);font-size:13px;transition:transform .15s}
-#settingsXDetails[open]>summary::before,#settingsBackupDetails[open]>summary::before{transform:rotate(90deg)}
-#settingsXDetails>summary>span:first-of-type,#settingsBackupDetails>summary>span:first-of-type{flex:1}
-#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* One disclosure affordance for every top-level Settings row. */
+#settingsXDetails>summary,#settingsSiteDetails>summary,
+#settingsBackupDetails>summary,#settingsPermissions>summary,
+#settingsCustody>summary{display:flex;align-items:center;gap:8px;
+ margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;
+ font-weight:500;line-height:1.35;list-style:none}
+#stepKeys details>summary{display:flex;align-items:center;gap:8px;
+ list-style:none}
+#stepKeys details>summary::-webkit-details-marker{display:none}
+#stepKeys details>summary::before{content:"▸";flex:0 0 13px;width:13px;
+ color:var(--hp-muted);font-size:13px;line-height:1;text-align:center;
+ transform:rotate(0deg);transform-origin:center;transition:transform .15s}
+#stepKeys details[open]>summary::before{transform:rotate(90deg)}
+#settingsXDetails>summary>span:first-of-type,
+#settingsSiteDetails>summary>span:first-of-type,
+#settingsBackupDetails>summary>span:first-of-type{flex:1}
+#settingsSiteSummaryMeta,#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
@@ -467,6 +474,40 @@ no server record, anyone can re-check it.</p>
 <button id="menuVerify" class="quiet">Verify my X account</button><button id="reverify" class="quiet" style="display:none">Re-verify X account</button>
 </details>
 </div>
+<div id="settingsSite" class="settingsSection">
+<details id="settingsSiteDetails"><summary><span>Your site</span><span id="settingsSiteSummaryMeta"></span></summary>
+<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
+<span id="settingsSiteAddrPlain" style="display:none"></span>
+<p id="settingsSiteNote">Create a page to share.</p>
+<a id="settingsOpenComposer" class="buttonLink" href="/composer/" style="display:none">Write on your site</a>
+<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
+<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
+<button id="settingsPublishSite" style="display:none">Create my site</button>
+<button id="settingsSiteSetup" style="display:none">Create my site</button>
+<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to create your site</button>
+<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
+<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
+<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
+<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
+<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
+<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
+<div id="settingsImportFull" style="display:none">
+<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys as a .pem file, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
+<button id="settingsImportFullPick">Choose .pem file</button>
+<input id="settingsImportFullFile" type="file" accept=".pem,.txt,text/plain,application/x-pem-file" style="display:none">
+<details id="settingsImportFullPaste"><summary>Paste instead</summary>
+<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+<button id="settingsImportFullGo" class="secondary">Import pasted backup</button></details>
+<p id="settingsImportFullNote" aria-live="polite"></p>
+</div>
+<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
+<div id="settingsAdoptHelp" style="display:none">
+<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
+<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
+</div>
+</details>
+</details>
+</div>
 <div id="settingsBackupRow" class="settingsSection">
 <details id="settingsBackupDetails"><summary><span>Backup</span><span id="settingsBackupSummaryMeta"></span></summary>
 <p id="settingsBackupIntro">One encrypted file for recovery. Hyperpass cannot open it.</p>
@@ -511,40 +552,6 @@ no server record, anyone can re-check it.</p>
 <textarea id="keysOut" rows="6" readonly style="display:none;color:var(--hp-danger);border-color:var(--hp-danger)"></textarea>
 </details>
 </details></div>
-<div id="settingsSite" class="settingsSection">
-<details id="settingsSiteDetails"><summary><span>Your site</span><span id="settingsSiteSummaryMeta"></span></summary>
-<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
-<span id="settingsSiteAddrPlain" style="display:none"></span>
-<p id="settingsSiteNote">Optional. Set up a page only when you want one to share.</p>
-<a id="settingsOpenComposer" class="buttonLink" href="/composer/" style="display:none">Write on your site</a>
-<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
-<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
-<button id="settingsPublishSite" style="display:none">Create my site</button>
-<button id="settingsSiteSetup" style="display:none">Create my site</button>
-<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to create your site</button>
-<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
-<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
-<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
-<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
-<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
-<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
-<div id="settingsImportFull" style="display:none">
-<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys as a .pem file, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
-<button id="settingsImportFullPick">Choose .pem file</button>
-<input id="settingsImportFullFile" type="file" accept=".pem,.txt,text/plain,application/x-pem-file" style="display:none">
-<details id="settingsImportFullPaste"><summary>Paste instead</summary>
-<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
-<button id="settingsImportFullGo" class="secondary">Import pasted backup</button></details>
-<p id="settingsImportFullNote" aria-live="polite"></p>
-</div>
-<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
-<div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
-<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
-</div>
-</details>
-</details>
-</div>
 <p id="keysNote"></p>
 <button class="secondary backHome">Back</button>
 </div>
@@ -581,7 +588,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1340";
+const APP_VERSION = "v2026.12.22-1415";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3836,8 +3843,8 @@ function renderSiteState() {
   $("siteBoxTitle").textContent = display || "Site";
   if (!siteRecord) {
     note.textContent = profileCompleteNow()
-      ? "Optional. Create a page when you want one to share."
-      : "Optional. Finish your profile first; your site will use that name.";
+      ? "Create a page to share."
+      : "Finish your profile first; your site will use that name.";
     publish.textContent = profileCompleteNow()
       ? "Create my site" : "Complete profile first";
     publish.style.display = ""; open.style.display = "none";
@@ -3929,7 +3936,7 @@ function renderSettingsSite() {
   const setComplete = (complete, meta) => {
     if (summaryMeta) summaryMeta.textContent = meta || "";
     if (!details) return;
-    // Social-first: never auto-open optional site setup. Collapse
+    // Social-first: never auto-open site setup. Collapse
     // only on transition to complete; if user reopens existing
     // site, renders must not slam it shut.
     if (details.dataset.complete !== String(!!complete)) {
@@ -3944,19 +3951,19 @@ function renderSettingsSite() {
   $("settingsSetProfileUrl").style.display = "none";
   note.style.display = "";
   if (!session) {
-    setComplete(false, "Optional");
-    note.textContent = "Optional. Unlock only when you want to create or edit your site.";
+    setComplete(false, "");
+    note.textContent = "Unlock to create or edit your site.";
     return;
   }
   $("settingsSiteSetup").style.display = "none";
   $("settingsSiteUnlock").style.display = "none";
   if (!derived) {
-    setComplete(false, "Optional");
+    setComplete(false, "");
     if (session.entropyKnown && !session.entropy && !siteDerivation()) {
-      note.textContent = "Optional. Create a page when you want one to share.";
+      note.textContent = "Create a page to share.";
       $("settingsSiteSetup").style.display = "";
     } else {
-      note.textContent = "Optional. Unlock only when you want to create or edit your site.";
+      note.textContent = "Unlock to create or edit your site.";
       $("settingsSiteUnlock").style.display = "";
     }
     renderSettingsBackupRow();
@@ -3964,17 +3971,17 @@ function renderSettingsSite() {
   }
   renderSettingsBackupRow();
   if (siteRecordError) {
-    setComplete(false, "Optional");
+    setComplete(false, "");
     plain.textContent = truncSiteName(name); plain.style.display = "block";
     note.textContent = "Could not check whether your site is published.";
     return;
   }
   if (!siteRecord) {
-    setComplete(false, "Optional");
+    setComplete(false, "");
     plain.style.display = "none";
     note.textContent = profileCompleteNow()
-      ? "Optional. Create a page when you want one to share."
-      : "Optional. Finish your profile first; your site will use that name.";
+      ? "Create a page to share."
+      : "Finish your profile first; your site will use that name.";
     publish.textContent = profileCompleteNow()
       ? "Create my site" : "Complete profile first";
     publish.style.display = "";
@@ -4052,7 +4059,7 @@ async function renderSiteName() {
     input.value = ""; copy.disabled = true;
     $("publishSite").style.display = "none";
     $("openSite").style.display = "none";
-    note.textContent = "Optional. Create a page when you want one to share.";
+    note.textContent = "Create a page to share.";
     renderSettingsSite();
     return;
   }
