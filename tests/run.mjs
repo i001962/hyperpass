@@ -281,11 +281,28 @@ check("FTUE two doors, Other ways collapsed",
     other.bringText === "Bring my ID from another device",
     JSON.stringify(other));
   await pM.click("#haveElsewhere");
-  await pM.waitForTimeout(700);
-  check("another-device path reaches pairing panel",
-    await pM.evaluate(() =>
-      document.getElementById("stranded").style.display === "block" &&
-      !document.getElementById("otherWays").open));
+  await pM.waitForFunction(() =>
+    document.getElementById("stepDevicePass").style.display === "block" &&
+    document.getElementById("copyPairLink").style.display === "block",
+    null, { timeout: 10000 });
+  const receiverUx = await pM.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    stepStart: document.getElementById("stepStart").style.display,
+    stranded: document.getElementById("stranded").style.display,
+    primary: [...document.querySelectorAll("#stepDevicePass button")]
+      .filter(b => b.offsetParent !== null && !b.className)
+      .map(b => b.textContent.trim()),
+    codeLabel: document.getElementById("devicePassCodeLabel").textContent,
+  }));
+  check("another-device path is one-primary receiver panel",
+    receiverUx.headline === "Bring my ID here" &&
+    receiverUx.stepStart === "none" && receiverUx.stranded !== "block" &&
+    receiverUx.primary.length === 1 &&
+    /approval link/.test(receiverUx.primary[0]) &&
+    /Waiting for your other device/.test(receiverUx.codeLabel),
+    JSON.stringify(receiverUx));
+  await pM.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-handoff-receiver-mobile.png" });
   await ctxM.close();
 }
 
@@ -2866,8 +2883,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !/keys:\s*\{\s*custodyPriv/.test(authSrc) &&
     !/sealed.*custodyPriv|custodyPriv.*sealed/.test(workerSrc));
   state.signers = []; state.signersByFid = null;
-  const ctxR = await browser.newContext();
-  const ctxS = await browser.newContext();
+  const mobileOpts = { viewport: { width: 390, height: 844 },
+    isMobile: true, hasTouch: true };
+  const ctxR = await browser.newContext(mobileOpts);
+  const ctxS = await browser.newContext(mobileOpts);
   const pR = await ctxR.newPage(), pS = await ctxS.newPage();
   pR.on("pageerror", e => { console.log("PAGEERROR receiver", e.message); failures++; });
   pS.on("pageerror", e => { console.log("PAGEERROR sender", e.message); failures++; });
@@ -2881,8 +2900,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.goto(base + "/auth#pairing-approve=" + pairId,
     { waitUntil: "load" });
   await pS.waitForFunction(() =>
-    document.getElementById("pairingDeviceControls").style.display === "block",
+    document.getElementById("stepPairing").style.display === "block" &&
+    document.getElementById("pairingUnlock").style.display === "block",
     null, { timeout: 10000 });
+  const approverSignedOut = await pS.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    controls: document.getElementById("pairingDeviceControls").style.display,
+    approve: document.getElementById("pairingApprove").style.display,
+    primary: [...document.querySelectorAll("#stepPairing button")]
+      .filter(b => b.offsetParent !== null && !b.className)
+      .map(b => b.textContent.trim()),
+  }));
+  check("approver chooses account before code or permissions",
+    approverSignedOut.headline === "Approve this device" &&
+    approverSignedOut.controls === "none" &&
+    approverSignedOut.approve === "none" &&
+    JSON.stringify(approverSignedOut.primary) ===
+      JSON.stringify(["Use my Hypersnap ID"]),
+    JSON.stringify(approverSignedOut));
   await pR.waitForFunction(() =>
     /^\d{6}$/.test(document.getElementById("devicePassCode").textContent),
     null, { timeout: 10000 });
@@ -2896,7 +2931,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     session = { fid: 4294967999, custody, custodyPriv: priv,
       signerSeed: rec.privateKey, signerPub: A.unhex(rec.pub),
       signerRef: rec.ref };
+    renderPairingState(); showPanel("stepPairing");
   });
+  const approverUx = await pS.evaluate(() => ({
+    account: document.getElementById("pairingAccount").textContent,
+    controls: document.getElementById("pairingDeviceControls").style.display,
+    approveDisabled: document.getElementById("pairingApprove").disabled,
+    permissionsOpen: document.getElementById("pairingPermissions").open,
+    summary: document.getElementById("pairingPermissionsSummary").textContent,
+  }));
+  check("approver account line, code gates approve, permissions collapsed",
+    /Approving as/.test(approverUx.account) &&
+    /Switch/.test(approverUx.account) &&
+    approverUx.controls === "block" && approverUx.approveDisabled &&
+    !approverUx.permissionsOpen &&
+    /Permissions: post/.test(approverUx.summary),
+    JSON.stringify(approverUx));
+  await pS.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-handoff-approver-mobile.png" });
   const submitsBeforePass = state.submits.length;
   await pS.fill("#pairingSas", sas === "000000" ? "111111" : "000000");
   await pS.click("#pairingApprove");
@@ -2939,7 +2991,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         !rec.privateKey.extractable),
       scopes: rec && rec.scopes,
       storage: Object.values(localStorage).join(" "),
-      note: document.getElementById("pairPasskeyNote").textContent };
+      note: document.getElementById("pairPasskeyNote").textContent,
+      title: document.getElementById("pairDoneTitle").textContent,
+      fullAccess: document.getElementById("pairFullAccess").style.display,
+      fullAccessOpen: document.getElementById("pairFullAccess").open,
+      primary: [...document.querySelectorAll("#stepPairDone button")]
+        .filter(b => b.offsetParent !== null && !b.className)
+        .map(b => b.textContent.trim()) };
   });
   check("device pass receiver gets scoped signer only, no custody",
     received.fid === 4294967999 && received.devicePass &&
@@ -2947,7 +3005,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     received.signerNonExtractable &&
     JSON.stringify(received.scopes) === JSON.stringify([1,2,3,4,5,6]) &&
     !/custodyPriv|entropy/.test(received.storage) &&
-    /did not receive your custody key/.test(received.note),
+    /did not receive your custody key/.test(received.note) &&
+    /Signed in as/.test(received.title) &&
+    received.fullAccess !== "none" && !received.fullAccessOpen &&
+    JSON.stringify(received.primary) === JSON.stringify(["Continue"]),
     JSON.stringify(received));
   check("device pass decision payload has no custody material",
     state.pairingDecision.status === "approved" &&
@@ -2956,6 +3017,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !("entropy" in state.pairingDecision) &&
     !("sealed" in state.pairingDecision),
     JSON.stringify(state.pairingDecision));
+  await pR.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/hyperpass-handoff-success-mobile.png" });
   await ctxR.close(); await ctxS.close();
 }
 { // Encrypted backup file: checksum wrapper, picker import,

@@ -113,6 +113,21 @@ legend{padding:0 6px;color:var(--hp-fg);font-weight:500}
 label.field{display:block;font-weight:500;margin-top:14px}
 .spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--hp-border);border-top-color:currentColor;border-radius:50%;animation:hp-spin .8s linear infinite}
 @keyframes hp-spin{to{transform:rotate(360deg)}}
+button.quiet{background:transparent;border:none;color:var(--hp-muted);font-weight:400;padding:8px}
+button.quiet:hover{background:var(--hp-surface2);filter:none}
+.handoffSteps{margin:16px 0;padding:0;list-style:none;counter-reset:handoff}
+.handoffSteps li{position:relative;padding:0 0 14px 38px;color:var(--hp-muted);line-height:1.45}
+.handoffSteps li b{color:var(--hp-fg);font-weight:500}
+.handoffSteps li::before{counter-increment:handoff;content:counter(handoff);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--hp-surface2);border:1px solid var(--hp-border);color:var(--hp-fg);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600}
+.handoffSteps li.done{opacity:.65}
+.handoffSteps li.done::before{content:"✓";background:var(--hp-ok);border-color:var(--hp-ok);color:#fff}
+.codeBox{background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:16px;padding:18px;margin:16px 0;text-align:center}
+.codeBox .codeLabel{margin:0;color:var(--hp-muted);font-size:13px}
+#devicePassCode{margin:6px 0 0;font-size:38px;font-weight:600;letter-spacing:6px;color:var(--hp-fg)}
+.accountLine{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--hp-surface2);border-radius:14px;padding:12px 14px;margin:14px 0}
+.accountLine b{color:var(--hp-fg);font-weight:500}
+.accountLine span{display:block;color:var(--hp-muted);font-size:13px;margin-top:2px}
+.accountLine button{width:auto;margin:0;padding:6px 8px;flex:none}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -132,16 +147,9 @@ label.field{display:block;font-weight:500;margin-top:14px}
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
 and unlock there, or use your recovery code below.</p>
 <div id="stranded" style="display:none;background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:12px;padding:14px;margin:12px 0">
-<p id="strandedHead"><b>Bring your Hypersnap ID here</b></p>
-<button id="openInBrowser">Open app in Safari</button>
-<button id="copyAppLink" class="secondary">Copy app link</button>
-<button id="bringAccount">Add my account to this device</button>
-<button id="copyPairLink" class="secondary" style="display:none">Copy pairing link</button>
-<div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
-<p id="bringNote"></p>
-<p id="devicePassCode" style="display:none;font-size:32px;font-weight:600;letter-spacing:4px;text-align:center" aria-live="polite"></p>
-<button id="devicePassCancel" class="secondary" style="display:none">Cancel device pass</button>
-<a id="strandedBrowserLink" href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open Hyperpass in your browser instead</a>
+<p id="strandedHead"><b>Passkeys may not work in this app browser</b></p>
+<button id="openInBrowser">Open in Safari</button>
+<button id="copyAppLink" class="quiet">Copy link instead</button>
 </div>
 
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Other ways in</summary>
@@ -172,6 +180,21 @@ and unlock there, or use your recovery code below.</p>
 <p id="seedImportNote" aria-live="polite"></p>
 </div>
 </details>
+</div>
+<div id="stepDevicePass" style="display:none">
+<ol class="handoffSteps">
+<li id="deviceStepShare"><b>Open the approval link</b> on the device that has your Hypersnap ID. Share the link to it, or scan the code below if one is shown.</li>
+<li id="deviceStepCode"><b>Type the code below</b> on that device, then approve. This device gets a scoped guest pass. Your custody key and encrypted backup stay there.</li>
+</ol>
+<div id="bringQr" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
+<button id="copyPairLink">Share approval link</button>
+<div class="codeBox">
+<p class="codeLabel" id="devicePassCodeLabel">Waiting for your other device…</p>
+<p id="devicePassCode" style="display:none" aria-live="polite"></p>
+</div>
+<p id="bringNote" aria-live="polite"></p>
+<button id="devicePassRetry" style="display:none">Try again</button>
+<button id="devicePassCancel" class="quiet">Cancel</button>
 </div>
 <div id="stepRegister" style="display:none">
 <p><b>Step 2 of 4: register</b> (one time)<br>
@@ -257,17 +280,24 @@ account once, then registration continues.</p>
 <p id="backupSkipNote"></p>
 </div>
 <div id="stepPairDone" style="display:none">
-<p><b>You're in.</b><br><span id="pairPasskeyNote">This device has a scoped guest pass. It did not receive your custody key or encrypted backup.</span></p>
+<p><b id="pairDoneTitle">You're in.</b><br><span id="pairPasskeyNote">This device has a scoped guest pass. It did not receive your custody key or encrypted backup.</span></p>
 <button id="pairPasskey" style="display:none">Create a passkey on this device</button>
-<button id="pairContinue" class="secondary">Continue</button>
-<button class="secondary backHome">Later</button>
+<button id="pairContinue">Continue</button>
+<details id="pairFullAccess" style="display:none">
+<summary>Want full access on this device?</summary>
+<p>A guest pass can sign for you, but it cannot attach a passkey or open your encrypted backup. For full access, unlock the encrypted backup here with your synced passkey, recovery code, backup password, or backup file. Then you can create a passkey for this device.</p>
+<button id="pairUnlockBackup" class="secondary">Unlock encrypted backup here</button>
+</details>
 </div>
 <div id="stepPairing" style="display:none">
-<p><b>Allow this device to sign for you?</b></p>
 <p id="pairingInfo"></p>
+<div id="pairingAccount"></div>
+<button id="pairingUnlock" style="display:none">Use my Hypersnap ID</button>
 <div id="pairingDeviceControls" style="display:none">
-<label class="field" for="pairingSas">Code shown on the other device</label>
+<label class="field" for="pairingSas">1. Type the code shown on the other device</label>
 <input id="pairingSas" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">
+<details id="pairingPermissions">
+<summary id="pairingPermissionsSummary">2. Permissions</summary>
 <fieldset><legend>Allow this device to</legend>
 <label class="choice"><input type="checkbox" class="pairingScope" value="cast.publish" checked><span>Post</span></label>
 <label class="choice"><input type="checkbox" class="pairingScope" value="cast.remove" checked><span>Remove posts</span></label>
@@ -279,10 +309,10 @@ account once, then registration continues.</p>
 </fieldset>
 <label class="field" for="pairingDuration">Device pass lasts</label>
 <select id="pairingDuration"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option></select>
+</details>
 </div>
-<button id="pairingApprove">Allow device pass</button>
-<button id="pairingSwitch" class="secondary">Use a different Hypersnap ID</button>
-<button id="pairingDeny" class="secondary">Deny</button>
+<button id="pairingApprove" disabled>Approve device pass</button>
+<button id="pairingDeny" class="quiet">Deny</button>
 <p id="pairingDone" style="display:none;color:var(--hp-ok)"></p>
 </div>
 <div id="stepCast" style="display:none">
@@ -368,10 +398,8 @@ no server record, anyone can re-check it.</p>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 </div>
 <p id="settingsBackupNote" aria-live="polite"></p>
-<p id="devicePassSettingsNote" aria-live="polite"></p>
 <button id="settingsBackupFileShare" class="secondary">Share encrypted backup file</button>
 <button id="settingsBackupFileDownload" class="secondary">Download encrypted backup file</button>
-<div id="qrBox" style="display:none;background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
 <p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys, then paste the whole text here, all three blocks. It stays on this device, sealed to your account.</p>
@@ -396,7 +424,16 @@ no server record, anyone can re-check it.</p>
 <div class="settingsSection"><details id="settingsCustody"><summary>Custody and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
 <button id="settingsSwitch" class="secondary">Switch account</button>
-<button id="showQr" class="secondary">Add another device</button>
+<button id="showQr" class="secondary" aria-expanded="false">Add another device</button>
+<div id="addDeviceBox" style="display:none">
+<ol class="handoffSteps">
+<li><b>On the other device,</b> scan this code. It starts a device pass there.</li>
+<li><b>On this device,</b> scan or open the approval link it shows, type its 6-digit code, and approve.</li>
+</ol>
+<div id="qrBox" style="background:#fff;padding:16px;border-radius:10px;text-align:center;max-width:280px;margin:12px auto"></div>
+<button id="copyDevicePassLink" class="secondary">Copy start link</button>
+<p id="devicePassSettingsNote" aria-live="polite">The other device gets a scoped guest pass. Your custody key and encrypted backup stay here.</p>
+</div>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <p>These belong to the account itself, not this device. Your backup password and recovery code open the encrypted backup. The seed phrase and private key are exports for another wallet or client. You rarely need them.</p>
 <p id="backupStatus"></p>
@@ -449,7 +486,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.21-1845";
+const APP_VERSION = "v2026.12.21-1920";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2636,8 +2673,8 @@ async function handleSdkReqInner() {
 }
 function showStep() {
   const accountMode = location.hash.includes("account=1");
-  const stage = currentPanel === "stepPairDone" && session &&
-      session.devicePass ? "stepPairDone"
+  const stage = currentPanel === "stepPairDone" ? "stepPairDone"
+    : currentPanel === "stepDevicePass" ? "stepDevicePass"
     : currentPanel === "stepPairing" ? "stepPairing"
     : session && !session.fid ? "stepRegister"
     : (switchChooser || (selectChooser && !selectChooserDone)) ? "stepStart"
@@ -2652,7 +2689,7 @@ function showStep() {
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepBackup"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepDevicePass","stepBackup"])
     $(id).style.display = id === stage ? "block" : "none";
   const currentBundle = load();
   const accounts = knownAccounts();
@@ -2714,7 +2751,23 @@ function showStep() {
   const settingsStage = stage === "stepKeys";
   $("authHeadline").style.display = settingsStage ? "none" : "";
   $("authIntro").style.display = settingsStage ? "none" : "";
-  if (sdkReq) {
+  if (stage === "stepDevicePass") {
+    $("authHeadline").textContent = "Bring my ID here";
+    $("authIntro").textContent =
+      "Approve this device from the device that has your Hypersnap ID.";
+  } else if (stage === "stepPairing") {
+    $("authHeadline").textContent = pairingReq &&
+        pairingReq.kind === "device"
+      ? "Approve this device" : "Approve this signer";
+    $("authIntro").textContent = session && session.fid
+      ? "Check the code, then approve. You can revoke this anytime."
+      : "First, choose the Hypersnap ID to approve with.";
+  } else if (stage === "stepPairDone") {
+    $("authHeadline").textContent = "You're in";
+    $("authIntro").textContent = session && session.devicePass
+      ? "This device can sign for your Hypersnap ID."
+      : "Your Hypersnap ID is ready on this device.";
+  } else if (sdkReq) {
     const appName = callerNameFor(sdkReq.app);
     $("authHeadline").textContent = creating
       ? "Create my Hypersnap ID" : "Continue to " + appName;
@@ -2781,7 +2834,8 @@ function showStep() {
   // chooser (account rows say it) or create intent (intro says it).
   $("statusLine").style.display =
     (!session || choosingAny || creating || stage === "stepKeys" ||
-     stage === "stepHome") ? "none" : "";
+     stage === "stepHome" || stage === "stepDevicePass" ||
+     stage === "stepPairing" || stage === "stepPairDone") ? "none" : "";
   $("statusLine").textContent = siteUnlockWait
     ? "Unlock your account to finish. Your permission is already saved."
     : !session ? ""
@@ -2902,15 +2956,20 @@ function renderPasskeyState() {
   }
   const pairBtn = $("pairPasskey"), pairNote = $("pairPasskeyNote"),
     pairContinue = $("pairContinue");
+  const pairFull = $("pairFullAccess");
   if (pairBtn && pairNote && session && session.devicePass) {
-    // Guest pass: no custody here, so no passkey creation step.
+    // Guest pass: no custody here, so attaching a passkey first
+    // requires unlocking the encrypted backup. Say that plainly
+    // behind one optional disclosure; Continue stays primary.
     pairBtn.style.display = "none";
+    if (pairFull) pairFull.style.display = "";
     if (pairContinue) {
       pairContinue.style.display = "";
-      pairContinue.textContent = "Continue";
+      pairContinue.textContent = sdkReq ? "Continue to app" : "Continue";
       pairContinue.className = "";
     }
   } else if (pairBtn && pairNote) {
+    if (pairFull) pairFull.style.display = "none";
     pairBtn.style.display = has ? "none" : "";
     pairNote.textContent = has
       ? "A passkey is already ready for this account."
@@ -4233,9 +4292,7 @@ $("unlock").onclick = () => {
 };
 $("haveElsewhere").onclick = () => {
   $("otherWays").open = false;
-  $("stranded").style.display = "block";
-  $("stranded").scrollIntoView({ behavior: "smooth", block: "center" });
-  $("bringAccount").click();
+  startDevicePass();
 };
 // Account labels: name + avatar from profile reads, cached so the
 // chooser renders instantly next time. Raw FID is never the label.
@@ -5516,8 +5573,12 @@ function showPanel(id) {
       refreshProfile();
     }
   }
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepBackup"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepPairing","stepDevicePass","stepBackup"])
     $(p).style.display = p === id ? "block" : "none";
+  if (id === "stepPairing" && typeof renderPairingState === "function")
+    renderPairingState();
+  if (id === "stepDevicePass" || id === "stepPairing" ||
+      id === "stepPairDone") showStep();
 }
 let pairingReturn = null;
 let bridgeCtx = null;
@@ -5577,6 +5638,45 @@ const PAIRING_SCOPE_WORDS = { "cast.publish": "post",
 const PAIRING_SCOPE_TYPES = { "cast.publish": 1, "cast.remove": 2,
   "reaction.like": 3, "reaction.remove": 4, "link.follow": 5,
   "link.unfollow": 6, "profile.update": 11 };
+function renderPairingPermissionsSummary() {
+  const words = [...document.querySelectorAll(".pairingScope:checked")]
+    .map(x => PAIRING_SCOPE_WORDS[x.value] || x.value);
+  const days = $("pairingDuration").value;
+  $("pairingPermissionsSummary").textContent =
+    "2. Permissions: " + (words.length ? words.join(", ") : "none") +
+    " · " + days + (days === "1" ? " day" : " days");
+}
+function renderPairingState() {
+  if (!pairingReq) return;
+  const signedIn = !!(session && session.fid);
+  const device = pairingReq.kind === "device";
+  $("pairingUnlock").style.display = signedIn ? "none" : "block";
+  $("pairingDeviceControls").style.display =
+    signedIn && device ? "block" : "none";
+  $("pairingApprove").style.display = signedIn ? "block" : "none";
+  $("pairingApprove").textContent = device
+    ? "Approve device pass" : "Approve signer";
+  $("pairingApprove").disabled = device &&
+    $("pairingSas").value.replace(/\D/g, "").length !== 6;
+  const box = $("pairingAccount");
+  box.innerHTML = "";
+  if (signedIn) {
+    box.className = "accountLine";
+    const meta = document.createElement("div");
+    const name = document.createElement("b");
+    name.textContent = "Approving as " + accountName({ fid: session.fid });
+    const fid = document.createElement("span");
+    fid.textContent = "FID " + session.fid;
+    meta.append(name, fid);
+    const sw = document.createElement("button");
+    sw.type = "button"; sw.className = "quiet"; sw.textContent = "Switch";
+    sw.onclick = () => switchAccount();
+    box.append(meta, sw);
+  } else {
+    box.className = "";
+  }
+  renderPairingPermissionsSummary();
+}
 async function approvePairingSigner(id) {
   const r = await relay("/api/pairing-signer/" + id);
   if (r.status !== "pending") { log("pairing request " + r.status); return; }
@@ -5595,21 +5695,21 @@ async function approvePairingSigner(id) {
     const shared = await ecdhShared(kp.privateKey, r.pairingPub);
     pairingReq.sas = await pairCode(shared, id);
     $("pairingInfo").textContent =
-      "Give this device a scoped guest pass for your Hypersnap ID. " +
-      "Type the 6-digit code shown on that device, choose what it may do, " +
-      "and approve. Your custody key and encrypted backup stay here.";
-    $("pairingDeviceControls").style.display = "block";
+      "That device gets a scoped guest pass. Your custody key and " +
+      "encrypted backup stay here.";
     $("pairingDuration").value = String(r.durationDays || 30);
     for (const box of document.querySelectorAll(".pairingScope"))
       box.checked = r.scopes.includes(box.value);
   } else {
-    $("pairingDeviceControls").style.display = "none";
     $("pairingInfo").textContent = callerNameFor(r.app) + " on " + ctx +
       " wants to " + r.scopes.map(x => PAIRING_SCOPE_WORDS[x] || x).join(", ") +
       " with your Hypersnap ID, for 7 days. The signer key lives " +
       "only in that requesting app.";
   }
+  renderPairingState();
   showPanel("stepPairing");
+  if (session && session.fid && r.kind === "device")
+    $("pairingSas").focus();
 }
 $("pairingApprove").onclick = async () => { try { await pairingApproveInner(); } catch (e) { log("pairing approve failed: " + e.message); $("pairingDone").style.display = "block"; $("pairingDone").textContent = "Approve failed: " + e.message; } };
 async function pairingFreshSigner(why) {
@@ -5633,7 +5733,7 @@ async function pairingFreshSigner(why) {
 }
 async function pairingApproveInner() {
   if (!pairingReq) return;
-  if (!session || !session.fid) { log("unlock your account first"); showPanel("stepStart"); return; }
+  if (!session || !session.fid) { log("unlock your account first"); renderPairingState(); showPanel("stepPairing"); return; }
   let approveScopes = pairingReq.scopes;
   let approveDays = pairingReq.durationDays || 7;
   if (pairingReq.kind === "device") {
@@ -5728,7 +5828,17 @@ async function pairingApproveInner() {
   if (bridgeCtx) bridgeResult(true, session.fid);
   else pairingRedirect("approved", session.fid);
 };
-$("pairingSwitch").onclick = () => { switchAccount(); };
+$("pairingUnlock").onclick = () => {
+  // One known account: passkey immediately. Several: chooser.
+  // pairingReq is retained; setSession returns here after unlock.
+  if (knownAccounts().length === 1) unlockWithPasskey();
+  else switchAccount();
+};
+$("pairingSas").addEventListener("input", renderPairingState);
+$("pairingDuration").addEventListener("change",
+  renderPairingPermissionsSummary);
+for (const box of document.querySelectorAll(".pairingScope"))
+  box.addEventListener("change", renderPairingPermissionsSummary);
 $("pairingDeny").onclick = async () => {
   if (!pairingReq) return;
   await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
@@ -5780,6 +5890,17 @@ $("pairPasskey").onclick = async () => {
 $("pairContinue").onclick = () => {
   if (sdkReq) { sdkHandling = false; handleSdkReq(); }
   else showPanel("stepHome");
+};
+$("pairUnlockBackup").onclick = () => {
+  // Full access means unlocking the encrypted backup here; only
+  // then can a passkey attach to this device. Guest pass remains
+  // saved if they back out.
+  switchAccount();
+  $("otherWays").open = true;
+  $("startHint").textContent =
+    "Unlock your encrypted backup with your synced passkey, recovery " +
+    "code, backup password, or backup file. Then create a passkey " +
+    "for this device in Settings.";
 };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
 $("returnIndex").onclick = () => {
@@ -6330,13 +6451,18 @@ $("copyAppLink").onclick = async () => {
 let devicePassRun = 0;
 async function startDevicePass() {
   const run = ++devicePassRun;
-  const btn = $("bringAccount"), note = $("bringNote");
+  const note = $("bringNote");
   try {
-    $("stranded").style.display = "block";
-    btn.disabled = true;
-    btn.textContent = "Making a device pass…";
-    $("devicePassCode").style.display = "none";
+    showPanel("stepDevicePass");
+    $("deviceStepShare").className = "";
+    $("deviceStepCode").className = "";
+    $("bringQr").style.display = "none";
+    $("copyPairLink").style.display = "none";
+    $("devicePassRetry").style.display = "none";
     $("devicePassCancel").style.display = "block";
+    $("devicePassCode").style.display = "none";
+    $("devicePassCodeLabel").textContent = "Making your approval link…";
+    note.textContent = "";
     // Receiver-first: this device mints its own non-extractable
     // signer. Only its public key and an ephemeral ECDH public key
     // leave the device. Approving device signs KEY_ADD; custody and
@@ -6365,13 +6491,9 @@ async function startDevicePass() {
       $("bringQr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
       $("bringQr").style.display = "block";
     }
-    for (const id of ["openInBrowser", "copyAppLink", "strandedBrowserLink"])
-      $(id).style.display = "none";
-    btn.textContent = "Waiting for your other device…";
-    note.innerHTML = "Open the approval link on the device that has your " +
-      "Hypersnap ID, or scan this code with it. Stay here. This device " +
-      "gets a scoped guest pass only; your custody key stays there. " +
-      "Expires in 5 minutes.";
+    $("devicePassCodeLabel").textContent =
+      "Waiting for your other device…";
+    note.textContent = "Stay on this screen. The link expires in 5 minutes.";
     const cp = $("copyPairLink"); cp.style.display = "block";
     cp.textContent = navigator.share && ownScreen
       ? "Share approval link" : "Copy approval link";
@@ -6398,8 +6520,11 @@ async function startDevicePass() {
         const code = await pairCode(shared, req.id);
         $("devicePassCode").textContent = code;
         $("devicePassCode").style.display = "block";
-        note.innerHTML = "Your other device is here. Type this code there " +
-          "only if you started this device pass.";
+        $("devicePassCodeLabel").textContent =
+          "Type this code on your other device";
+        $("deviceStepShare").className = "done";
+        note.textContent =
+          "Only type it if you started this device pass just now.";
       }
       if (st.status === "denied" || st.status === "expired" ||
           st.status === "fresh-signer") {
@@ -6427,14 +6552,15 @@ async function startDevicePass() {
         "device pass");
       log("device pass approved for FID " + st.fid +
         "; no custody or encrypted backup received");
+      const scopeWords = (st.scopes || [])
+        .map(x => PAIRING_SCOPE_WORDS[x] || x).join(", ");
+      $("pairDoneTitle").textContent =
+        "Signed in as " + accountName({ fid: st.fid }) + ".";
       $("pairPasskeyNote").textContent =
-        "This device has a " + days + "-day scoped guest pass for FID " +
-        st.fid + ". It did not receive your custody key or encrypted " +
-        "backup. Use your synced passkey, recovery code, or encrypted " +
-        "backup file for full account access.";
-      $("pairPasskey").style.display = "none";
-      $("pairContinue").style.display = "block";
-      $("pairContinue").textContent = sdkReq ? "Continue to app" : "Continue";
+        "Guest pass for " + days + (days === 1 ? " day" : " days") +
+        (scopeWords ? ": " + scopeWords + "." : ".") +
+        " This device did not receive your custody key or encrypted backup.";
+      $("pairFullAccess").open = false;
       showPanel("stepPairDone");
       return;
     }
@@ -6444,38 +6570,40 @@ async function startDevicePass() {
     }
   } catch (e) {
     if (run === devicePassRun) {
+      $("devicePassCodeLabel").textContent = "Device pass stopped";
+      $("devicePassCode").style.display = "none";
       note.textContent = e.message;
+      $("copyPairLink").style.display = "none";
+      $("bringQr").style.display = "none";
+      $("devicePassRetry").style.display = "block";
+      $("devicePassCancel").textContent = "Back";
       log("device pass failed: " + e.message);
-    }
-  } finally {
-    if (run === devicePassRun) {
-      btn.disabled = false;
-      btn.textContent = "Add my account to this device";
-      $("devicePassCancel").style.display = "none";
     }
   }
 }
-$("bringAccount").onclick = startDevicePass;
+$("devicePassRetry").onclick = startDevicePass;
 $("devicePassCancel").onclick = () => {
   devicePassRun++;
-  $("bringAccount").disabled = false;
-  $("bringAccount").textContent = "Add my account to this device";
-  $("devicePassCancel").style.display = "none";
-  $("devicePassCode").style.display = "none";
-  $("bringNote").textContent = "Device pass cancelled. Nothing was granted.";
+  $("devicePassCancel").textContent = "Cancel";
+  showPanel("stepStart"); showStep();
 };
-$("showQr").onclick = async () => {
+$("showQr").onclick = () => {
   // Sender door is instructions only. Receiver starts, then this
   // device scans/opens the receiver approval link and types its SAS.
+  const box = $("addDeviceBox");
+  const open = box.style.display === "none";
+  box.style.display = open ? "block" : "none";
+  $("showQr").setAttribute("aria-expanded", String(open));
+  if (!open) return;
   const url = location.origin + location.pathname + "#device-pass";
   const qr = qrcode(0, "M"); qr.addData(url); qr.make();
   $("qrBox").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
-  $("qrBox").style.display = "block";
-  $("devicePassSettingsNote").textContent =
-    "On the other device, open this code or link and start a device pass. " +
-    "Then scan its approval code with this device, type the 6-digit code " +
-    "shown there, choose permissions, and approve. Custody stays here.";
-  try { await navigator.clipboard.writeText(url); } catch (e) {}
+  $("copyDevicePassLink").textContent = "Copy start link";
+  $("copyDevicePassLink").onclick = async () => {
+    try { await navigator.clipboard.writeText(url);
+      $("copyDevicePassLink").textContent = "Start link copied"; }
+    catch (e) { $("copyDevicePassLink").textContent = url; }
+  };
 };
 
 $("reverify").onclick = () => {
@@ -6546,16 +6674,19 @@ try {
 readPendingCast();
 if (location.hash === "#device-pass") {
   history.replaceState(null, "", location.pathname);
-  $("stranded").style.display = "block";
   setTimeout(() => startDevicePass(), 100);
 }
 if (location.hash.startsWith("#pair=") ||
     location.hash.startsWith("#pair-approve=")) {
   history.replaceState(null, "", location.pathname);
-  $("stranded").style.display = "block";
+  showPanel("stepDevicePass");
+  $("devicePassCodeLabel").textContent = "That link is out of date";
+  $("copyPairLink").style.display = "none";
+  $("devicePassRetry").style.display = "block";
+  $("devicePassRetry").textContent = "Start a device pass";
   $("bringNote").textContent =
-    "That old pairing link no longer works. Start a device pass here; " +
-    "your custody key will stay on the approving device.";
+    "Start a device pass here. Your custody key will stay on the " +
+    "approving device.";
 }
 (async () => {
   await migratePlaintextSigners();
