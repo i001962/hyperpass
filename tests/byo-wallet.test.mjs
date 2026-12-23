@@ -729,30 +729,27 @@ fs.mkdirSync(shotDir, { recursive: true });
     back.ok && back.s.fid === FID &&
     state.submits.length === submitsBeforeSwitchBack,
     back.err || JSON.stringify(back.s));
-  // Different app, same origin: consent explains per-app binding
-  // instead of looking like a repeat ask. Cancel mints nothing.
+  // Renamed app id, same origin: same site, covering guest pass
+  // reuses silently. Re-asking here was Kevin's Dec 23 switch
+  // re-ask across many accounts after a site republish renamed
+  // the app id. (A truly different origin/browser still consents
+  // with the per-app/browser explanation.)
   const dp = page.evaluate(() => Hyperpass.connectWallet({
-    app: "byo-other-app", appName: "Other App",
+    app: "byo-renamed-app", appName: "Renamed App",
     scopes: ["cast.publish"], forceSwitch: true })
     .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
   await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
   await page.click("#hp-byo-w0");
   await page.waitForSelector("#hp-byo-acct1", { timeout: 10000 });
-  await page.click("#hp-byo-acct1");
-  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
-  const otherConsent = await page.evaluate(() =>
+  const renamedPicker = await page.evaluate(() =>
     document.querySelector("[role=dialog]").textContent);
-  check("different app consent explains per-app/browser binding",
-    /no reusable guest pass for Other App/.test(otherConsent) &&
-    /per app and per browser/.test(otherConsent) &&
-    /cannot be reused here/.test(otherConsent), otherConsent);
-  await page.screenshot({ path: path.join(shotDir,
-    "byo-consent-different-app.png") });
-  await page.click("#hp-byo-cancel");
-  const cancelledOther = await dp;
-  check("different app cancel mints nothing",
-    !cancelledOther.ok &&
-    state.submits.length === submitsBeforeSwitchBack);
+  await page.click("#hp-byo-acct1");
+  const renamed = await dp;
+  check("renamed app same origin: covering signer silent, no KEY_ADD",
+    renamed.ok && renamed.s.fid === FID &&
+    /already allowed here, no approval needed/.test(renamedPicker) &&
+    state.submits.length === submitsBeforeSwitchBack,
+    renamed.err || renamedPicker);
   await ctx.close();
 }
 
@@ -1106,6 +1103,200 @@ fs.mkdirSync(shotDir, { recursive: true });
   check("forget removes remembered row and session",
     forgotten.remembered.length === 0 && !forgotten.wallet,
     JSON.stringify(forgotten));
+  await ctx.close();
+}
+
+
+// ---- Kevin Dec 23: pill Disconnect + many-account switch ----
+// Three wallet accounts granted the same app/browser. Pill menu
+// Disconnect must clear every surface, keep remembered rows, and
+// never auto-reconnect. Switching among the three must be silent:
+// no consent, no wallet prompt, no duplicate KEY_ADD. A renamed
+// app id on the same origin reuses too. Only a genuinely new
+// scope consents, covered scopes Already allowed.
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.lookupMode = "native"; state.custodyFids = {};
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  const accounts = [
+    { priv: "11", fid: "4294967999" },
+    { priv: "22", fid: "4294968000" },
+    { priv: "33", fid: "4294968001" },
+  ];
+  await page.evaluate(async origin => {
+    for (const src of ["/auth-crypto.js", "/hypersnap.js"]) {
+      await new Promise((resolve, reject) => {
+        const el = document.createElement("script");
+        el.src = origin + src; el.onload = resolve;
+        el.onerror = reject; document.head.appendChild(el);
+      });
+    }
+  }, base);
+  for (const a of accounts) {
+    a.custody = await page.evaluate(async ({ origin, priv, fid }) => {
+      const custody = HSAuth.custodyAddress(
+        HSAuth.unhex(priv.repeat(32)));
+      await fetch(origin + "/test/custody-fid", { method: "POST",
+        body: JSON.stringify({ custody, fid }) });
+      window.__mockCustodyPriv = priv.repeat(32);
+      window.__mockAccounts = [custody];
+      return custody;
+    }, { origin: base, priv: a.priv, fid: a.fid });
+    const gp = page.evaluate(() => Hyperpass.connectWallet({
+      app: "byo-many", appName: "Many Accounts",
+      scopes: ["cast.publish", "reaction.like"],
+      forceSwitch: true, durationDays: 30 })
+      .then(s => ({ ok: true, s }),
+        e => ({ ok: false, err: e.message })));
+    await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+    await page.click("#hp-byo-w0");
+    await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+    await page.click("#hp-byo-allow");
+    const granted = await gp;
+    check("many-account grant " + a.fid,
+      granted.ok && granted.s.fid === a.fid, granted.err || "");
+  }
+  await page.evaluate(() => {
+    const mount = document.createElement("div");
+    mount.id = "many-btn";
+    document.body.insertBefore(mount, document.body.firstChild);
+    Hyperpass.button({ el: mount, app: "byo-many",
+      appName: "Many Accounts",
+      scopes: ["cast.publish", "reaction.like"] });
+  });
+  await page.waitForFunction(() =>
+    /Wallet User/.test(document.querySelector("#many-btn").textContent));
+  // Open the ID pill menu and click Disconnect, exactly as Kevin did.
+  await page.evaluate(() => {
+    document.querySelector("#many-btn").scrollIntoView();
+    document.querySelector("#many-btn button").click();
+  });
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("#many-btn button")]
+      .some(b => b.textContent.trim() === "Disconnect" &&
+        b.offsetParent !== null));
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-pill-menu-mobile.png") });
+  await page.evaluate(() =>
+    [...document.querySelectorAll("#many-btn button")]
+      .find(b => b.textContent.trim() === "Disconnect").click());
+  await page.waitForFunction(() => !Hyperpass.session() &&
+    /Sign into Hypersnap/.test(
+      document.querySelector("#many-btn").textContent));
+  const pillCleared = await page.evaluate(() => ({
+    session: Hyperpass.session(),
+    wallet: Hyperpass.walletSession("byo-many"),
+    button: document.querySelector("#many-btn").textContent,
+    remembered: Hyperpass.rememberedWalletAccounts("byo-many")
+      .map(x => x.fid).sort(),
+  }));
+  check("pill Disconnect clears session, remembered rows stay",
+    !pillCleared.session && !pillCleared.wallet &&
+    /Sign into Hypersnap/.test(pillCleared.button) &&
+    JSON.stringify(pillCleared.remembered) ===
+      JSON.stringify(accounts.map(a => a.fid).sort()),
+    JSON.stringify(pillCleared));
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-pill-disconnected-mobile.png") });
+  // Reload: no auto-reconnect.
+  await page.reload();
+  await page.evaluate(origin => {
+    Hyperpass.configure({ origin, hypersnapNodes: [origin],
+      authHash: null });
+  }, base);
+  const afterReload = await page.evaluate(() => ({
+    session: Hyperpass.session(),
+    remembered: Hyperpass.rememberedWalletAccounts("byo-many").length,
+  }));
+  check("disconnect survives reload, no auto-reconnect",
+    !afterReload.session && afterReload.remembered === 3,
+    JSON.stringify(afterReload));
+  // No-prompt connect after disconnect must not silently resurrect;
+  // it shows the chooser. Picking a row reconnects silent.
+  const callsBefore = (await page.evaluate(() =>
+    window.__walletCalls)).length;
+  const submitsBefore = state.submits.length;
+  const pickRow = async fid => {
+    const cp = page.evaluate(() => Hyperpass.connect({
+      app: "byo-many", appName: "Many Accounts",
+      scopes: ["cast.publish", "reaction.like"],
+      prompt: "select_account", placement: "modal" })
+      .then(s => ({ ok: true, s }),
+        e => ({ ok: false, err: e.message })));
+    await page.waitForFunction(() =>
+      document.querySelectorAll("iframe").length >= 2, null,
+      { timeout: 10000 });
+    const frames = page.frames().filter(f => f !== page.mainFrame());
+    const frame = frames[frames.length - 1];
+    await frame.waitForSelector("[data-wallet-fid='" + fid + "']",
+      { timeout: 10000 });
+    const rows = await frame.evaluate(() =>
+      [...document.querySelectorAll("[data-wallet-fid]")]
+        .map(b => b.getAttribute("data-wallet-fid")));
+    await frame.click("[data-wallet-fid='" + fid + "']");
+    return { out: await cp, rows };
+  };
+  const first = await pickRow(accounts[0].fid);
+  check("chooser lists all many accounts, row reconnect silent",
+    first.out.ok && first.out.s.fid === accounts[0].fid &&
+    accounts.every(a => first.rows.includes(a.fid)),
+    first.out.err || first.rows.join(","));
+  for (const a of [accounts[1], accounts[2], accounts[0]]) {
+    const switched = await pickRow(a.fid);
+    check("switch to " + a.fid + " silent, no consent/KEY_ADD",
+      switched.out.ok && switched.out.s.fid === a.fid &&
+      state.submits.length === submitsBefore &&
+      (await page.evaluate(() => window.__walletCalls)).length ===
+        callsBefore,
+      switched.out.err || "");
+  }
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-many-switch-mobile.png") });
+  // Renamed app id, same origin: silent reuse + rows still listed.
+  const renamed = await page.evaluate(({ fid, custody }) =>
+    Hyperpass.connectWallet({ app: "byo-many-renamed",
+      appName: "Many Renamed",
+      scopes: ["cast.publish", "reaction.like"],
+      expectedFid: fid, expectedCustody: custody })
+      .then(s => ({ ok: true, s }),
+        e => ({ ok: false, err: e.message })),
+    { fid: accounts[1].fid, custody: accounts[1].custody });
+  const renamedRows = await page.evaluate(() =>
+    Hyperpass.rememberedWalletAccounts("byo-many-renamed").length);
+  check("renamed app id reuses covering signer silent",
+    renamed.ok && renamed.s.fid === accounts[1].fid &&
+    renamedRows === 3 &&
+    state.submits.length === submitsBefore &&
+    (await page.evaluate(() => window.__walletCalls)).length ===
+      callsBefore,
+    renamed.err || "rows=" + renamedRows);
+  // Genuinely new scope: covered Already allowed, cancel mints 0.
+  await page.evaluate(custody => {
+    window.__mockCustodyPriv = "22".repeat(32);
+    window.__mockAccounts = [custody];
+  }, accounts[1].custody);
+  const wp = page.evaluate(({ fid, custody }) =>
+    Hyperpass.connectWallet({ app: "byo-many",
+      appName: "Many Accounts",
+      scopes: ["cast.publish", "reaction.like", "link.follow"],
+      expectedFid: fid, expectedCustody: custody,
+      forceSwitch: true })
+      .then(s => ({ ok: true, s }),
+        e => ({ ok: false, err: e.message })),
+    { fid: accounts[1].fid, custody: accounts[1].custody });
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  const widerText = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("new scope only: covered scopes Already allowed",
+    /Already allowed/.test(widerText) &&
+    /Follow accounts for you/.test(widerText), widerText);
+  await page.click("#hp-byo-cancel");
+  const widerOut = await wp;
+  check("new scope cancel mints nothing",
+    !widerOut.ok && state.submits.length === submitsBefore,
+    widerOut.err || "");
   await ctx.close();
 }
 

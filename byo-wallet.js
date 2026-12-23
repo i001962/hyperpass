@@ -99,6 +99,26 @@
   // deletes row + signer; Revoke deletes signer + permission on the
   // network but keeps the row, so reconnect asks the wallet again.
   // No passkey is created at any point in the wallet flow.
+  function readAllRemembered() {
+    const out = [], seen = new Set();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (!key.startsWith("hyperpass-byo-remembered:")) continue;
+        const list = JSON.parse(localStorage.getItem(key) || "[]");
+        if (!Array.isArray(list)) continue;
+        for (const x of list) {
+          if (!x || !x.fid || !x.custody) continue;
+          const k = String(x.fid) + "|" +
+            String(x.custody).toLowerCase();
+          if (seen.has(k)) continue;
+          seen.add(k); out.push(x);
+        }
+      }
+    } catch (e) {}
+    return out.sort((a, b) =>
+      (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  }
   function readRemembered(app) {
     try {
       const list = JSON.parse(localStorage.getItem(
@@ -593,7 +613,7 @@
     const localRecs = await listSigners();
     for (const c of candidates) {
       c.reusable = !!(c.found && c.found.fid && localRecs.some(rec =>
-        rec && rec.app === app &&
+        rec &&
         String(rec.fid) === String(c.found.fid) && rec.privateKey &&
         rec.exp > Date.now() && scopesCovered(rec.scopes, scopes)));
     }
@@ -786,15 +806,20 @@
   // Revoked/expired signers prove nothing and are removed locally.
   async function existingSignerState(app, fid, custody, scopes, cfg) {
     const node = makeNode(cfg);
+    // Same browser origin, renamed app id: still this site's
+    // guest pass. Signer key lives in this origin's IndexedDB and
+    // KEY_ADD scopes bind it; app id is a label the same origin
+    // script could always replay. Exact app matches sort first.
     const candidates = (await listSigners()).filter(rec =>
-      rec && rec.app === app && String(rec.fid) === String(fid) &&
+      rec && String(rec.fid) === String(fid) &&
       rec.privateKey && rec.exp > Date.now() &&
       (!scopes.length ||
         scopes.some(scope => scopeCovered(rec.scopes, scope))))
       .sort((a, b) => {
         const cover = rec => scopes.filter(scope =>
           scopeCovered(rec.scopes, scope)).length;
-        return cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
+        return (b.app === app) - (a.app === app) ||
+          cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
       });
     let onchain = null;
     try { onchain = (await node.signers(fid)).signers; }
@@ -809,7 +834,7 @@
       if (onchain && !fresh &&
           (!hit || (hit.expiresAt &&
             hit.expiresAt * 1000 <= Date.now()))) {
-        await deleteSigner(app, rec.fid, rec.pub);
+        await deleteSigner(rec.app || app, rec.fid, rec.pub);
         const rem = readRemembered(app).find(x =>
           String(x.fid) === String(rec.fid));
         if (rem && rem.signerPub === rec.pub)
@@ -1102,7 +1127,7 @@
         // different identity is active or several FIDs have signer
         // records here; account choice was already made when the
         // row was remembered, and Switch remains explicit.
-        const remembered = readRemembered(opts.app).filter(x =>
+        const remembered = readAllRemembered().filter(x =>
           scopesCovered(x.scopes, scopes) &&
           (!x.expiresAt || x.expiresAt > Date.now()));
         for (const rem of remembered) {
@@ -1112,7 +1137,7 @@
         }
         if (!state || !state.covering) {
           const records = (await listSigners()).filter(rec =>
-            rec && rec.app === opts.app &&
+            rec &&
             String(rec.fid) !== "pending" && rec.privateKey &&
             rec.exp > Date.now() && scopesCovered(rec.scopes, scopes))
             .sort((a, b) => (b.issuedAt || b.createdAt || 0) -
@@ -1305,26 +1330,55 @@
     // chooser. Forget (below) and Revoke are the explicit deletes.
     disconnectWallet: async (app, knownSess) => {
       app = app || location.hostname;
-      const sess = readSession(app) || knownSess;
-      const pending = readPending(app);
+      // Pill Disconnect clears jars synchronously and runs this
+      // cleanup in the background with the disconnected session.
+      // If a fast reconnect stored a new session/pending intent,
+      // deleting it would disconnect the user again; only clear
+      // state that is still the old one.
+      const current = readSession(app);
+      const stale = knownSess && current &&
+        (current.signerPub !== knownSess.signerPub ||
+         (current.connectedAt || 0) > (knownSess.connectedAt || 0));
+      const sess = stale ? knownSess : (current || knownSess);
       if (sess) rememberWallet({ ...sess, app });
-      if (pending) await deleteSigner(app, "pending",
-        pending.signerPub);
-      writeSession(app, null);
-      writePending(app, null);
+      const pending = readPending(app);
+      if (pending && (!knownSess ||
+          pending.signerPub === knownSess.signerPub ||
+          (pending.at || 0) <= (knownSess.connectedAt || 0))) {
+        await deleteSigner(app, "pending", pending.signerPub);
+        const nowPending = readPending(app);
+        if (nowPending &&
+            nowPending.signerPub === pending.signerPub)
+          writePending(app, null);
+      }
+      const now = readSession(app);
+      if (!stale && (!now || !knownSess ||
+          now.signerPub === knownSess.signerPub))
+        writeSession(app, null);
     },
     forgetWallet: async (app, knownSess) => {
       app = app || location.hostname;
       const sess = readSession(app) || knownSess;
       const fid = sess && sess.fid;
+      // Forget means this device, every app-id label on this
+      // origin: signer keys + remembered rows for the account.
       const records = (await listSigners()).filter(rec => rec &&
-        rec.app === app && fid && String(rec.fid) === String(fid));
+        fid && String(rec.fid) === String(fid));
       for (const rec of records)
-        await deleteSigner(app, rec.fid, rec.pub);
+        await deleteSigner(rec.app || app, rec.fid, rec.pub);
       if (sess && sess.signerPub)
-        await deleteSigner(app, sess.fid, sess.signerPub);
-      writeRemembered(app, readRemembered(app).filter(x =>
-        !fid || String(x.fid) !== String(fid)));
+        await deleteSigner(sess.app || app, sess.fid, sess.signerPub);
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i) || "";
+          if (!key.startsWith("hyperpass-byo-remembered:")) continue;
+          const list = JSON.parse(localStorage.getItem(key) || "[]")
+            .filter(x => !fid || String(x.fid) !== String(fid));
+          if (list.length) localStorage.setItem(key,
+            JSON.stringify(list));
+          else localStorage.removeItem(key);
+        }
+      } catch (e) {}
       if (!sess || !readSession(app) ||
           String(readSession(app).fid) === String(fid))
         writeSession(app, null);

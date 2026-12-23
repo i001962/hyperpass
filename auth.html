@@ -602,7 +602,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-0855";
+const APP_VERSION = "v2026.12.23-0914";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -693,6 +693,32 @@ function rememberedWalletAccounts() {
       handle: typeof x.handle === "string" ? x.handle.slice(0, 80) : null,
       pfp: typeof x.pfp === "string" && /^https:\/\//.test(x.pfp)
         ? x.pfp.slice(0, 512) : null,
+      expiresAt: Number(x.expiresAt) || 0,
+      lastUsedAt: Number(x.lastUsedAt) || 0 });
+  }
+  return out.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+}
+// Remembered passkey identities arrive from the SDK the same way:
+// app-origin rows for accounts this app/browser already granted.
+// Auth-origin partitioned storage can lose hp-accounts, but the
+// chooser must still list every account the user switches between,
+// and each row's sealed leaf (sent separately) proves its grant.
+function rememberedIdentities() {
+  const raw = sdkReq && Array.isArray(sdkReq.rememberedIdentities)
+    ? sdkReq.rememberedIdentities : [];
+  const seen = new Set(), out = [];
+  for (const x of raw.slice(0, 12)) {
+    if (!x || !/^\d+$/.test(String(x.fid || "")) ||
+        !/^0x[0-9a-fA-F]{40}$/.test(String(x.custody || ""))) continue;
+    const key = String(x.fid) + "|" + String(x.custody).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ fid: String(x.fid),
+      custody: String(x.custody).toLowerCase(),
+      name: typeof x.name === "string" ? x.name.slice(0, 80) : null,
+      pfp: typeof x.pfp === "string" && /^https:\/\//.test(x.pfp)
+        ? x.pfp.slice(0, 512) : null,
+      scopes: Array.isArray(x.scopes) ? x.scopes.slice(0, 16) : [],
       expiresAt: Number(x.expiresAt) || 0,
       lastUsedAt: Number(x.lastUsedAt) || 0 });
   }
@@ -1413,12 +1439,15 @@ async function vaultSigner(app, scope) {
   // the grants/session jars were partitioned away, so a covered
   // action signs silently instead of escalating to a consent modal.
   // With no session, only an unambiguous single account is adopted.
+  // Same proven origin, renamed app id: still this site's signer.
+  // Exact app matches sort first; origin + custody + scope bind.
   const candidates = records.filter(v =>
     v.kind === "app" && !v.pending &&
-    v.origin === callerOrigin() && v.app === app &&
+    v.origin === callerOrigin() &&
     v.exp > Date.now() && scopeCovered(v.scopes, scope) &&
     (!session || !session.custody || v.custody === session.custody))
-    .sort((a, b) => (b.exp || 0) - (a.exp || 0));
+    .sort((a, b) => (b.app === app) - (a.app === app) ||
+      (b.exp || 0) - (a.exp || 0));
   const accounts = [...new Set(candidates.map(v => v.custody))];
   if (!session && accounts.length !== 1) return null;
   for (const found of candidates) {
@@ -1742,8 +1771,10 @@ async function sealAppSigner(signer, app, vaultPubB64) {
   } catch (e) { return null; }
 }
 let vaultReason = "";
-async function openSealedAppSigner(app, scope) {
-  const sealed = sdkReq && sdkReq.sealedAppSigner;
+async function openSealedAppSigner(app, scope, leafOverride, leafApp) {
+  const sealed = leafOverride || (sdkReq && sdkReq.sealedAppSigner);
+  const sealedApp = leafApp || (sdkReq && sdkReq.sealedAppSignerApp) ||
+    app;
   if (!sealed || !sealed.sealed || !sealed.pub) { vaultReason = "no-sealed-signer"; log("vault: no sealed signer in request"); return null; }
   try {
     const kp = await vaultKeyPair();
@@ -1754,12 +1785,25 @@ async function openSealedAppSigner(app, scope) {
       data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed,
         "vault:v2:" + app + "|" + callerOrigin())));
     } catch (e) {
+      // App-id rename on the same proven origin: the leaf was
+      // sealed under the old app id. Same origin script could
+      // always ask with the old id, so app id is not the security
+      // boundary here; origin + scopes + signer liveness are.
+      if (sealedApp && sealedApp !== app) {
+        try {
+          data = JSON.parse(A.dec.decode(await A.open(key,
+            sealed.sealed,
+            "vault:v2:" + sealedApp + "|" + callerOrigin())));
+        } catch (e2) { data = null; }
+      }
+      if (!data) {
       // Legacy leaf (pre-origin-binding AAD). Still opened so existing
       // users are not stranded, but the origin check below is strict:
       // a legacy leaf sealed for another origin, or for "unknown",
       // no longer replays silently; it falls to one consent connect
       // which re-seals as v2.
       data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed, "vault:" + app)));
+      }
     }
     // Origin binding: the leaf must name the origin proven by the
     // host hello (or, for sandboxed frames, the referrer). Unknown
@@ -1768,7 +1812,7 @@ async function openSealedAppSigner(app, scope) {
     // No session-custody check: the iframe jar may hold a session for
     // a different account than the sealed signer (account switch).
     // vaultSigner adopts the sealed fid/custody as the session.
-    if (data.app !== app ||
+    if ((data.app !== app && data.app !== sealedApp) ||
         callerOrigin() === "unknown" || data.origin !== callerOrigin() ||
         data.exp < Date.now() ||
         (scope && !scopeCovered(data.scopes, scope))) {
@@ -2532,9 +2576,30 @@ async function handleSdkReqInner() {
     // existing permission: heal from it instead of minting a fresh
     // app signer and waiting out the network limit for nothing.
     let leafSigner = null;
-    if (sdkReq.sealedAppSigner && sdkReq.prompt !== "create_account" &&
+    if ((sdkReq.sealedAppSigner ||
+        (Array.isArray(sdkReq.sealedAppSigners) &&
+         sdkReq.sealedAppSigners.length)) &&
+        sdkReq.prompt !== "create_account" &&
         !switchChooser && !selectChooser) {
-      const leaf = await openSealedAppSigner(app, null);
+      // Per-account leaves first: after an explicit account pick,
+      // only that account's leaf may prove its grant. With no
+      // session yet, only the latest identity's leaf may adopt.
+      let leaf = null;
+      const leaves = Array.isArray(sdkReq.sealedAppSigners)
+        ? sdkReq.sealedAppSigners : [];
+      const mine = session && session.fid
+        ? leaves.filter(x => x && String(x.fid) ===
+            String(session.fid))
+        : [];
+      for (const entry of mine) {
+        leaf = await openSealedAppSigner(app, null, entry.leaf,
+          entry.app);
+        if (leaf) break;
+      }
+      if (!leaf && sdkReq.sealedAppSigner &&
+          (!session || !session.fid ||
+           !mine.length))
+        leaf = await openSealedAppSigner(app, null);
       if (leaf && leaf.scopes.length &&
           (!sdkReq.prompt ||
            (session && String(session.fid) === String(leaf.fid)))) {
@@ -2602,16 +2667,19 @@ async function handleSdkReqInner() {
       cacheKey = rec.ref;
     } else {
       await migratePlaintextSigners();
+      // Same proven origin + custody, renamed app id: the signer
+      // this account already granted this site. Exact app first.
       const candidates = (await listSignerRecords()).filter(v =>
         v.kind === "app" && !v.pending &&
         v.custody === session.custody && v.origin === callerOrigin() &&
-        v.app === app && (v.scopes || []).length &&
+        (v.scopes || []).length &&
         (!hsScopesReq.length ||
           hsScopesReq.some(x => scopeCovered(v.scopes, x))))
         .sort((a, b) => {
           const cover = v => hsScopesReq.filter(x =>
             scopeCovered(v.scopes, x)).length;
-          return cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
+          return (b.app === app) - (a.app === app) ||
+            cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
         });
       for (const rec of candidates) {
         if (!(rec.exp > Date.now())) {
@@ -2685,7 +2753,7 @@ async function handleSdkReqInner() {
       const rec = (await listSignerRecords()).find(v =>
         v.kind === "app" && v.pending &&
         v.custody === session.custody && v.origin === callerOrigin() &&
-        v.app === app && scopesCovered(v.scopes, hsScopesReq));
+        scopesCovered(v.scopes, hsScopesReq));
       if (rec) pendingResume = { ...signerRecordMeta(rec),
         privateKey: rec.privateKey, publicKey: rec.publicKey,
         key: rec.ref, signerRef: rec.ref };
@@ -4986,7 +5054,13 @@ function routePasskeyToRecovery(expectedCustody, rec, reason) {
   sdkReady();
   return false;
 }
-async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
+async function unlockWithPasskey(onlyCredentialId, strict,
+    expectedCustody, bindCustody) {
+  // bindCustody: chooser row for a remembered account with no
+  // local credential id. The discoverable picker must land on
+  // that account; a different passkey is refused before any
+  // session/consent, without the guest full-access panel.
+  const wantCustody = expectedCustody || bindCustody || null;
   passkeyRecoveryRouted = false;
   if (!originGuard()) return;
   try {
@@ -5010,9 +5084,10 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
     }
     if (!rec || rec.credentialId !== credentialId) {
       rec = await relay("/api/bundle/" + credentialId);
-      if (expectedCustody && rec.custody !== expectedCustody) {
-        const msg = "That passkey belongs to a different Hypersnap ID. " +
-          "Your guest pass is unchanged.";
+      if (wantCustody && rec.custody !== wantCustody) {
+        const msg = "That passkey belongs to a different Hypersnap ID." +
+          (expectedCustody ? " Your guest pass is unchanged." :
+            " Pick the account you tapped, or choose another account.");
         $("startHint").textContent = msg;
         if ($("fullAccessNote")) $("fullAccessNote").textContent = msg;
         log("passkey unlock refused: different account than guest pass");
@@ -5021,9 +5096,10 @@ async function unlockWithPasskey(onlyCredentialId, strict, expectedCustody) {
       save(rec);
       log("found your encrypted backup for this passkey");
     }
-    if (expectedCustody && rec.custody !== expectedCustody) {
-      const msg = "That passkey belongs to a different Hypersnap ID. " +
-        "Your guest pass is unchanged.";
+    if (wantCustody && rec.custody !== wantCustody) {
+      const msg = "That passkey belongs to a different Hypersnap ID." +
+        (expectedCustody ? " Your guest pass is unchanged." :
+          " Pick the account you tapped, or choose another account.");
       $("startHint").textContent = msg;
       if ($("fullAccessNote")) $("fullAccessNote").textContent = msg;
       return false;
@@ -5176,9 +5252,22 @@ function renderAccountSwitch() {
   // accounts and wallet guest passes, active identity first, then
   // most recently used. Wallet rows are Guest pass via wallet; no
   // passkey creation is needed before or after wallet permission.
-  const passkeys = knownAccounts().map(a => ({ kind: "passkey", a,
+  const known = knownAccounts();
+  const passkeys = known.map(a => ({ kind: "passkey", a,
     at: a.at || 0,
     active: !!(session && a.custody === session.custody) }));
+  // App-remembered accounts auth storage lost (partitioned jar):
+  // list them too, or switching between many accounts hides the
+  // very accounts whose permissions then get re-asked.
+  for (const r of rememberedIdentities()) {
+    if (known.some(a => String(a.custody).toLowerCase() ===
+        r.custody)) continue;
+    passkeys.push({ kind: "passkey",
+      a: { fid: r.fid, custody: r.custody, credentialId: null,
+        name: r.name, pfp: r.pfp, remembered: true },
+      at: r.lastUsedAt || 0,
+      active: !!(session && session.custody === r.custody) });
+  }
   const wallets = rememberedWalletAccounts().map(w => ({
     kind: "wallet", w, at: w.lastUsedAt || 0,
     active: !!(sdkReq && sdkReq.activeIdentity &&
@@ -5193,8 +5282,9 @@ function renderAccountSwitch() {
     const pr = a.fid ? cachedProfile(a.fid) : null;
     const name = isWallet
       ? (a.name || (pr && (pr.display || pr.username)) || "Hypersnap ID")
-      : accountName(a);
-    const pfp = isWallet ? (a.pfp || (pr && pr.pfp)) : (pr && pr.pfp);
+      : (a.name || accountName(a));
+    const pfp = isWallet ? (a.pfp || (pr && pr.pfp))
+      : (a.pfp || (pr && pr.pfp));
     const b = document.createElement("button");
     b.className = "acctRow" + (i === 0 ? "" : " secondary");
     if (isWallet) b.dataset.walletFid = a.fid;
@@ -5256,7 +5346,8 @@ function renderAccountSwitch() {
         }
       } catch (e) {}
       session = null; setSession(null);
-      const ok = await unlockWithPasskey(a.credentialId)
+      const ok = await unlockWithPasskey(a.credentialId, false,
+        null, a.credentialId ? null : a.custody)
         .catch(e => { log("switch unlock failed: " + e.message); return false; });
       if (!ok && !passkeyRecoveryRouted) { switchChooser = true; showStep(); }
     };

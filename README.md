@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-nW1vV/xEw1JH3xg7P8IM8W0ZnOw5nn/Rka72zA2cnMAlRqz/oPoSdEp5WKVgujki" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-yeDWPfeo/fSeAb6XQxkNhOMxoNXgKIbOvq7x5arASt7BKql7IDTc6EZ1YdhGivGy" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -161,10 +161,17 @@ Hyperpass server never sees the signer private key.
 
 `Hyperpass.session()` returns the cached identity synchronously (or
 null) for rendering connected state. `Hyperpass.disconnect()` ends
-the active session only; a wallet guest pass stays remembered on
-that device for one-tap reconnect. Forget deletes the remembered
-wallet row + local signer; revocation onchain is KEY_REMOVE by
-custody; expiry also ends it.
+the active session only, immediately on every surface; remembered
+accounts (passkey identities + sealed leaves, wallet guest passes)
+stay on that device for one-tap reconnect, and disconnect sticks:
+auto-connect or a stale session jar cannot silently resurrect the
+identity, the next sign-in is an explicit chooser pick. Switching
+to any remembered account with a live covering signer is silent
+(no consent, wallet, or passkey prompt, no duplicate KEY_ADD),
+including after the app id is renamed on the same origin; only a
+genuinely new scope consents, covered scopes Already allowed.
+Forget deletes the remembered wallet row + local signer;
+revocation onchain is KEY_REMOVE by custody; expiry also ends it.
 
 Scope names map to Hypersnap message types: `cast.publish` 1,
 `cast.remove` 2, `reaction.like`/`cast.recast` 3, `reaction.remove` 4,
@@ -585,7 +592,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-nW1vV/xEw1JH3xg7P8IM8W0ZnOw5nn/Rka72zA2cnMAlRqz/oPoSdEp5WKVgujki" crossorigin="anonymous"></script>
+            integrity="sha384-yeDWPfeo/fSeAb6XQxkNhOMxoNXgKIbOvq7x5arASt7BKql7IDTc6EZ1YdhGivGy" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

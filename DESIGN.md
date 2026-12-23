@@ -131,5 +131,14 @@ time and heals the app jar to the winner; Settings routes to the
 active identity (wallet sheet in app origin, passkey panel on auth
 origin), so comments and Settings cannot name different accounts.
 Disconnect removes all active identity jars before emitting
-onChange; remembered wallet row + signer stay inactive.
+onChange and writes a disconnect marker so auto-connect/stale
+jars cannot silently resurrect the identity; pill renders
+signed-out immediately, cleanup is background and race-guarded.
+Remembered rows + signers stay inactive. Per-account remembered
+passkey identities + sealed leaves live in app-origin storage, so
+switching among many granted accounts carries each account's
+consent proof; signer/grant reuse binds proven origin + custody
++ scopes, so an app-id rename on the same origin never re-asks
+granted scopes. Only a new scope consents, covered Already
+allowed.
 Existing FID only, no minting in this path.

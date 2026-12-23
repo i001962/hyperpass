@@ -295,8 +295,8 @@
   <div class="ftue-step" data-step="choice">
     <h2 id="ftue-title">Your ID for __HP_NAME__</h2>
     <p>One account for Hypersnap. It works here and on other sites, and you own it.</p>
-    <button type="button" class="ftue-primary" data-ftue="get">Get an ID</button>
-    <button type="button" class="ftue-secondary" data-ftue="have">I have an ID</button>
+    <button type="button" class="ftue-primary" data-ftue="have">I have an ID</button>
+    <button type="button" class="ftue-secondary" data-ftue="get">Get an ID</button>
   </div>
   <div class="ftue-step" data-step="name" hidden>
     <h2>What should people call you?</h2>
@@ -541,7 +541,7 @@
          }).catch(function(){});
      }],
      ["Switch account",function(){ connectFlow("switch",""); }],
-     ["Disconnect",async function(){ await Hyperpass.disconnect(APP); render(null); refreshFollowing(null); }]].forEach(function(pair){
+     ["Disconnect",function(){ render(null); refreshFollowing(null); Hyperpass.disconnect(APP).catch(function(){}).finally(function(){ render(Hyperpass.session()); refreshFollowing(Hyperpass.session()); }); }]].forEach(function(pair){
       var item=document.createElement("button");
       item.type="button"; item.className="ftue-menuitem"; item.textContent=pair[0];
       item.onclick=function(){ menu.hidden=true; pair[1](); };

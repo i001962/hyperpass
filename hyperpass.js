@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "03b1537dfe72b7e0ecfd128484b735a167a352257bc71dfc239c5bba3c7f817a";
+  let authHash = "b79e5eafc51493f111948d44465a5e0978898aee8b4e9a517d692f1b920b9aea";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -430,6 +430,102 @@
     }
   }
   const SESSION_KEY = "hyperpass-session";
+  // Explicit Disconnect must stick. Clearing the session jars is
+  // not enough: a host that auto-calls connect() on load, a stale
+  // jar rewritten by another tab, or the auth-origin session could
+  // silently resurrect the identity the user just disconnected
+  // (the ID pill appeared to do nothing). The marker suppresses
+  // silent resurrection for that app until an explicit sign-in
+  // (chooser row / prompt) succeeds. Remembered rows + signers
+  // stay, so reconnect is still one tap and silent after the tap.
+  const disconnectKey = app => "hyperpass-disconnected:" + app;
+  function readDisconnect(app) {
+    if (!app) return null;
+    try { return JSON.parse(localStorage.getItem(
+      disconnectKey(app)) || "null"); } catch (e) { return null; }
+  }
+  function writeDisconnect(app, fid) {
+    if (!app) return;
+    try { localStorage.setItem(disconnectKey(app),
+      JSON.stringify({ fid: fid ? String(fid) : null, at: Date.now() })); }
+    catch (e) {}
+  }
+  function clearDisconnect(app) {
+    if (!app) return;
+    try { localStorage.removeItem(disconnectKey(app)); } catch (e) {}
+  }
+  // Disconnect is origin-wide: a renamed app id on this origin is
+  // the same site, so its marker must not be bypassed by asking
+  // under the new label. Explicit reconnect clears every marker.
+  function anyDisconnect() {
+    let latest = null;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (!key.startsWith("hyperpass-disconnected:")) continue;
+        const m = JSON.parse(localStorage.getItem(key) || "null");
+        if (m && (!latest || (m.at || 0) > (latest.at || 0)))
+          latest = m;
+      }
+    } catch (e) {}
+    return latest;
+  }
+  function clearAllDisconnects() {
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i) || "";
+        if (key.startsWith("hyperpass-disconnected:"))
+          localStorage.removeItem(key);
+      }
+    } catch (e) {}
+  }
+  // Remembered passkey identities + sealed signer leaves, per
+  // account, in app-origin storage. The app session jar only ever
+  // held the latest identity, so switching back to an earlier
+  // account lost its sealed consent proof and re-asked scopes the
+  // account had already granted this app/browser. Origin-wide
+  // (not per app id): a renamed app id on the same proven origin
+  // is the same site, and the leaf/signer reuse checks in auth
+  // still bind origin + scopes + signer liveness.
+  const REMEMBERED_IDENTITIES_KEY = "hyperpass-remembered-identities";
+  function rememberedIdentities() {
+    try {
+      const list = JSON.parse(localStorage.getItem(
+        REMEMBERED_IDENTITIES_KEY) || "[]");
+      return Array.isArray(list) ? list.filter(x => x && x.fid &&
+        x.custody) : [];
+    } catch (e) { return []; }
+  }
+  function rememberIdentity(identity, app) {
+    if (!identity || identity.byo || !identity.fid ||
+        !identity.custody) return;
+    const entry = { fid: String(identity.fid),
+      custody: String(identity.custody).toLowerCase(),
+      name: identity.displayName || null,
+      displayName: identity.displayName || null,
+      handle: identity.handle || null, pfp: identity.pfp || null,
+      app: app || identity.app || null,
+      scopes: identity.appSigner && identity.appSigner.scopes || [],
+      expiresAt: identity.appSigner && identity.appSigner.exp || 0,
+      sealedAppSigner: identity.sealedAppSigner || null,
+      lastUsedAt: Date.now() };
+    const list = rememberedIdentities().filter(x =>
+      !(String(x.fid) === entry.fid &&
+        String(x.custody).toLowerCase() === entry.custody));
+    // Keep an older sealed leaf when this connect returned none
+    // (e.g. vault pubkey unavailable): it may still prove consent.
+    const old = rememberedIdentities().find(x =>
+      String(x.fid) === entry.fid);
+    if (!entry.sealedAppSigner && old && old.sealedAppSigner) {
+      entry.sealedAppSigner = old.sealedAppSigner;
+      entry.app = old.app || entry.app;
+      entry.scopes = old.scopes || entry.scopes;
+      entry.expiresAt = old.expiresAt || entry.expiresAt;
+    }
+    list.unshift(entry);
+    try { localStorage.setItem(REMEMBERED_IDENTITIES_KEY,
+      JSON.stringify(list.slice(0, 12))); } catch (e) {}
+  }
   // In-memory identity from the latest connect in this page. Grant
   // propagation must not depend on app-origin storage surviving
   // (private/partitioned jars): comment right after consent uses
@@ -511,6 +607,7 @@
     const at = Math.max(Date.now(), identity.connectedAt || 0);
     identity.connectedAt = identity.connectedAt || at;
     memoryIdentity = identity; memoryOrigin = origin; memoryAt = at;
+    clearAllDisconnects();
     try { localStorage.setItem(SESSION_KEY,
       JSON.stringify({ origin, identity, at })); } catch (e) {}
     emitChange();
@@ -594,6 +691,15 @@
       memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
       return null;
     }
+    // Explicit disconnect suppresses stale-jar resurrection. A
+    // newer explicit connect clears the marker before storing, so
+    // anything at or before the marker is the disconnected past.
+    const marker = readDisconnect(winner.app || app) ||
+      anyDisconnect();
+    if (marker && winnerAt <= (marker.at || 0)) {
+      memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
+      return null;
+    }
     memoryIdentity = winner; memoryOrigin = origin;
     memoryAt = Math.max(memoryAt, winnerAt);
     if (!stored || String(stored.fid) !== String(winner.fid) ||
@@ -608,7 +714,8 @@
   // re-arbitrates and repaints button/chip/comments via onChange.
   window.addEventListener("storage", e => {
     if (!e.key || (e.key !== SESSION_KEY &&
-        !e.key.startsWith("hyperpass-byo-session:"))) return;
+        !e.key.startsWith("hyperpass-byo-session:") &&
+        !e.key.startsWith("hyperpass-disconnected:"))) return;
     const before = memoryIdentity && String(memoryIdentity.fid);
     memoryAt = 0;
     const after = reconcileIdentity();
@@ -637,15 +744,19 @@
         lastUsedAt: x.lastUsedAt || x.connectedAt || 0,
         walletName: (x.wallet && x.wallet.name) || null });
     };
+    // Origin-wide: a renamed app id on this origin is the same
+    // site, so remembered rows/sessions under the old app id still
+    // belong in the chooser and their signer still proves consent.
     try {
-      const list = JSON.parse(localStorage.getItem(
-        "hyperpass-byo-remembered:" + app) || "[]");
-      if (Array.isArray(list)) list.forEach(add);
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (key.startsWith("hyperpass-byo-remembered:")) {
+          const list = JSON.parse(localStorage.getItem(key) || "[]");
+          if (Array.isArray(list)) list.forEach(add);
+        } else if (key.startsWith("hyperpass-byo-session:"))
+          add(JSON.parse(localStorage.getItem(key) || "null"));
+      }
     } catch (e) {}
-    // Migration: a live wallet session from before remembered rows
-    // existed still becomes a chooser row after disconnect.
-    try { add(JSON.parse(localStorage.getItem(
-      "hyperpass-byo-session:" + app) || "null")); } catch (e) {}
     return out.sort((a, b) =>
       (b.lastUsedAt || 0) - (a.lastUsedAt || 0)).slice(0, 8);
   }
@@ -961,16 +1072,29 @@
                 render(window.Hyperpass.session());
               }),
               item("Switch account", () => connectPrompt("switch_account")),
-              item("Disconnect", async () => {
-                await window.Hyperpass.disconnect();
-                (opts.onDisconnect || ui.onDisconnect)?.();
-                render(window.Hyperpass.session());
+              item("Disconnect", () => {
+                // Render signed-out immediately; disconnect cleanup
+                // must never gate the pill repaint.
+                render(null);
+                window.Hyperpass.disconnect(opts.app)
+                  .catch(() => {})
+                  .finally(() => {
+                    (opts.onDisconnect || ui.onDisconnect)?.();
+                    render(window.Hyperpass.session());
+                  });
               }));
           } else menu.append(head,
             item("Switch account", () => connectPrompt("switch_account")),
             item("Create my Hypersnap ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
-            item("Disconnect", () => { window.Hyperpass.disconnect(); (opts.onDisconnect || ui.onDisconnect)?.(); }));
+            item("Disconnect", () => {
+              render(null);
+              window.Hyperpass.disconnect(opts.app).catch(() => {})
+                .finally(() => {
+                  (opts.onDisconnect || ui.onDisconnect)?.();
+                  render(window.Hyperpass.session());
+                });
+            }));
         };
         b.onclick = () => {
           if (!window.Hyperpass.session()) { connect(); return; }
@@ -1099,24 +1223,55 @@
       const wallets = walletCandidates(null);
       const walletApps = [...new Set(wallets.map(w => w.app)
         .concat(app || (sess && sess.app) || []))];
+      // Remember wallet rows synchronously, before anything async:
+      // disconnect is not forget/revoke, and the chooser must list
+      // Continue via wallet even if the user reopens sign-in in the
+      // same tick. Signer keys stay in IndexedDB untouched.
+      for (const w of wallets) {
+        try {
+          const key = "hyperpass-byo-remembered:" + w.app;
+          const list = JSON.parse(localStorage.getItem(key) || "[]")
+            .filter(x => !(String(x.fid) === String(w.fid) &&
+              String(x.custody || "").toLowerCase() ===
+                String(w.custody || "").toLowerCase()));
+          list.unshift({ app: w.app, fid: String(w.fid),
+            custody: String(w.custody || "").toLowerCase(),
+            name: w.displayName || w.name || null,
+            displayName: w.displayName || w.name || null,
+            handle: w.handle || null, pfp: w.pfp || null,
+            scopes: w.scopes || [], expiresAt: w.expiresAt || 0,
+            signerPub: w.signerPub || null, wallet: w.wallet || null,
+            lastUsedAt: w.connectedAt || Date.now() });
+          localStorage.setItem(key, JSON.stringify(list.slice(0, 8)));
+        } catch (e) {}
+      }
       // Remove every active identity jar before emitting:
       // emitChange reads session(), and arbitration would resurrect
-      // a wallet session that cleanup had not reached yet.
-      // Remembered wallet identity + scoped signer intentionally
-      // stay: disconnect is not forget/revoke, and the chooser
-      // offers Continue via wallet with silent reconnect.
+      // a wallet session that cleanup had not reached yet. The
+      // disconnect marker then suppresses silent resurrection by
+      // auto-connect or a stale jar from another tab.
       memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
       try {
         localStorage.removeItem(SESSION_KEY);
-        for (const walletApp of walletApps)
+        for (const walletApp of walletApps) {
           localStorage.removeItem(
             "hyperpass-byo-session:" + walletApp);
+          writeDisconnect(walletApp,
+            (wallets.find(w => w.app === walletApp) || sess || {}).fid);
+        }
+        if (app && !walletApps.includes(app))
+          writeDisconnect(app, sess && sess.fid);
       } catch (e) {}
       emitChange();
+      // BYO cleanup (pending signer delete) runs in the background
+      // and is race-guarded in the module: it must never gate the
+      // pill repaint, and never delete a session/pending intent a
+      // fast reconnect just created.
       for (const walletApp of walletApps)
-        await window.Hyperpass.disconnectWallet(walletApp,
+        window.Hyperpass.disconnectWallet(walletApp,
           { silent: true,
-            session: wallets.find(w => w.app === walletApp) || null });
+            session: wallets.find(w => w.app === walletApp) || null })
+          .catch(() => {});
     },
     // BYO custody: connect an external wallet (injected EIP-6963 or
     // WalletConnect v2) that owns an existing Hypersnap ID. The
@@ -1247,10 +1402,18 @@
     async __connectOnce(opts) {
       const app0 = (opts && opts.app) || location.hostname;
       const scopes0 = (opts && opts.scopes) || [];
+      // Explicit disconnect sticks: a no-prompt connect (host
+      // auto-connect on load, ensureScopes) must not silently
+      // resurrect the disconnected identity. It becomes an
+      // explicit chooser instead; picking a row reconnects silent
+      // when its signer still covers the scopes.
+      const disconnected = readDisconnect(app0) || anyDisconnect();
+      const effectivePrompt = opts.prompt ||
+        (disconnected ? "select_account" : null);
       // Existing wallet guest pass: silent reuse through the same
       // connect() door as passkey. Explicit switch/create prompts
       // still show the unified chooser.
-      if (!opts.prompt && !scopes0.includes("site.publish")) {
+      if (!effectivePrompt && !scopes0.includes("site.publish")) {
         const w = window.Hyperpass.walletSession(app0);
         const covered = scopes0.every(x =>
           (w && w.scopes || []).includes(x) ||
@@ -1292,15 +1455,30 @@
       // validates app + proven origin + signer liveness before
       // trusting it; a leaf for another account/app is ignored
       // there, and explicit chooser/create prompts skip it.
-      let sealedAppSigner = null;
+      let sealedAppSigner = null, sealedAppSignerApp = null;
       try {
         const prevIdn = window.Hyperpass.session();
-        if (prevIdn && !prevIdn.byo &&
-            prevIdn.app === ((opts && opts.app) || location.hostname))
+        if (prevIdn && !prevIdn.byo) {
           sealedAppSigner = prevIdn.sealedAppSigner || null;
+          sealedAppSignerApp = prevIdn.app || null;
+        }
       } catch (e) {}
+      // Per-account sealed leaves: switching back to an earlier
+      // account carries that account's consent proof, not only the
+      // latest identity's. Auth opens the leaf matching the picked
+      // FID and heals grants instead of re-asking granted scopes.
+      const remembered = rememberedIdentities();
+      const sealedAppSigners = remembered
+        .filter(x => x.sealedAppSigner)
+        .map(x => ({ fid: String(x.fid), custody: x.custody,
+          app: x.app || null, leaf: x.sealedAppSigner }));
       const identity = await request({ type: "identity.read", vaultPub,
-        sealedAppSigner,
+        sealedAppSigner, sealedAppSignerApp, sealedAppSigners,
+        rememberedIdentities: remembered.map(x => ({
+          fid: String(x.fid), custody: x.custody,
+          name: x.displayName || x.name || null, pfp: x.pfp || null,
+          scopes: x.scopes || [], expiresAt: x.expiresAt || 0,
+          lastUsedAt: x.lastUsedAt || 0 })),
         sessionOnly: !vaultPersistent,
         app: (opts && opts.app) || location.hostname,
         // Display only, Google-connect style: the caller site is
@@ -1316,7 +1494,7 @@
         activeIdentity: (() => { const a = reconcileIdentity(app0);
           return a ? { fid: String(a.fid), byo: !!a.byo,
             connectedAt: a.connectedAt || 0 } : null; })(),
-        prompt: (opts && opts.prompt) || null });
+        prompt: effectivePrompt });
       if (identity && identity.byoWallet) {
         const remembered = identity.rememberedWallet || null;
         const walletIdentity = await window.Hyperpass.connectWallet({
@@ -1349,6 +1527,8 @@
         await window.Hyperpass.disconnectWallet(app0, { silent: true });
       memoryIdentity = identity; memoryOrigin = origin;
       memoryAt = Date.now();
+      clearAllDisconnects();
+      rememberIdentity(identity, app0);
       try {
         // Account switch: drop the previous account's stored
         // session (sealed signer leaf, site delegation) before
@@ -1456,7 +1636,8 @@
         return result;
       }
       try { return await iframeRequest({ ...req, app, ...siteFields(sess),
-        sealedAppSigner: sess && sess.sealedAppSigner }); }
+        sealedAppSigner: sess && sess.sealedAppSigner,
+        sealedAppSignerApp: sess && sess.app }); }
       catch (e) {
         if (!String(e.message).startsWith("consent-required")) throw e;
         console.warn("[hyperpass] silent vault unavailable:", e.message);
@@ -1467,7 +1648,8 @@
       // back to the popup, which signs with the same scoped vault
       // signer in first-party storage and closes itself.
       try { return await popupRequest({ ...req, app, ...siteFields(sess),
-        sealedAppSigner: sess && sess.sealedAppSigner }); }
+        sealedAppSigner: sess && sess.sealedAppSigner,
+        sealedAppSignerApp: sess && sess.app }); }
       catch (e) {
         if (!String(e.message).startsWith("consent-required")) throw e;
         console.warn("[hyperpass] silent vault unavailable:", e.message);
@@ -1483,7 +1665,8 @@
       if (identity && identity.pendingResult) return identity.pendingResult;
       try {
         return await popupRequest({ ...req, app, ...siteFields(identity),
-          sealedAppSigner: identity && identity.sealedAppSigner });
+          sealedAppSigner: identity && identity.sealedAppSigner,
+          sealedAppSignerApp: app });
       } catch (e) {
         if (String(e.message).startsWith("consent-required"))
           throw new Error("This browser window cannot save your " +

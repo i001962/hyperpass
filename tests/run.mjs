@@ -2878,17 +2878,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     "consentSeen=" + consentSeen + " maxOverlays=" + maxOverlays);
 
   // Phase B: close modal during wait, reopen resumes, no consent,
-  // countdown shows only the remaining window.
+  // countdown shows only the remaining window. A genuinely new
+  // scope (profile.update) forces the consent + mint; the phase A
+  // signer already covers cast.publish on this origin, and a
+  // renamed app id alone must never re-ask it.
   state.signers = [];
   state.submitPlan = ["rate"];
   state.retryAfterSec = 8;
   const submitsB = state.directSubmits.length;
   const consentBeforeB = consentSeen;
   await pDC.evaluate(() => {
-    window.__dc.resumeFirst = Hyperpass.request({ type: "cast.publish",
-      app: "double-consent-resume", text: "resume post",
-      scopes: ["cast.publish"] })
-      .then(r => "ok", e => "err:" + e.message);
+    window.__dc.resumeFirst = Hyperpass.connect({
+      app: "double-consent-resume",
+      scopes: ["cast.publish", "profile.update"] })
+      .then(id => "ok:" + id.fid, e => "err:" + e.message);
   });
   const consentFrameB = await waitConsent();
   if (consentFrameB) {
@@ -2906,7 +2909,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     window.__dc.withTimeout(window.__dc.resumeFirst, 10000));
   await pDC.evaluate(() => {
     window.__dc.resumed = Hyperpass.connect({
-      app: "double-consent-resume", scopes: ["cast.publish"] })
+      app: "double-consent-resume",
+      scopes: ["cast.publish", "profile.update"] })
       .then(id => "ok:" + id.fid, e => "err:" + e.message);
   });
   const cdB2 = await waitCountdown();
@@ -3031,6 +3035,25 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     return f;
   };
   state.signers = []; state.submitPlan = [];
+  // Earlier scenarios granted this custody cast.publish on this
+  // origin under other app ids; that signer now correctly reuses
+  // across app renames. Clear app signers + app session/leaf so
+  // this scenario's first connect is a genuine first grant.
+  await pL.goto(base + "/auth");
+  await pL.waitForTimeout(500);
+  await pL.evaluate(async () => {
+    for (const rec of await listSignerRecords())
+      if (rec.kind === "app") await deleteSignerRecord(rec.ref);
+    localStorage.removeItem("hyperpass-session");
+    localStorage.removeItem("hyperpass-remembered-identities");
+    localStorage.removeItem("hp-grants");
+  });
+  await pL.goto(base + "/sdk-demo.html");
+  await pL.waitForTimeout(500);
+  await pL.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+  });
   const submitsLoop0 = state.directSubmits.length;
   await startConnect(["cast.publish"]);
   const first = await watchConnect(15000);
@@ -4063,6 +4086,155 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     "/workspace/your_files/hyperpass-video-flow/account-select-mobile.png" });
   await ctxV.close();
 }
+
+{ // Kevin Dec 23: switching among many passkey accounts that
+  // already granted this site must not re-ask scoped permissions.
+  // Three accounts, live covering app signers granted under the
+  // old app id, grants only under the old id, app renamed. Every
+  // switch is silent: no consent, no passkey, no KEY_ADD. Then
+  // hp-accounts is wiped (partitioned jar loss): app-remembered
+  // identity rows still list every account.
+  const ctxM = await browser.newContext({
+    viewport: { width: 390, height: 844 } });
+  const pM = await ctxM.newPage();
+  pM.on("pageerror", e => {
+    console.log("PAGEERROR many", e.message); failures++; });
+  const many = [
+    { fid: 4294968101, name: "Many One", custody: "0x" + "11".repeat(20) },
+    { fid: 4294968102, name: "Many Two", custody: "0x" + "22".repeat(20) },
+    { fid: 4294968103, name: "Many Three", custody: "0x" + "33".repeat(20) },
+  ];
+  await pM.goto(base + "/auth");
+  await pM.waitForTimeout(600);
+  const pubs = await pM.evaluate(async ({ many, origin }) => {
+    const exp = Date.now() + 30 * 86400000;
+    const sessions = {}, grants = {}, profiles = {}, pubs = [];
+    for (const a of many) {
+      const ref = appSignerRef(a.custody, origin, "many-old-name",
+        [1, 3]);
+      const rec = await generateSignerRecord(ref, { kind: "app",
+        custody: a.custody, origin, app: "many-old-name",
+        scopes: ["cast.publish", "reaction.like"], exp,
+        issuedAt: Date.now() - 86400000, fid: a.fid });
+      pubs.push(rec.pub);
+      sessions[a.custody] = { fid: a.fid, custody: a.custody,
+        signerRef: ref, signerPub: rec.pub,
+        access: "full", exp };
+      profiles[String(a.fid)] = { display: a.name };
+      for (const scope of ["identity.read", "cast.publish",
+          "reaction.like"])
+        grants[origin + "|many-old-name|" + scope + "|" +
+          a.custody] = exp;
+    }
+    localStorage.setItem("hs-sessions", JSON.stringify(sessions));
+    localStorage.setItem("hs-session",
+      JSON.stringify(sessions[many[0].custody]));
+    localStorage.setItem("hp-grants", JSON.stringify(grants));
+    localStorage.setItem("hp-profiles", JSON.stringify(profiles));
+    localStorage.setItem("hp-accounts", JSON.stringify(many.map(
+      (a, i) => ({ fid: a.fid, custody: a.custody,
+        credentialId: "many-cred-" + i, guest: false,
+        at: Date.now() - i * 1000 }))));
+    localStorage.setItem("hyperpass-remembered-identities",
+      JSON.stringify(many.map((a, i) => ({ fid: String(a.fid),
+        custody: a.custody, displayName: a.name,
+        scopes: ["cast.publish", "reaction.like"],
+        expiresAt: exp, lastUsedAt: Date.now() - i * 1000 }))));
+    return pubs;
+  }, { many, origin: base });
+  state.signers = pubs.map(key => ({ key, scopes: [1, 3],
+    expiresAt: Math.floor(Date.now() / 1000) + 30 * 86400 }));
+  state.submitPlan = [];
+  await pM.goto(base + "/sdk-demo.html");
+  await pM.waitForTimeout(500);
+  await pM.evaluate(origin => {
+    Hyperpass.configure({ origin, authHash: null,
+      hypersnapNodes: [origin], ui: { placement: "modal" } });
+  }, base);
+  const submitsMany = state.directSubmits.length;
+  const switchTo = async a => {
+    await pM.evaluate(() => {
+      window.__many = { done: false, result: null, consent: false };
+      Hyperpass.connect({ app: "many-new-name",
+        appName: "Many Accounts",
+        scopes: ["cast.publish", "reaction.like"],
+        prompt: "select_account" })
+        .then(id => { window.__many.done = true;
+          window.__many.result = { fid: String(id.fid),
+            scopes: id.appSigner && id.appSigner.scopes }; },
+          e => { window.__many.done = true;
+            window.__many.result = { error: e.message }; });
+    });
+    let clicked = false, lastRows = [];
+    for (let i = 0; i < 50; i++) {
+      let f = null;
+      for (const fr of pM.frames().filter(fr =>
+          fr.url().includes("/auth"))) {
+        const inOverlay = await fr.evaluate(() =>
+          window.frameElement && window.frameElement.closest(
+            "[data-hyperpass-overlay]") !== null).catch(() => false);
+        if (inOverlay) { f = fr; break; }
+      }
+      if (f) {
+        const st = await f.evaluate(fid => {
+          const box = document.getElementById("confirmBox");
+          const consent = box && box.style.display !== "none" &&
+            box.offsetParent !== null;
+          const row = [...document.querySelectorAll(
+            "#accountSwitch .acctRow")]
+            .find(b => b.offsetParent !== null &&
+              b.textContent.includes("FID " + fid));
+          return { consent, row: !!row,
+            rows: [...document.querySelectorAll(
+              "#accountSwitch .acctRow")]
+              .filter(b => b.offsetParent !== null)
+              .map(b => b.textContent.replace(/\s+/g, " ").trim()) };
+        }, a.fid).catch(() => null);
+        if (st) lastRows = st.rows;
+        if (st && st.consent)
+          await pM.evaluate(() => { window.__many.consent = true; });
+        if (st && st.row && !clicked) {
+          clicked = true;
+          await f.evaluate(fid => {
+            [...document.querySelectorAll("#accountSwitch .acctRow")]
+              .find(b => b.textContent.includes("FID " + fid)).click();
+          }, a.fid);
+        }
+      }
+      const done = await pM.evaluate(() => window.__many.done);
+      if (done) break;
+      await pM.waitForTimeout(200);
+    }
+    const out = await pM.evaluate(() => window.__many);
+    return { ...out, clicked, rows: lastRows };
+  };
+  for (const a of [many[1], many[2], many[0]]) {
+    const out = await switchTo(a);
+    check("passkey switch to " + a.name +
+      " silent after app rename, no consent/KEY_ADD",
+      out.done && out.result && out.result.fid === String(a.fid) &&
+      !out.consent &&
+      state.directSubmits.length === submitsMany,
+      JSON.stringify(out));
+  }
+  // Partitioned auth jar loses hp-accounts: remembered identity
+  // rows from the app still list all three accounts.
+  await pM.evaluate(() => localStorage.removeItem("hp-accounts"));
+  const out2 = await switchTo(many[1]);
+  check("remembered identity rows survive hp-accounts loss",
+    out2.done && out2.result &&
+    out2.result.fid === String(many[1].fid) && !out2.consent &&
+    state.directSubmits.length === submitsMany,
+    JSON.stringify(out2));
+  const shotDirM = path.join(ROOT, "..", "your_files",
+    "hyperpass-byo-wallet");
+  fs.mkdirSync(shotDirM, { recursive: true });
+  await pM.screenshot({ path: path.join(shotDirM,
+    "passkey-many-switch-mobile.png") });
+  state.signers = [];
+  await ctxM.close();
+}
+
 
 await browser.close();
 server.close();
