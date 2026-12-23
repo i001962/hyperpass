@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "89920f71312bd0eb16ef80f4a4963fa659ec1c611735125f02f3f551da4a3614";
+  let authHash = "40c5f55ee197c09541b4cca3233ab1814949c5397e1a0de9a09c966fc627ad48";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -434,7 +434,7 @@
   // propagation must not depend on app-origin storage surviving
   // (private/partitioned jars): comment right after consent uses
   // this sealed leaf even if the storage write was dropped.
-  let memoryIdentity = null, memoryOrigin = null;
+  let memoryIdentity = null, memoryOrigin = null, memoryAt = 0;
   let connectInflight = null;
   const requestInflight = new Map();
   let requestChain = Promise.resolve();
@@ -443,15 +443,29 @@
   window.addEventListener("message", e => {
     if (e.origin !== origin) return;
     const d = e.data || {};
+    if (d.type === "hyperpass-account-changed") {
+      // Switch/lock inside the auth account panel: the app session
+      // names the old account, so clear every app surface instead
+      // of letting comments keep signing as someone Settings no
+      // longer shows. Next connect continues as the new account.
+      const active = reconcileIdentity();
+      if (active && String(active.fid) !== String(d.fid || ""))
+        window.Hyperpass.disconnect(active.app).catch(() => {});
+      return;
+    }
     if (d.type !== "hyperpass-profile-updated") return;
     try {
-      const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-      const idn = (s && s.identity) || memoryIdentity;
+      const idn = reconcileIdentity();
       if (!idn || String(idn.fid) !== String(d.fid)) return;
       idn.displayName = d.displayName || null;
       idn.pfp = d.pfp || null;
-      if (s && s.identity)
-        localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      if (raw && raw.identity &&
+          String(raw.identity.fid) === String(d.fid)) {
+        raw.identity.displayName = idn.displayName;
+        raw.identity.pfp = idn.pfp;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(raw));
+      }
       emitChange();
     } catch (err) {}
   });
@@ -494,19 +508,224 @@
   }
   function storeWalletIdentity(sess) {
     const identity = normalizeWalletIdentity(sess);
-    memoryIdentity = identity; memoryOrigin = origin;
+    const at = Math.max(Date.now(), identity.connectedAt || 0);
+    identity.connectedAt = identity.connectedAt || at;
+    memoryIdentity = identity; memoryOrigin = origin; memoryAt = at;
     try { localStorage.setItem(SESSION_KEY,
-      JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
+      JSON.stringify({ origin, identity, at })); } catch (e) {}
     emitChange();
     return identity;
   }
-  function clearWalletIdentity(app) {
-    const sess = window.Hyperpass.session();
+  function clearWalletIdentity(app, silent) {
+    const sess = reconcileIdentity(app);
     if (sess && sess.byo && (!app || sess.app === app)) {
-      memoryIdentity = null; memoryOrigin = null;
+      memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
       try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
-      emitChange();
+      if (!silent) emitChange();
     }
+  }
+  // One active identity per app origin. Three jars used to disagree:
+  // the app session (button/comments), the wallet guest-pass session
+  // (signing), and the auth-origin account panel (Settings). A wallet
+  // connect wrote the first two, but a stale passkey/guest app session
+  // could win on reload while comments kept signing as the wallet,
+  // and Settings opened whichever passkey account the auth origin
+  // remembered. Arbitrate by connect time here, heal the app session
+  // jar to the winner, and route Settings to the winner below.
+  function identityExpired(idn) {
+    return !!(idn && idn.byo && idn.expiresAt &&
+      idn.expiresAt <= Date.now());
+  }
+  function walletCandidates(app) {
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) || "";
+        if (!key.startsWith("hyperpass-byo-session:")) continue;
+        const keyApp = key.slice("hyperpass-byo-session:".length);
+        if (app && keyApp !== app) continue;
+        const sess = JSON.parse(localStorage.getItem(key) || "null");
+        if (sess && sess.fid && !identityExpired(sess))
+          out.push(normalizeWalletIdentity({ ...sess,
+            app: sess.app || keyApp }));
+      }
+    } catch (e) {}
+    return out.sort((a, b) =>
+      (b.connectedAt || b.at || 0) - (a.connectedAt || a.at || 0));
+  }
+  function reconcileIdentity(app) {
+    let stored = null, storedAt = 0;
+    try {
+      const raw = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      if (raw && raw.origin === origin && raw.identity &&
+          !identityExpired(raw.identity)) {
+        stored = raw.identity; storedAt = raw.at || 0;
+        if (stored.appSigner && stored.appSigner.seed) {
+          delete stored.appSigner.seed;
+          try { localStorage.setItem(SESSION_KEY,
+            JSON.stringify(raw)); } catch (e) {}
+        }
+      }
+    } catch (e) {}
+    const memory = memoryOrigin === origin && memoryIdentity &&
+      !identityExpired(memoryIdentity) &&
+      (!app || !memoryIdentity.app || memoryIdentity.app === app)
+      ? memoryIdentity : null;
+    const wallet = walletCandidates(app ||
+      (memory && memory.app) || (stored && stored.app) || null)[0] ||
+      null;
+    const walletAt = wallet ? (wallet.connectedAt || wallet.at || 0) : 0;
+    // Latest explicit connect wins. Legacy wallet sessions carry no
+    // timestamp; they still supersede a non-wallet app session,
+    // because signing already uses them (the reported mismatch).
+    // A passkey connect deletes the wallet session, so it cannot
+    // resurrect after an explicit switch back.
+    let winner = null, winnerAt = 0;
+    const consider = (idn, at, tie) => {
+      if (!idn) return;
+      if (!winner || at > winnerAt || (at === winnerAt && tie)) {
+        winner = idn; winnerAt = at;
+      }
+    };
+    consider(stored, storedAt, false);
+    consider(wallet, walletAt, !stored || !stored.byo);
+    consider(memory, memoryAt, true);
+    if (!winner) {
+      memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
+      return null;
+    }
+    memoryIdentity = winner; memoryOrigin = origin;
+    memoryAt = Math.max(memoryAt, winnerAt);
+    if (!stored || String(stored.fid) !== String(winner.fid) ||
+        !!stored.byo !== !!winner.byo || stored.app !== winner.app) {
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify(
+        { origin, identity: winner, at: winnerAt || Date.now() })); }
+      catch (e) {}
+    }
+    return winner;
+  }
+  // Cross-tab switch/disconnect: another tab rewriting either jar
+  // re-arbitrates and repaints button/chip/comments via onChange.
+  window.addEventListener("storage", e => {
+    if (!e.key || (e.key !== SESSION_KEY &&
+        !e.key.startsWith("hyperpass-byo-session:"))) return;
+    const before = memoryIdentity && String(memoryIdentity.fid);
+    memoryAt = 0;
+    const after = reconcileIdentity();
+    if (before !== (after && String(after.fid))) emitChange();
+  });
+  // Settings for a wallet guest pass lives in the app origin, where
+  // the signer and wallet session are. Opening the auth-origin
+  // account panel instead showed whichever passkey account that
+  // origin remembered (Publisher Demo-1) while comments signed as
+  // the wallet (KMac FID 4163). One active identity, one Settings.
+  function walletSettings(opts, sess) {
+    document.querySelectorAll("#hp-wallet-settings")
+      .forEach(el => el.remove());
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const overlay = document.createElement("div");
+    overlay.id = "hp-wallet-settings";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-label", "Settings");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
+      "background:rgba(0,0,0,.45);display:flex;align-items:center;" +
+      "justify-content:center;padding:16px;box-sizing:border-box";
+    const card = document.createElement("div");
+    card.style.cssText = "width:min(440px,100%);max-height:92dvh;" +
+      "overflow:auto;border-radius:16px;padding:24px;box-sizing:border-box;" +
+      "font:15px system-ui;line-height:1.45;background:" +
+      (dark ? "#1f1f1f" : "#fff") + ";color:" +
+      (dark ? "#f2f2f2" : "#141414");
+    const esc = v => { const d = document.createElement("div");
+      d.textContent = v == null ? "" : String(v); return d.innerHTML; };
+    const words = { "cast.publish": "Post casts for you",
+      "cast.remove": "Remove your casts",
+      "reaction.like": "Like posts for you",
+      "reaction.recast": "Recast posts for you",
+      "reaction.remove": "Remove your likes and recasts",
+      "link.follow": "Follow accounts for you",
+      "link.unfollow": "Unfollow accounts for you",
+      "profile.update": "Update your profile",
+      "site.publish": "Publish your site" };
+    const custody = sess.custody || "";
+    const short = custody ? custody.slice(0, 6) + "\u2026" +
+      custody.slice(-4) : "";
+    const until = sess.expiresAt
+      ? new Date(sess.expiresAt).toLocaleDateString(undefined,
+          { year: "numeric", month: "short", day: "numeric" }) : "";
+    card.innerHTML =
+      "<h2 style=\"margin:0 0 4px;font-size:20px\">Settings</h2>" +
+      "<p style=\"margin:0 0 2px;font-weight:600\">" +
+        esc(sess.displayName || "Hypersnap ID") + "</p>" +
+      "<p style=\"margin:0 0 14px;opacity:.75\">FID " + esc(sess.fid) +
+        " \u00b7 Guest pass" + (short ? " \u00b7 wallet " + esc(short) : "") +
+        "</p>" +
+      "<p style=\"margin:0 0 8px\">" +
+        esc(opts.appName || sess.app || "This app") +
+        " can:</p><ul style=\"margin:0 0 12px;padding-left:20px\">" +
+        (sess.scopes || []).map(x => "<li>" +
+          esc(words[x] || x) + "</li>").join("") + "</ul>" +
+      (until ? "<p style=\"margin:0 0 12px;opacity:.8\">Permission " +
+        "until " + esc(until) + ". This browser holds a scoped " +
+        "signer only: no passkey, no encrypted backup, no custody " +
+        "key.</p>" : "") +
+      "<p style=\"margin:0 0 16px;opacity:.8\">Profile, backup, " +
+        "and recovery settings need full access for this same ID. " +
+        "Switch account to use a passkey instead.</p>" +
+      "<p id=\"hp-wallet-settings-status\" role=\"status\" " +
+        "style=\"margin:0 0 8px\"></p>";
+    const mk = (id, label, primary) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = id; b.textContent = label;
+      b.style.cssText = "display:block;width:100%;margin:8px 0;" +
+        "padding:12px 18px;border-radius:999px;font:inherit;" +
+        "font-weight:500;cursor:pointer;" + (primary
+          ? "background:#1a73e8;color:#fff;border:1px solid transparent"
+          : "background:transparent;color:inherit;border:1px solid #8886");
+      card.appendChild(b); return b;
+    };
+    const close = () => overlay.remove();
+    const status = card.querySelector("#hp-wallet-settings-status");
+    const busy = async fn => {
+      card.querySelectorAll("button").forEach(b => b.disabled = true);
+      try { await fn(); }
+      catch (e) {
+        status.textContent = String(e.message || e);
+        card.querySelectorAll("button").forEach(b => b.disabled = false);
+      }
+    };
+    mk("hp-wallet-renew", "Renew permission", true).onclick = () =>
+      busy(async () => {
+        await window.Hyperpass.renewWalletSigner({ app: sess.app,
+          appName: opts.appName || null, scopes: sess.scopes,
+          walletConnect: opts.walletConnect });
+        close();
+      });
+    mk("hp-wallet-revoke", "Revoke permission").onclick = () =>
+      busy(async () => {
+        await window.Hyperpass.revokeWalletSigner({ app: sess.app,
+          appName: opts.appName || null,
+          walletConnect: opts.walletConnect });
+        close();
+      });
+    mk("hp-wallet-switch", "Switch account").onclick = () =>
+      busy(async () => {
+        close();
+        await window.Hyperpass.connect({ app: sess.app,
+          appName: opts.appName || null, scopes: sess.scopes || [],
+          walletConnect: opts.walletConnect,
+          prompt: "switch_account" });
+      });
+    mk("hp-wallet-disconnect", "Disconnect").onclick = () =>
+      busy(async () => {
+        close();
+        await window.Hyperpass.disconnect(sess.app);
+      });
+    mk("hp-wallet-close", "Close").onclick = close;
+    overlay.onclick = e => { if (e.target === overlay) close(); };
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    return overlay;
   }
   window.Hyperpass = {
     configure(opts) {
@@ -539,32 +758,8 @@
       }
       throw last || new Error("node read failed");
     },
-    session() {
-      try {
-        const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-        if (s && s.origin === origin && s.identity &&
-            !(s.identity.byo && s.identity.expiresAt &&
-              s.identity.expiresAt <= Date.now())) {
-          // Migration: pre-vault sessions stored the app signer seed in
-          // app-origin storage. Strip it; the seed stays on the
-          // Hyperpass origin and signing goes through the vault iframe.
-          if (s.identity.appSigner && s.identity.appSigner.seed) {
-            delete s.identity.appSigner.seed;
-            try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
-          }
-          // A stored identity for a different account than the
-          // in-memory one is stale (switch in another tab/frame);
-          // the latest connect in this page wins.
-          if (memoryIdentity && memoryOrigin === origin &&
-              String(memoryIdentity.fid) !== String(s.identity.fid))
-            return memoryIdentity;
-          memoryIdentity = s.identity; memoryOrigin = origin;
-          return s.identity;
-        }
-      } catch (e) {}
-      return memoryOrigin === origin && !(memoryIdentity &&
-        memoryIdentity.byo && memoryIdentity.expiresAt &&
-        memoryIdentity.expiresAt <= Date.now()) ? memoryIdentity : null;
+    session(app) {
+      return reconcileIdentity(app || null);
     },
     async casts(opts) {
       const q = new URLSearchParams({ pageSize: "50", reverse: "true" });
@@ -696,6 +891,10 @@
           if (sess.byo) {
             head.textContent += " · Guest pass";
             menu.append(head,
+              item("Settings", () => window.Hyperpass.settings(
+                { app: opts.app, appName: opts.appName || null,
+                  scopes: opts.scopes || sess.scopes,
+                  walletConnect: opts.walletConnect })),
               item("Renew permission", async () => {
                 try { const idn = await window.Hyperpass
                   .renewWalletSigner({ app: opts.app,
@@ -797,6 +996,9 @@
       return window.Hyperpass.button(opts || {});
     },
     async account(opts) {
+      opts = opts || {};
+      const active = reconcileIdentity(opts.app || null);
+      if (active && active.byo) return walletSettings(opts, active);
       await verifySignerPage();
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
       const sections = (opts && opts.sections) || ui.sections;
@@ -847,12 +1049,25 @@
       return window.Hyperpass.account({ ...opts, view: "profile" });
     },
     async disconnect(app) {
-      const sess = window.Hyperpass.session();
-      if (sess && sess.byo)
-        await window.Hyperpass.disconnectWallet(app || sess.app);
-      memoryIdentity = null; memoryOrigin = null;
-      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      const sess = reconcileIdentity(app || null);
+      const wallets = walletCandidates(null);
+      const walletApps = [...new Set(wallets.map(w => w.app)
+        .concat(app || (sess && sess.app) || []))];
+      // Remove every identity jar before emitting: emitChange reads
+      // session(), and arbitration would resurrect a wallet session
+      // that cleanup had not reached yet.
+      memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
+      try {
+        localStorage.removeItem(SESSION_KEY);
+        for (const walletApp of walletApps)
+          localStorage.removeItem(
+            "hyperpass-byo-session:" + walletApp);
+      } catch (e) {}
       emitChange();
+      for (const walletApp of walletApps)
+        await window.Hyperpass.disconnectWallet(walletApp,
+          { silent: true,
+            session: wallets.find(w => w.app === walletApp) || null });
     },
     // BYO custody: connect an external wallet (injected EIP-6963 or
     // WalletConnect v2) that owns an existing Hypersnap ID. The
@@ -875,11 +1090,16 @@
       catch (e) { return null; }
     },
     async walletRequest(req) {
+      req = req || {};
+      const app = req.app || location.hostname;
+      const before = window.Hyperpass.walletSession(app);
+      if (before) storeWalletIdentity(before);
       const byo = await loadByo();
-      return byo.walletRequest(req || {}, byoCfg());
+      return byo.walletRequest(req, byoCfg());
     },
     async revokeWalletSigner(opts) {
       opts = opts || {};
+      reconcileIdentity(opts.app || null);
       const byo = await loadByo();
       const out = await byo.revokeWalletSigner(
         { ...opts, appName: callerDisplayName(opts) }, byoCfg());
@@ -893,16 +1113,16 @@
         { ...opts, appName: callerDisplayName(opts) }, byoCfg());
       return storeWalletIdentity(sess);
     },
-    async disconnectWallet(app) {
+    async disconnectWallet(app, opts) {
       app = app || location.hostname;
       try {
         const byo = await loadByo();
-        await byo.disconnectWallet(app);
+        await byo.disconnectWallet(app, opts && opts.session);
       } catch (e) {
         try { localStorage.removeItem(
           "hyperpass-byo-session:" + app); } catch (err) {}
       }
-      clearWalletIdentity(app);
+      clearWalletIdentity(app, opts && opts.silent);
     },
     // opts.prompt: "select_account" existing sign-in,
     // "switch_account" chooser (existing accounts + create
@@ -992,7 +1212,7 @@
       let sealedAppSigner = null;
       try {
         const prevIdn = window.Hyperpass.session();
-        if (prevIdn &&
+        if (prevIdn && !prevIdn.byo &&
             prevIdn.app === ((opts && opts.app) || location.hostname))
           sealedAppSigner = prevIdn.sealedAppSigner || null;
       } catch (e) {}
@@ -1029,8 +1249,9 @@
       // wallet guest pass for this app: delete its local signer and
       // session so silent reuse can never resurrect the old account.
       if (window.Hyperpass.walletSession(app0))
-        await window.Hyperpass.disconnectWallet(app0);
+        await window.Hyperpass.disconnectWallet(app0, { silent: true });
       memoryIdentity = identity; memoryOrigin = origin;
+      memoryAt = Date.now();
       try {
         // Account switch: drop the previous account's stored
         // session (sealed signer leaf, site delegation) before
@@ -1041,7 +1262,7 @@
             String(prev.identity.fid) !== String(identity.fid))
           localStorage.removeItem(SESSION_KEY);
         localStorage.setItem(SESSION_KEY,
-          JSON.stringify({ origin, identity, at: Date.now() }));
+          JSON.stringify({ origin, identity, at: memoryAt }));
       } catch (e) {}
       emitChange();
       return identity;

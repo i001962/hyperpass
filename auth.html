@@ -598,7 +598,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1718";
+const APP_VERSION = "v2026.12.22-1811";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -4407,6 +4407,17 @@ function setSession(s, how) {
   validateFtueProfile();
   renderPasskeyState();
   $("xStart").disabled = !(s && s.fid);
+  if (location.hash.includes("account=1")) {
+    // One active identity: tell the embedding app which account
+    // Settings now shows, so it clears a stale app session instead
+    // of signing as the previous account.
+    const msg = { type: "hyperpass-account-changed",
+      fid: s && s.fid ? String(s.fid) : null };
+    try { if (window.parent !== window)
+      window.parent.postMessage(msg, "*"); } catch (e) {}
+    try { if (window.opener) window.opener.postMessage(msg, "*"); }
+    catch (e) {}
+  }
   if (s) {
     log("unlocked via " + how);
     log("custody " + s.custody);

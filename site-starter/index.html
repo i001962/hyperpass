@@ -380,7 +380,7 @@
   function openAccount(){
     if(providerPending) return;
     providerStart();
-    Hyperpass.account({sections:["account","security","move"]});
+    Hyperpass.settings({app:APP,appName:"__HP_NAME__",sections:["account","security","move"]});
     var iv=setInterval(function(){
       var open=[...document.querySelectorAll("iframe")]
         .some(function(f){ return /\/auth/.test(f.src||"") &&
@@ -530,7 +530,7 @@
     head.textContent=(sess.displayName||"Hypersnap account")+" · FID "+sess.fid;
     menu.appendChild(head);
     [["Settings",function(){
-       withProvider(function(){ return Hyperpass.account({sections:["account","security","move"]}); })
+       withProvider(function(){ return Hyperpass.settings({app:APP,appName:"__HP_NAME__",sections:["account","security","move"]}); })
          .then(async function(){
            var s=Hyperpass.session(); if(!s) return;
            try{ var pr=await loadProfiles([s.fid]);
@@ -540,7 +540,8 @@
            render(s);
          }).catch(function(){});
      }],
-     ["Disconnect",function(){ Hyperpass.disconnect(); }]].forEach(function(pair){
+     ["Switch account",function(){ connectFlow("switch",""); }],
+     ["Disconnect",async function(){ await Hyperpass.disconnect(APP); render(null); refreshFollowing(null); }]].forEach(function(pair){
       var item=document.createElement("button");
       item.type="button"; item.className="ftue-menuitem"; item.textContent=pair[0];
       item.onclick=function(){ menu.hidden=true; pair[1](); };

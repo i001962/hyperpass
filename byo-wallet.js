@@ -657,7 +657,8 @@
     try { profile = await node.profile(pending.fid); } catch (e) {}
     const sess = { app, fid: pending.fid, custody: pending.custody,
       signerPub: pending.signerPub, scopes: pending.scopes,
-      expiresAt, wallet: pending.wallet || null, byo: true,
+      expiresAt, connectedAt: Date.now(),
+      wallet: pending.wallet || null, byo: true,
       access: "guest", guestPass: true,
       name: profile.display || profile.username || null,
       displayName: profile.display || profile.username || null,
@@ -1051,9 +1052,9 @@
   window.HyperpassBYO = { connectWallet, revokeWalletSigner,
     renewWalletSigner, walletRequest,
     walletSession: app => readSession(app || location.hostname),
-    disconnectWallet: async app => {
+    disconnectWallet: async (app, knownSess) => {
       app = app || location.hostname;
-      const sess = readSession(app);
+      const sess = readSession(app) || knownSess;
       const pending = readPending(app);
       if (sess) await deleteSigner(app, sess.fid, sess.signerPub);
       if (pending) await deleteSigner(app, "pending",

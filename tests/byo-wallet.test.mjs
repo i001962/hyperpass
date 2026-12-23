@@ -64,7 +64,8 @@ const server = http.createServer((req, res) => {
   }
   if (u.pathname === "/v1/userDataByFid")
     return json({ messages: [{ data: { userDataBody:
-      { type: "USER_DATA_TYPE_DISPLAY", value: "Wallet User" } } }] });
+      { type: "USER_DATA_TYPE_DISPLAY",
+        value: u.searchParams.get("fid") === "4163" ? "KMac" : "Wallet User" } } }] });
   if (u.pathname === "/v1/signersByFid")
     return json({ signers: state.signers,
       currentUserNonce: state.currentUserNonce });
@@ -635,6 +636,120 @@ fs.mkdirSync(shotDir, { recursive: true });
     cast2.fid === "4294968000");
   await ctx.close();
 }
+
+// ---- one active identity: wallet supersedes stale passkey session ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.lookupMode = "native";
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  await page.evaluate(async origin => {
+    await new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = origin + "/auth-crypto.js";
+      el.onload = resolve; el.onerror = reject;
+      document.head.appendChild(el);
+    });
+    const custody = HSAuth.custodyAddress(
+      HSAuth.unhex(window.__mockCustodyPriv));
+    await fetch(origin + "/test/custody-fid", { method: "POST",
+      body: JSON.stringify({ custody, fid: "4163" }) });
+    localStorage.setItem("hyperpass-session", JSON.stringify({
+      origin, at: Date.now() - 60000,
+      identity: { app: "byo-identity", fid: "4294967461",
+        displayName: "Publisher Demo-1", scopes: ["cast.publish"] } }));
+    window.__changes = [];
+    Hyperpass.onChange(s => window.__changes.push(s && String(s.fid)));
+    const mount = document.createElement("div"); mount.id = "identity-btn";
+    const chip = document.createElement("div"); chip.id = "identity-chip";
+    const who = document.createElement("div"); who.id = "identity-who";
+    document.body.append(mount, chip, who);
+    Hyperpass.button({ el: mount, app: "byo-identity",
+      appName: "Identity Test", scopes: ["cast.publish"] });
+    Hyperpass.identityChip(chip, { prefix: "Commenting as" });
+    Hyperpass.onChange(s => { who.textContent = s
+      ? "Commenting as " + (s.displayName || s.fid) : ""; });
+  }, base);
+  const p = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-identity", appName: "Identity Test",
+    scopes: ["cast.publish"], durationDays: 7 })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("wallet KMac connects over stale Publisher session",
+    out.ok && out.s.fid === "4163" && out.s.displayName === "KMac",
+    out.err || JSON.stringify(out.s));
+  // Simulate the pre-fix split: app session jar rewritten stale while
+  // the wallet guest-pass session remains. Reload clears memory.
+  await page.evaluate(origin => {
+    localStorage.setItem("hyperpass-session", JSON.stringify({
+      origin, at: Date.now() - 60000,
+      identity: { app: "byo-identity", fid: "4294967461",
+        displayName: "Publisher Demo-1", scopes: ["cast.publish"] } }));
+  }, base);
+  await page.reload();
+  await page.evaluate(origin => {
+    Hyperpass.configure({ origin, hypersnapNodes: [origin],
+      authHash: null });
+    window.__changes = [];
+    Hyperpass.onChange(s => window.__changes.push(s && String(s.fid)));
+    const mount = document.createElement("div"); mount.id = "identity-btn";
+    const chip = document.createElement("div"); chip.id = "identity-chip";
+    const who = document.createElement("div"); who.id = "identity-who";
+    document.body.append(mount, chip, who);
+    Hyperpass.button({ el: mount, app: "byo-identity",
+      appName: "Identity Test", scopes: ["cast.publish"] });
+    Hyperpass.identityChip(chip, { prefix: "Commenting as" });
+    const s = Hyperpass.session();
+    who.textContent = s ? "Commenting as " + (s.displayName || s.fid) : "";
+    Hyperpass.onChange(s2 => { who.textContent = s2
+      ? "Commenting as " + (s2.displayName || s2.fid) : ""; });
+  }, base);
+  const surfaces = await page.evaluate(() => ({
+    session: Hyperpass.session(),
+    button: document.querySelector("#identity-btn").textContent,
+    chip: document.querySelector("#identity-chip").textContent,
+    who: document.querySelector("#identity-who").textContent,
+    stored: JSON.parse(localStorage.getItem("hyperpass-session")) }));
+  check("session/button/comments all KMac FID 4163 after reload",
+    surfaces.session.fid === "4163" &&
+    /KMac/.test(surfaces.button) && /KMac/.test(surfaces.chip) &&
+    /KMac/.test(surfaces.who) &&
+    surfaces.stored.identity.fid === "4163" &&
+    !/Publisher Demo-1/.test(surfaces.button + surfaces.chip),
+    JSON.stringify(surfaces));
+  await page.evaluate(() => Hyperpass.settings({
+    app: "byo-identity", appName: "Identity Test" }));
+  await page.waitForSelector("#hp-wallet-settings", { timeout: 10000 });
+  const settingsText = await page.evaluate(() =>
+    document.querySelector("#hp-wallet-settings").textContent);
+  check("Settings shows active wallet identity, never stale passkey",
+    /KMac/.test(settingsText) && /FID 4163/.test(settingsText) &&
+    /Guest pass/.test(settingsText) &&
+    !/Publisher Demo-1|4294967461/.test(settingsText), settingsText);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-settings-identity-mobile.png") });
+  await page.click("#hp-wallet-disconnect");
+  await page.waitForFunction(() => !Hyperpass.session());
+  const cleared = await page.evaluate(() => ({
+    session: Hyperpass.session(),
+    wallet: Hyperpass.walletSession("byo-identity"),
+    button: document.querySelector("#identity-btn").textContent,
+    chip: document.querySelector("#identity-chip").textContent,
+    who: document.querySelector("#identity-who").textContent,
+    changes: window.__changes,
+    settings: !!document.querySelector("#hp-wallet-settings") }));
+  check("disconnect clears session/button/comments/settings",
+    !cleared.session && !cleared.wallet &&
+    /Sign into Hypersnap/.test(cleared.button) &&
+    /Not connected/.test(cleared.chip) && cleared.who === "" &&
+    cleared.changes[cleared.changes.length - 1] === null &&
+    !cleared.settings, JSON.stringify(cleared));
+  await ctx.close();
+}
+
 
 await browser.close();
 server.close();

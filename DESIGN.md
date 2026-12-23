@@ -112,4 +112,10 @@ old; revoke confirms first, then KeyRemove. Account/wallet switch
 clears pending intent, and deletes the old local signer/session
 after the new grant lands; passkey sign-in likewise deletes the
 wallet guest signer/session for that app, so no stale signer or
-grant can resurrect. Existing FID only, no minting in this path.
+grant can resurrect. One active identity per app origin arbitrates
+the app session jar, wallet guest-pass jar and memory by connect
+time and heals the app jar to the winner; Settings routes to the
+active identity (wallet sheet in app origin, passkey panel on auth
+origin), so comments and Settings cannot name different accounts.
+Disconnect removes all identity jars before emitting onChange.
+Existing FID only, no minting in this path.

@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-iGd9+2DxuDgLBnMk/FbCmzSQSjPgEcQf6mFxB6aRE3lyYzkJZopwvRC0IaiYJlF+" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-G44a16DSWqC3KV74iHpIINpuqn+W0l/+2TKvXSuK7o7KxS1DTfJtW+G1Pje2xfk/" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -179,7 +179,7 @@ standard sign-in chooser includes **Use my wallet** beside Create,
 passkey/guest-pass and I have a seed phrase; no separate wallet UI
 is needed. It is a guest pass for that app/browser. The resulting
 identity is the normal `Hyperpass.session()`, the button shows it
-with Renew/Revoke/Switch/Disconnect, and `Hyperpass.request()`
+with Settings/Renew/Revoke/Switch/Disconnect, and `Hyperpass.request()`
 signs silently with the app-local signer:
 
 ```js
@@ -228,7 +228,12 @@ open-wallet link and copy link on mobile. Switching wallet/account
 bypasses silent reuse and deletes the old local signer/session after
 the new grant lands; signing in with a passkey likewise deletes the
 wallet guest signer/session for that app, so stale signers/grants
-cannot resurrect. Revoke confirms first, then signs KeyRemove and
+cannot resurrect. There is one active identity per app origin:
+session, button, comments, onChange and Settings all read it, a
+wallet guest pass supersedes a stale passkey/guest app session, and
+Settings for a wallet identity shows that wallet guest pass (never
+whichever passkey account the auth origin remembers). Disconnect
+clears every surface. Revoke confirms first, then signs KeyRemove and
 verifies removal on the node. WalletConnect needs your own projectId. By default the SDK loads
 the WalletConnect Ethereum provider from a pinned CDN ESM build;
 apps with a strict CSP should bundle it and pass
@@ -564,7 +569,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-iGd9+2DxuDgLBnMk/FbCmzSQSjPgEcQf6mFxB6aRE3lyYzkJZopwvRC0IaiYJlF+" crossorigin="anonymous"></script>
+            integrity="sha384-G44a16DSWqC3KV74iHpIINpuqn+W0l/+2TKvXSuK7o7KxS1DTfJtW+G1Pje2xfk/" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
