@@ -12,7 +12,8 @@ const MIME = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 const FID = "4294967999";
 const state = { signers: [], submits: [], currentUserNonce: 0,
-  submitMode: "ok", custody: null, lookupMode: "native" };
+  submitMode: "ok", custody: null, lookupMode: "native",
+  custodyFids: {} };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -32,8 +33,12 @@ const server = http.createServer((req, res) => {
     if (["legacy", "associated", "miss"].includes(state.lookupMode))
       return json({ error: "Native registration lookup failed",
         error_detail: "native account not found" }, 400);
-    return json({ fid: FID,
-      custodyAddress: u.searchParams.get("custody") });
+    const custody = String(u.searchParams.get("custody") || "")
+      .toLowerCase();
+    if (/^0x0+$/.test(custody))
+      return json({ error_detail: "native account not found" }, 400);
+    return json({ fid: state.custodyFids[custody] || FID,
+      custodyAddress: custody });
   }
   if (u.pathname === "/v2/farcaster/user/custody-address") {
     if (state.lookupMode === "legacy")
@@ -91,6 +96,14 @@ const server = http.createServer((req, res) => {
       json({ submitted: true });
     });
   }
+  if (u.pathname === "/test/custody-fid") {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      const d = JSON.parse(b);
+      state.custodyFids[String(d.custody).toLowerCase()] = d.fid;
+      json({ ok: true });
+    });
+  }
   if (u.pathname === "/test/land") {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => {
@@ -136,7 +149,7 @@ function mockProvider(kind) {
           ? [params[0], JSON.parse(params[1])] : params });
       const custody = HSAuth.custodyAddress(HSAuth.unhex(window.__mockCustodyPriv));
       if (method === "eth_requestAccounts" || method === "eth_accounts")
-        return [custody];
+        return window.__mockAccounts || [custody];
       if (method === "eth_chainId") return "0x1";
       if (method === "wallet_switchEthereumChain") return null;
       if (method === "eth_signTypedData_v4") {
@@ -211,7 +224,8 @@ async function newPage(viewport) {
   });
   await page.goto(base + "/sdk-demo.html");
   await page.evaluate((origin) => {
-    Hyperpass.configure({ origin, hypersnapNodes: [origin] });
+    Hyperpass.configure({ origin, hypersnapNodes: [origin],
+      authHash: null });
   }, base);
   return { ctx, page };
 }
@@ -236,10 +250,12 @@ fs.mkdirSync(shotDir, { recursive: true });
   check("consent names app, scopes, duration, typed signing",
     /Continue to BYO Test/.test(consentText) &&
     /Post casts for you/.test(consentText) &&
+    /guest pass/.test(consentText) &&
     /30 days/.test(consentText) &&
     /two typed messages/.test(consentText) &&
     !/k51/.test(consentText));
   await page.screenshot({ path: path.join(shotDir, "byo-consent-desktop.png") });
+  await page.click("#hp-byo-days7");
   await page.click("#hp-byo-allow");
   const out = await p;
   check("injected connect succeeds", out.ok, out.err || "");
@@ -266,7 +282,7 @@ fs.mkdirSync(shotDir, { recursive: true });
         { name: "chainId", type: "uint256" }])) &&
     typed[0].message.fid === FID &&
     JSON.stringify(typed[0].message.scopes) === "[1,3]" &&
-    typed[0].message.ttl === 30 * 86400);
+    typed[0].message.ttl === 7 * 86400);
   check("signer landed on node (verified, not assumed)",
     state.signers.length === 1 &&
     state.signers[0].key === out.s.signerPub);
@@ -291,20 +307,51 @@ fs.mkdirSync(shotDir, { recursive: true });
   const cast = await page.evaluate(() => Hyperpass.walletRequest({
     type: "cast.publish", app: "byo-test", text: "hello byo" }));
   check("walletRequest cast submits", !!cast.hash);
+  const unified = await page.evaluate(() => ({
+    session: Hyperpass.session(),
+    wallet: Hyperpass.walletSession("byo-test") }));
+  check("wallet session is unified Hyperpass session",
+    unified.session && unified.session.byo === true &&
+    unified.session.guestPass === true &&
+    unified.session.displayName === "Wallet User" &&
+    unified.wallet.fid === FID);
+  const unifiedCast = await page.evaluate(() => Hyperpass.request({
+    type: "cast.publish", app: "byo-test", text: "unified silent" }));
+  check("unified request signs silently with wallet signer",
+    !!unifiedCast.hash);
+  // Wider scope: consent marks existing scopes Already allowed.
+  const wp = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-test", appName: "BYO Test",
+    scopes: ["cast.publish", "link.follow"], durationDays: 30 })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  const widerText = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("wider consent shows Already allowed + new scope",
+    /Already allowed/.test(widerText) &&
+    /Follow accounts for you/.test(widerText));
+  await page.click("#hp-byo-allow");
+  const wider = await wp;
+  check("wider scope grant succeeds", wider.ok, wider.err || "");
   // Scope guard.
   const scopeErr = await page.evaluate(() => Hyperpass.walletRequest({
-    type: "link.follow", app: "byo-test", targetFid: "4163" })
+    type: "profile.update", app: "byo-test", field: "display", value: "Nope" })
     .then(() => "", e => e.message));
   check("ungranted scope refused locally", /does not cover/.test(scopeErr));
   // Revoke: KeyRemove typed data, node verified gone.
   const rp = page.evaluate(() => Hyperpass.revokeWalletSigner({
     app: "byo-test" }).then(s => ({ ok: true, s }),
     e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-revoke", { timeout: 10000 });
+  await page.click("#hp-byo-revoke");
   await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
   await page.click("#hp-byo-w0");
   const rout = await rp;
   check("revoke succeeds", rout.ok, rout.err || "");
-  check("signer gone from node after revoke", state.signers.length === 0);
+  check("current signer gone from node after revoke",
+    !state.signers.some(x => x.key === wider.s.signerPub));
   const typed2 = (await page.evaluate(() => window.__walletCalls))
     .filter(c => c.method === "eth_signTypedData_v4")
     .map(c => c.params[1].primaryType);
@@ -372,6 +419,9 @@ fs.mkdirSync(shotDir, { recursive: true });
     const allow = await page.waitForSelector("#hp-byo-allow",
       { timeout: 3000 }).catch(() => null);
     if (allow) await page.click("#hp-byo-allow");
+    const revoke = await page.waitForSelector("#hp-byo-revoke",
+      { timeout: 3000 }).catch(() => null);
+    if (revoke) await page.click("#hp-byo-revoke");
   }
   const rout = await rp;
   check("renew succeeds with fresh signer",
@@ -483,6 +533,106 @@ fs.mkdirSync(shotDir, { recursive: true });
   check("second node fallback finds legacy custody",
     fallback.ok && fallback.x.fid === "4163", JSON.stringify(fallback));
   state.lookupMode = "native";
+  await ctx.close();
+}
+
+// ---- unified chooser wallet door + account select ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.lookupMode = "native";
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  await page.evaluate(async origin => {
+    await new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = origin + "/auth-crypto.js";
+      el.onload = resolve; el.onerror = reject;
+      document.head.appendChild(el);
+    });
+    const custody = HSAuth.custodyAddress(
+      HSAuth.unhex(window.__mockCustodyPriv));
+    window.__mockAccounts = [
+      "0x0000000000000000000000000000000000000000", custody];
+  }, base);
+  const p = page.evaluate(() => Hyperpass.connect({
+    app: "byo-chooser", appName: "BYO Chooser",
+    scopes: ["cast.publish"], prompt: "select_account",
+    placement: "modal" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForFunction(() =>
+    document.querySelectorAll("iframe").length >= 2, null,
+    { timeout: 10000 });
+  const frames = page.frames().filter(f => f !== page.mainFrame());
+  const frame = frames[frames.length - 1];
+  await frame.waitForSelector("#walletDoor", { timeout: 10000 });
+  const doors = await frame.evaluate(() =>
+    [...document.querySelectorAll("#stepStart button")]
+      .filter(b => b.offsetParent !== null)
+      .map(b => b.textContent.trim()));
+  check("unified chooser has passkey/guest/seed/wallet doors",
+    doors.includes("This is my device") &&
+    doors.includes("Just use my ID here") &&
+    doors.includes("I have a seed phrase") &&
+    doors.includes("Use my wallet"), doors.join(" | "));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-unified-chooser-mobile.png") });
+  await frame.click("#walletDoor");
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-acct1", { timeout: 10000 });
+  const acctText = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("account select before signing, ineligible explained",
+    /Choose your Hypersnap ID/.test(acctText) &&
+    /no Hypersnap ID found/.test(acctText) &&
+    /FID 4294967999/.test(acctText), acctText);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-account-select-mobile.png") });
+  await page.click("#hp-byo-acct1");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("chooser wallet door connects unified session",
+    out.ok && out.s.byo === true && out.s.fid === FID, out.err || "");
+  const sess = await page.evaluate(() => Hyperpass.session());
+  check("chooser wallet session visible to app",
+    sess && sess.byo === true && sess.app === "byo-chooser");
+  // Wallet/account switch: second custody/FID, old signer deleted.
+  const oldPub = out.s.signerPub;
+  const second = await page.evaluate(async origin => {
+    const custody = HSAuth.custodyAddress(
+      HSAuth.unhex("22".repeat(32)));
+    await fetch(origin + "/test/custody-fid", { method: "POST",
+      body: JSON.stringify({ custody, fid: "4294968000" }) });
+    window.__mockCustodyPriv = "22".repeat(32);
+    window.__mockAccounts = [custody];
+    return custody;
+  }, base);
+  const sp = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-chooser", appName: "BYO Chooser",
+    scopes: ["cast.publish"], forceSwitch: true })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const switched = await sp;
+  check("wallet switch connects second FID",
+    switched.ok && switched.s.fid === "4294968000" &&
+    switched.s.custody === second, switched.err || "");
+  const stale = await page.evaluate(async oldPub => ({
+    session: Hyperpass.session(),
+    wallet: Hyperpass.walletSession("byo-chooser"),
+    oldSigner: await HyperpassBYO._internals.loadSigner(
+      "byo-chooser", "4294967999", oldPub),
+  }), oldPub);
+  check("switch leaves no stale session or signer",
+    stale.session.fid === "4294968000" &&
+    stale.wallet.fid === "4294968000" && !stale.oldSigner);
+  const cast2 = await page.evaluate(() => Hyperpass.request({
+    type: "cast.publish", app: "byo-chooser", text: "switched" }));
+  check("switched signer signs silently", !!cast2.hash &&
+    cast2.fid === "4294968000");
   await ctx.close();
 }
 

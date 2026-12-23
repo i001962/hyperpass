@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-jBhEFPZfHCu/nwSiA7w56ZeKm4ClBDiecOxykJF1t+UgJgslM5C8A2RaWVIAYCk0" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-iGd9+2DxuDgLBnMk/FbCmzSQSjPgEcQf6mFxB6aRE3lyYzkJZopwvRC0IaiYJlF+" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -174,21 +174,34 @@ scope. See Site publishing below.
 ### Bring your own wallet (BYO custody)
 
 Users who already hold their Hypersnap ID in an external wallet do
-not need a passkey or an encrypted backup to use your app:
+not need a passkey or an encrypted backup to use your app. The
+standard sign-in chooser includes **Use my wallet** beside Create,
+passkey/guest-pass and I have a seed phrase; no separate wallet UI
+is needed. It is a guest pass for that app/browser. The resulting
+identity is the normal `Hyperpass.session()`, the button shows it
+with Renew/Revoke/Switch/Disconnect, and `Hyperpass.request()`
+signs silently with the app-local signer:
 
 ```js
-const id = await Hyperpass.connectWallet({
+const id = await Hyperpass.connect({
   app: "my-game",
   appName: "My Game",
   scopes: ["cast.publish", "reaction.like"],
   durationDays: 30,
   walletConnect: { projectId: "your-walletconnect-project-id" },
+  prompt: "select_account",
 });
-// id = { fid, custody, signerPub, scopes, expiresAt, wallet, byo: true }
+// id = { fid, custody, signerPub, scopes, expiresAt, wallet,
+//        byo: true, guestPass: true, displayName, pfp }
+await Hyperpass.request({ type: "cast.publish", app: "my-game",
+  text: "hello" });
+// Direct wallet APIs remain for wallet-only apps:
+await Hyperpass.connectWallet({ app: "my-game", scopes: [...] });
 await Hyperpass.walletRequest({ type: "cast.publish", app: "my-game",
   text: "hello" });
 await Hyperpass.revokeWalletSigner({ app: "my-game" });
 await Hyperpass.renewWalletSigner({ app: "my-game", scopes: [...] });
+await Hyperpass.connectWallet({ app: "my-game", forceSwitch: true });
 ```
 
 The app generates a non-extractable Ed25519 signer in its own
@@ -206,7 +219,17 @@ with a fresh nonce, and the 1-per-minute KEY_ADD rate limit waits
 with a countdown. Renewal mints a fresh signer (a claimed key can
 never be re-added) and revokes the old one.
 
-WalletConnect needs your own projectId. By default the SDK loads
+Consent shows the account/FID/wallet, scopes (Already allowed on a
+wider re-grant) and a user-chosen 1/7/30-day duration. If the wallet
+shares several accounts, Hyperpass looks up each FID and asks which
+ID to use before any signing prompt; verified/auth/linked addresses
+are explained and cannot approve. WalletConnect shows a QR code,
+open-wallet link and copy link on mobile. Switching wallet/account
+bypasses silent reuse and deletes the old local signer/session after
+the new grant lands; signing in with a passkey likewise deletes the
+wallet guest signer/session for that app, so stale signers/grants
+cannot resurrect. Revoke confirms first, then signs KeyRemove and
+verifies removal on the node. WalletConnect needs your own projectId. By default the SDK loads
 the WalletConnect Ethereum provider from a pinned CDN ESM build;
 apps with a strict CSP should bundle it and pass
 `walletConnect: { createProvider }` returning an EIP-1193 provider,
@@ -541,7 +564,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-jBhEFPZfHCu/nwSiA7w56ZeKm4ClBDiecOxykJF1t+UgJgslM5C8A2RaWVIAYCk0" crossorigin="anonymous"></script>
+            integrity="sha384-iGd9+2DxuDgLBnMk/FbCmzSQSjPgEcQf6mFxB6aRE3lyYzkJZopwvRC0IaiYJlF+" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

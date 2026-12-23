@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "34fa1fd1ba8b11fd9afeffc883b0e4e7e317a0ac4a53860ea348ab9044408497";
+  let authHash = "89920f71312bd0eb16ef80f4a4963fa659ec1c611735125f02f3f551da4a3614";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -475,6 +475,8 @@
   function loadByo() {
     if (window.HyperpassBYO) return Promise.resolve(window.HyperpassBYO);
     if (!byoPromise) byoPromise = (async () => {
+      if (!window.qrcode) await loadScript(origin + "/qrcode.min.js")
+        .catch(() => {});
       if (!window.HSAuth) await loadScript(origin + "/auth-crypto.js");
       if (!window.HSHypersnap) await loadScript(origin + "/hypersnap.js");
       await loadScript(origin + "/byo-wallet.js");
@@ -484,6 +486,28 @@
     return byoPromise;
   }
   const byoCfg = () => ({ nodes, network, walletConnect: walletConnectCfg });
+  function normalizeWalletIdentity(sess) {
+    if (!sess) return null;
+    return { ...sess, displayName: sess.displayName || sess.name || null,
+      handle: sess.handle || (sess.profile && sess.profile.username) || null,
+      access: sess.access || "guest", guestPass: true, byo: true };
+  }
+  function storeWalletIdentity(sess) {
+    const identity = normalizeWalletIdentity(sess);
+    memoryIdentity = identity; memoryOrigin = origin;
+    try { localStorage.setItem(SESSION_KEY,
+      JSON.stringify({ origin, identity, at: Date.now() })); } catch (e) {}
+    emitChange();
+    return identity;
+  }
+  function clearWalletIdentity(app) {
+    const sess = window.Hyperpass.session();
+    if (sess && sess.byo && (!app || sess.app === app)) {
+      memoryIdentity = null; memoryOrigin = null;
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      emitChange();
+    }
+  }
   window.Hyperpass = {
     configure(opts) {
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
@@ -518,7 +542,9 @@
     session() {
       try {
         const s = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-        if (s && s.origin === origin && s.identity) {
+        if (s && s.origin === origin && s.identity &&
+            !(s.identity.byo && s.identity.expiresAt &&
+              s.identity.expiresAt <= Date.now())) {
           // Migration: pre-vault sessions stored the app signer seed in
           // app-origin storage. Strip it; the seed stays on the
           // Hyperpass origin and signing goes through the vault iframe.
@@ -536,7 +562,9 @@
           return s.identity;
         }
       } catch (e) {}
-      return memoryOrigin === origin ? memoryIdentity : null;
+      return memoryOrigin === origin && !(memoryIdentity &&
+        memoryIdentity.byo && memoryIdentity.expiresAt &&
+        memoryIdentity.expiresAt <= Date.now()) ? memoryIdentity : null;
     },
     async casts(opts) {
       const q = new URLSearchParams({ pageSize: "50", reverse: "true" });
@@ -628,6 +656,8 @@
           try { const idn = await window.Hyperpass.connect({ app: opts.app,
             appName: opts.appName || null, icon: opts.icon || null,
             scopes: opts.scopes || [],
+            durationDays: opts.durationDays,
+            walletConnect: opts.walletConnect,
             sitePublish: opts.sitePublish || null,
             prompt: "select_account" });
             (opts.onConnect || ui.onConnect)?.(idn);
@@ -656,12 +686,42 @@
             try { const idn = await window.Hyperpass.connect({
               app: opts.app, appName: opts.appName || null,
               icon: opts.icon || null, scopes: opts.scopes || [],
+              durationDays: opts.durationDays,
+              walletConnect: opts.walletConnect,
               sitePublish: opts.sitePublish || null, prompt });
               (opts.onConnect || ui.onConnect)?.(idn);
             } catch (e) { (opts.onError || ui.onError)?.(e); }
             render(window.Hyperpass.session());
           };
-          menu.append(head,
+          if (sess.byo) {
+            head.textContent += " · Guest pass";
+            menu.append(head,
+              item("Renew permission", async () => {
+                try { const idn = await window.Hyperpass
+                  .renewWalletSigner({ app: opts.app,
+                    appName: opts.appName || null,
+                    scopes: opts.scopes || sess.scopes,
+                    durationDays: opts.durationDays,
+                    walletConnect: opts.walletConnect });
+                  (opts.onConnect || ui.onConnect)?.(idn);
+                } catch (e) { (opts.onError || ui.onError)?.(e); }
+                render(window.Hyperpass.session());
+              }),
+              item("Revoke permission", async () => {
+                try { await window.Hyperpass.revokeWalletSigner(
+                  { app: opts.app, appName: opts.appName || null,
+                    walletConnect: opts.walletConnect });
+                  (opts.onDisconnect || ui.onDisconnect)?.();
+                } catch (e) { (opts.onError || ui.onError)?.(e); }
+                render(window.Hyperpass.session());
+              }),
+              item("Switch account", () => connectPrompt("switch_account")),
+              item("Disconnect", async () => {
+                await window.Hyperpass.disconnect();
+                (opts.onDisconnect || ui.onDisconnect)?.();
+                render(window.Hyperpass.session());
+              }));
+          } else menu.append(head,
             item("Switch account", () => connectPrompt("switch_account")),
             item("Create my Hypersnap ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
@@ -786,8 +846,14 @@
       opts = opts || {};
       return window.Hyperpass.account({ ...opts, view: "profile" });
     },
-    disconnect() { memoryIdentity = null; memoryOrigin = null;
-      try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
+    async disconnect(app) {
+      const sess = window.Hyperpass.session();
+      if (sess && sess.byo)
+        await window.Hyperpass.disconnectWallet(app || sess.app);
+      memoryIdentity = null; memoryOrigin = null;
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      emitChange();
+    },
     // BYO custody: connect an external wallet (injected EIP-6963 or
     // WalletConnect v2) that owns an existing Hypersnap ID. The
     // wallet signs typed KeyAdd consent only; the app-local signer
@@ -799,8 +865,9 @@
     async connectWallet(opts) {
       opts = opts || {};
       const byo = await loadByo();
-      return byo.connectWallet(
+      const sess = await byo.connectWallet(
         { ...opts, appName: callerDisplayName(opts) }, byoCfg());
+      return storeWalletIdentity(sess);
     },
     walletSession(app) {
       try { return JSON.parse(localStorage.getItem(
@@ -812,17 +879,30 @@
       return byo.walletRequest(req || {}, byoCfg());
     },
     async revokeWalletSigner(opts) {
+      opts = opts || {};
       const byo = await loadByo();
-      return byo.revokeWalletSigner(opts || {}, byoCfg());
+      const out = await byo.revokeWalletSigner(
+        { ...opts, appName: callerDisplayName(opts) }, byoCfg());
+      clearWalletIdentity(opts.app);
+      return out;
     },
     async renewWalletSigner(opts) {
+      opts = opts || {};
       const byo = await loadByo();
-      return byo.renewWalletSigner(
-        { ...(opts || {}), appName: callerDisplayName(opts || {}) }, byoCfg());
+      const sess = await byo.renewWalletSigner(
+        { ...opts, appName: callerDisplayName(opts) }, byoCfg());
+      return storeWalletIdentity(sess);
     },
-    disconnectWallet(app) {
-      try { localStorage.removeItem(
-        "hyperpass-byo-session:" + (app || location.hostname)); } catch (e) {}
+    async disconnectWallet(app) {
+      app = app || location.hostname;
+      try {
+        const byo = await loadByo();
+        await byo.disconnectWallet(app);
+      } catch (e) {
+        try { localStorage.removeItem(
+          "hyperpass-byo-session:" + app); } catch (err) {}
+      }
+      clearWalletIdentity(app);
     },
     // opts.prompt: "select_account" existing sign-in,
     // "switch_account" chooser (existing accounts + create
@@ -875,6 +955,24 @@
       return entry.promise;
     },
     async __connectOnce(opts) {
+      const app0 = (opts && opts.app) || location.hostname;
+      const scopes0 = (opts && opts.scopes) || [];
+      // Existing wallet guest pass: silent reuse through the same
+      // connect() door as passkey. Explicit switch/create prompts
+      // still show the unified chooser.
+      if (!opts.prompt && !scopes0.includes("site.publish")) {
+        const w = window.Hyperpass.walletSession(app0);
+        if (w && w.expiresAt - Date.now() > 86400000 &&
+            scopes0.every(x => (w.scopes || []).includes(x))) {
+          const identity = storeWalletIdentity(w);
+          if (opts.pendingAction) {
+            const result = await window.Hyperpass.walletRequest(
+              { ...opts.pendingAction, app: app0 });
+            return { ...identity, pendingResult: result };
+          }
+          return identity;
+        }
+      }
       // Vault keypair lives in the iframe partitioned jar. The popup
       // seals a signer-reference leaf (v3, no raw seed) to it; the
       // app stores that ciphertext and public metadata only. The
@@ -910,7 +1008,28 @@
         scopes: (opts && opts.scopes) || [],
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
+        placement: (opts && opts.placement) || null,
         prompt: (opts && opts.prompt) || null });
+      if (identity && identity.byoWallet) {
+        const walletIdentity = await window.Hyperpass.connectWallet({
+          app: app0, appName: callerDisplayName(opts),
+          icon: (opts && (opts.icon || opts.logo)) || null,
+          scopes: scopes0.length ? scopes0 : undefined,
+          durationDays: opts.durationDays,
+          forceSwitch: opts.prompt === "switch_account",
+          walletConnect: opts.walletConnect });
+        if (opts.pendingAction) {
+          const result = await window.Hyperpass.walletRequest(
+            { ...opts.pendingAction, app: app0 });
+          return { ...walletIdentity, pendingResult: result };
+        }
+        return walletIdentity;
+      }
+      // Passkey/full-access or another passkey account supersedes a
+      // wallet guest pass for this app: delete its local signer and
+      // session so silent reuse can never resurrect the old account.
+      if (window.Hyperpass.walletSession(app0))
+        await window.Hyperpass.disconnectWallet(app0);
       memoryIdentity = identity; memoryOrigin = origin;
       try {
         // Account switch: drop the previous account's stored
@@ -973,6 +1092,26 @@
     async __requestOnce(req) {
       const sess = window.Hyperpass.session();
       const app = req.app || (sess && sess.app) || location.hostname;
+      if (sess && sess.byo && sess.app === app &&
+          req.type !== "site.publish" &&
+          req.type !== "site.publish.revoke") {
+        const needed = Array.isArray(req.scopes) && req.scopes.length
+          ? req.scopes : [req.type];
+        const covered = needed.every(x =>
+          (sess.scopes || []).includes(x) ||
+          (x === "reaction.recast" &&
+            (sess.scopes || []).includes("reaction.like")));
+        if (!covered || sess.expiresAt - Date.now() <= 86400000) {
+          const renewOpts = { app,
+            scopes: [...new Set([...(sess.scopes || []), ...needed])],
+            durationDays: req.durationDays,
+            walletConnect: req.walletConnect };
+          if (covered) await window.Hyperpass.renewWalletSigner(renewOpts);
+          else await window.Hyperpass.connectWallet(
+            { ...renewOpts, forceRenew: true });
+        }
+        return window.Hyperpass.walletRequest({ ...req, app });
+      }
       // Site-publish leaf + cert ride along from the cached
       // identity, like the sealed app signer. The app page holds
       // ciphertext only; the oracle opens it on the auth origin.

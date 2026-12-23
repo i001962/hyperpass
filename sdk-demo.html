@@ -100,8 +100,8 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 
 <div class="card"><h2>Use your own wallet</h2>
 <p>Already have a Hypersnap ID in an external wallet? Connect it here. Your wallet signs a scoped, expiring permission only. No seed phrase, custody stays in your wallet.</p>
-<button id="byoConnect">Connect wallet</button>
-<button id="byoPost" class="secondary" style="display:none">Post with wallet signer</button>
+<button id="byoConnect">Use my wallet</button>
+<button id="byoPost" class="secondary" style="display:none">Post silently</button>
 <button id="byoRevoke" class="secondary" style="display:none">Revoke wallet permission</button>
 <div id="byoStatus"></div></div>
 
@@ -199,7 +199,7 @@ function renderByo() {
     : "";
   $("byoPost").style.display = w ? "" : "none";
   $("byoRevoke").style.display = w ? "" : "none";
-  $("byoConnect").textContent = w ? "Reconnect wallet" : "Connect wallet";
+  $("byoConnect").textContent = w ? "Reconnect wallet" : "Use my wallet";
 }
 renderByo();
 $("byoConnect").onclick = function () { run(this, async () => {
@@ -207,18 +207,18 @@ $("byoConnect").onclick = function () { run(this, async () => {
     appName: "SDK Demo",
     scopes: ["cast.publish", "reaction.like", "link.follow"],
     durationDays: 30 });
-  renderByo();
+  renderByo(); renderSession();
   return w;
 }); };
 $("byoPost").onclick = function () { run(this, async () => {
-  const r = await Hyperpass.walletRequest({ type: "cast.publish",
+  const r = await Hyperpass.request({ type: "cast.publish",
     app: "sdk-demo", text: $("castText").value || "hello from my own wallet" });
   $("castText").value = "";
   return r;
 }); };
 $("byoRevoke").onclick = function () { run(this, async () => {
   const r = await Hyperpass.revokeWalletSigner({ app: "sdk-demo" });
-  renderByo();
+  renderByo(); renderSession();
   return r;
 }); };
 $("openSettings").onclick = () => Hyperpass.settings({ app: "sdk-demo" });

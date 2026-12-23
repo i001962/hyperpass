@@ -833,7 +833,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("I have an ID, no known account: my device vs guest choice",
     JSON.stringify(ih2.visibleButtons) ===
       JSON.stringify(["This is my device", "Just use my ID here",
-        "I have a seed phrase"]) &&
+        "I have a seed phrase", "Use my wallet"]) &&
     ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
     ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));

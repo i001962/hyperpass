@@ -54,8 +54,8 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
  padding:14px;margin:12px 0;text-align:center}
 #recovery b{font-size:20px;letter-spacing:2px}
 .recoverySaved{display:none;color:var(--hp-ok);font-weight:500;margin:12px 0}
-#seedPhraseDoor{margin-top:2px}
-#seedPhraseDoorNote{margin:0 0 8px;text-align:center;font-size:13px}
+#seedPhraseDoor,#walletDoor{margin-top:2px}
+#seedPhraseDoorNote,#walletDoorNote{margin:0 0 8px;text-align:center;font-size:13px}
 #seedImportAdvanced>summary{display:none}
 .warn{color:var(--hp-danger)}
 #confirmBox{background:var(--hp-surface2);color:var(--hp-fg);
@@ -186,6 +186,8 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Just use my ID here</button><p>Guest pass from another device. Nothing to back up here.</p></div>
 <button id="seedPhraseDoor" class="quiet">I have a seed phrase</button>
 <p id="seedPhraseDoorNote">Bring an existing FID into Hyperpass. We check it first and show the account before anything is saved.</p>
+<button id="walletDoor" class="quiet">Use my wallet</button>
+<p id="walletDoorNote">Existing ID in MetaMask or WalletConnect. No seed phrase here; your wallet approves a scoped guest pass for this app.</p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -596,7 +598,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1702";
+const APP_VERSION = "v2026.12.22-1718";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -3030,6 +3032,15 @@ function showStep() {
     sdkStage !== "passkey" && stage === "stepStart";
   $("seedPhraseDoor").style.display = seedDoor ? "" : "none";
   $("seedPhraseDoorNote").style.display = seedDoor ? "" : "none";
+  // BYO wallet signer is app-local by design: the door only exists
+  // in an app sign-in request, never top-level account management,
+  // and never for site.publish (wallet cannot approve site keys).
+  const walletDoor = seedDoor && sdkReq &&
+    sdkReq.type === "identity.read" &&
+    !(Array.isArray(sdkReq.scopes) &&
+      sdkReq.scopes.includes("site.publish"));
+  $("walletDoor").style.display = walletDoor ? "" : "none";
+  $("walletDoorNote").style.display = walletDoor ? "" : "none";
   $("seedImportAdvanced").style.display = seedDoor ? "" : "none";
   $("haveElsewhere").style.display =
     pairingRecovery || deviceChoice ? "none" : "";
@@ -5232,6 +5243,14 @@ function openSeedImport() {
   setTimeout(() => $("seedPhrase").focus({ preventScroll: true }), 250);
 }
 $("seedPhraseDoor").onclick = openSeedImport;
+$("walletDoor").onclick = () => {
+  if (!sdkReq) return;
+  // Hand back to the SDK in the app origin: it generates the
+  // non-extractable signer there and asks the wallet to approve.
+  // Custody and seed phrase never enter Hyperpass.
+  sdkReply({ byoWallet: true, app: sdkReq.app,
+    scopes: Array.isArray(sdkReq.scopes) ? sdkReq.scopes : [] });
+};
 $("seedImportAdvanced").addEventListener("toggle", () => {
   if ($("seedImportAdvanced").open) {
     $("seedImportOrigin").textContent = location.host;

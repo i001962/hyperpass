@@ -27,7 +27,7 @@ keys. No app ever sees custody. No popup ever does two jobs.
 
 ## Lifecycle states
 - No account: Create account primary, Continue with passkey secondary,
-  Sign-in chooser asks Is this your device? This is my device (synced passkey, full access manage/recovery) is primary and known-account rows are that path unchanged; Just use my ID here (scoped expiring guest pass, no backup/passkey/custody) is a visible secondary. Apps always get scoped expiring permission, never the encrypted backup. Can't use your passkey here? stays collapsed with Recover your account nested, one chosen unlock method; seed import is a visible I have a seed phrase door beside Use existing (hidden on explicit Create intent), one tap to the phrase field with FID preview before saving. Recovery type-back success hides the code box immediately, clears code/input, shows a brief saved note, and focuses the next primary action.
+  Sign-in chooser asks Is this your device? This is my device (synced passkey, full access manage/recovery) is primary and known-account rows are that path unchanged; Just use my ID here (scoped expiring guest pass, no backup/passkey/custody) is a visible secondary. Apps always get scoped expiring permission, never the encrypted backup. Can't use your passkey here? stays collapsed with Recover your account nested, one chosen unlock method; seed import is a visible I have a seed phrase door beside Use existing (hidden on explicit Create intent), one tap to the phrase field with FID preview before saving; in an app sign-in request Use my wallet is the fourth door (hidden on Create intent and for site.publish), handing back to the SDK in the app origin so the signer stays app-local. Recovery type-back success hides the code box immediately, clears code/input, shows a brief saved note, and focuses the next primary action.
 - Has account, signed out: Continue with passkey primary, auto-fire in
   SDK connect, create/recover only after cancel.
 - Connected: app bar shows Disconnect + Settings. Nothing else.
@@ -95,8 +95,21 @@ non-extractable Ed25519 signer in its own IndexedDB; the user's
 external wallet (EIP-6963 injected or WalletConnect v2) signs typed
 KeyAdd + SignedKeyRequest only (KeyRemove on revoke). No generic
 custody signing, no seed phrase, custody never enters app or
-Hyperpass. SDK submits KEY_ADD to a node and verifies via
-signersByFid before success. Pending intent in sessionStorage
-resumes mobile wallet round-trips; nonce/replay re-signs once with
-a fresh nonce; renewal is fresh signer + revoke old. Existing FID
-only, no minting in this path.
+Hyperpass. It is a guest pass for that app/browser: scoped,
+expiring, revocable, no passkey or encrypted backup. Unified
+chooser door, session(), button, onChange and request() treat it
+like passkey sign-in; silent actions sign locally. Consent names
+app, account/FID/wallet, scopes (Already allowed marked on wider
+re-grant) and user-chosen 1/7/30-day duration. Multiple shared
+wallet accounts get an account picker with FID lookup before any
+signing prompt; only custody can approve. WalletConnect shows QR,
+open-wallet link and copy link. SDK submits KEY_ADD to a node and
+verifies via signersByFid before success. Pending intent in
+sessionStorage resumes mobile wallet round-trips; nonce/replay
+re-signs once with a fresh nonce; renewal is fresh signer + revoke
+old; revoke confirms first, then KeyRemove. Account/wallet switch
+(forceSwitch or chooser Switch account) bypasses silent reuse,
+clears pending intent, and deletes the old local signer/session
+after the new grant lands; passkey sign-in likewise deletes the
+wallet guest signer/session for that app, so no stale signer or
+grant can resurrect. Existing FID only, no minting in this path.

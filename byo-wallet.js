@@ -385,7 +385,8 @@
     const accounts = await provider.request({ method: "eth_accounts" })
       .catch(() => []);
     if (accounts && accounts.length &&
-        String(accounts[0]).toLowerCase() !== custody.toLowerCase())
+        !accounts.some(a =>
+          String(a).toLowerCase() === custody.toLowerCase()))
       throw new Error("Your wallet switched accounts. Switch back to " +
         shortAddr(custody) + " and try again.");
     return provider.request({ method: "eth_signTypedData_v4",
@@ -439,6 +440,12 @@
       return SCOPE_NUM[s];
     });
     const ttl = Math.min(90, Math.max(1, opts.durationDays || 30)) * 86400;
+    if (opts.forceSwitch) {
+      const oldPending = readPending(app);
+      if (oldPending) await deleteSigner(app, "pending",
+        oldPending.signerPub);
+      writePending(app, null);
+    }
     let pending = readPending(app);
     if (!pending || pending.app !== app ||
         JSON.stringify(pending.scopes) !== JSON.stringify(scopes) ||
@@ -496,6 +503,7 @@
     }
 
     const wallet = await ui.pickWallet(pending);
+    ui.check();
     const provider = wallet.provider;
     ui.status("Connecting your wallet…");
     let accounts;
@@ -505,16 +513,37 @@
             provider.request({ method: "eth_requestAccounts" }))
         : await provider.request({ method: "eth_requestAccounts" });
     } catch (e) { throw plainError(e, "Wallet connection failed."); }
-    const custody = String((accounts && accounts[0]) || "").toLowerCase();
-    if (!/^0x[0-9a-f]{40}$/.test(custody))
+    const shared = [...new Set((accounts || [])
+      .map(a => String(a || "").toLowerCase())
+      .filter(a => /^0x[0-9a-f]{40}$/.test(a)))];
+    if (!shared.length)
       throw new Error("Your wallet did not share an account.");
-    pending.custody = custody;
     pending.wallet = { kind: wallet.kind, name: wallet.name,
       rdns: wallet.rdns || null };
     writePending(app, pending);
 
+    // Account select before any signing prompt. With several
+    // accounts shared, look each up and let the user pick the ID;
+    // only a custody wallet can approve, others are explained.
     ui.status("Looking up your Hypersnap ID…");
-    const found = await node.fidForCustody(custody);
+    const candidates = [];
+    for (const address of shared) {
+      try { candidates.push({ address,
+        found: await node.fidForCustody(address) }); }
+      catch (e) { candidates.push({ address, error: e }); }
+    }
+    let chosen = candidates.find(c => c.found && c.found.fid);
+    if (candidates.length > 1)
+      chosen = await ui.pickAccount(candidates, opts.appName || app);
+    if (!chosen) {
+      const first = candidates[0] || {};
+      if (first.error) throw first.error;
+      chosen = first;
+    }
+    const custody = chosen.address;
+    const found = chosen.found || {};
+    pending.custody = custody;
+    writePending(app, pending);
     if (!found.fid && found.associatedFid)
       throw new Error("This wallet (" + shortAddr(custody) + ") is " +
         (found.relation === "verified" ? "a verified address" :
@@ -534,10 +563,18 @@
     pending.fid = found.fid;
     writePending(app, pending);
 
+    const existing = readSession(app);
     const consent = await ui.consent({ ...pending, scopes, ttl,
       appName: opts.appName || app, legacy: found.legacy,
-      displayName: found.displayName, username: found.username });
+      displayName: found.displayName, username: found.username,
+      existingScopes: existing && String(existing.fid) ===
+        String(found.fid) ? existing.scopes || [] : [] });
     if (!consent) throw new Error("cancelled");
+    ui.check();
+    if (consent.days) {
+      pending.ttl = consent.days * 86400;
+      writePending(app, pending);
+    }
 
     // Fresh nonce from the node: replayed or stale signatures fail
     // closed, and a retry after a nonce error re-signs once.
@@ -555,7 +592,7 @@
       pending.deadline = H().nowFc() + 86400;
       writePending(app, pending);
       const td = H().keyAddTypedData({ fid: pending.fid, signerPub,
-        scopes: scopeNums, ttl, nonce: pending.nonce,
+        scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
         deadline: pending.deadline });
       try {
         ui.status("Approve in your wallet (1 of 2): add this app's " +
@@ -570,7 +607,7 @@
       } catch (e) { throw plainError(e, "Wallet signing failed."); }
       const built = await H().buildKeyAddExternal({ custody,
         signerKey: signerRec.privateKey, signerPub, fid: pending.fid,
-        scopes: scopeNums, ttl, nonce: pending.nonce,
+        scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
         deadline: pending.deadline, kaSig: pending.kaSig,
         skrSig: pending.skrSig, network: node.network });
       pending.message = hex(built.message);
@@ -578,7 +615,7 @@
       pending.step = "submit";
       console.info("hyperpass byo submit", { fid: pending.fid,
         custody: shortAddr(custody), signerPub: pending.signerPub,
-        scopes: scopeNums, ttl, nonce: pending.nonce,
+        scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
         deadline: pending.deadline });
       writePending(app, pending);
       ui.status("Sending your permission…");
@@ -621,10 +658,20 @@
     const sess = { app, fid: pending.fid, custody: pending.custody,
       signerPub: pending.signerPub, scopes: pending.scopes,
       expiresAt, wallet: pending.wallet || null, byo: true,
+      access: "guest", guestPass: true,
       name: profile.display || profile.username || null,
+      displayName: profile.display || profile.username || null,
+      handle: profile.username || null,
       pfp: profile.pfp || null, profile };
+    const previous = readSession(app);
     writeSession(app, sess);
     writePending(app, null);
+    // Account/wallet switch or wider-scope re-grant: the old local
+    // signer must never sign again for this app. Renew keeps it
+    // only long enough to revoke it onchain with the wallet.
+    if (previous && previous.signerPub !== sess.signerPub &&
+        !opts.keepOldSigner)
+      await deleteSigner(app, previous.fid, previous.signerPub);
     return sess;
   }
 
@@ -633,6 +680,8 @@
     let cancelled = false;
     const ui = {
       close: () => sh.close(),
+      get cancelled() { return cancelled; },
+      check() { if (cancelled) throw new Error("cancelled"); },
       status(msg) {
         sh.render(head("Continue to " + (opts.appName || opts.app),
           msg) + btn("hp-byo-cancel", "Cancel", false));
@@ -662,7 +711,7 @@
           injected.forEach((w, i) =>
             sh.on("#hp-byo-w" + i, "click", () => resolve(w)));
           sh.on("#hp-byo-cancel", "click", () => {
-            sh.close(); reject(new Error("cancelled"));
+            cancelled = true; sh.close(); reject(new Error("cancelled"));
           });
           if (hasWc) sh.on("#hp-byo-wc", "click", async () => {
             ui.status("Preparing WalletConnect…");
@@ -680,11 +729,27 @@
                     `border-radius:999px;background:#1a73e8;color:#fff;` +
                     `text-decoration:none;font-weight:500">` +
                     `Open wallet app</a>` +
+                    (window.qrcode ? `<div id="hp-byo-qr" style="background:#fff;padding:12px;border-radius:12px;max-width:240px;margin:12px auto"></div>` : "") +
                     `<p style="word-break:break-all;font-size:12px;` +
                     `opacity:.65">${escHtml(uri)}</p>` +
+                    btn("hp-byo-copy-uri", "Copy WalletConnect link", false) +
                     btn("hp-byo-cancel", "Cancel", false));
+                  try {
+                    const qrEl = sh.card.querySelector("#hp-byo-qr");
+                    if (qrEl && window.qrcode) {
+                      const qr = window.qrcode(0, "M");
+                      qr.addData(uri); qr.make();
+                      qrEl.innerHTML = qr.createSvgTag(
+                        { cellSize: 4, margin: 8, scalable: true });
+                    }
+                  } catch (e) {}
+                  sh.on("#hp-byo-copy-uri", "click", async e => {
+                    try { await navigator.clipboard.writeText(uri);
+                      e.target.textContent = "Copied"; } catch (err) {}
+                  });
                   sh.on("#hp-byo-cancel", "click", () => {
-                    sh.close(); reject(new Error("cancelled"));
+                    cancelled = true; sh.close();
+                    reject(new Error("cancelled"));
                   });
                 });
               resolve({ kind: "walletconnect", name: "WalletConnect",
@@ -694,30 +759,105 @@
           });
         });
       },
+      pickAccount(candidates, appName) {
+        return new Promise((resolve, reject) => {
+          const rows = candidates.map((c, i) => {
+            const f = c.found || {};
+            const label = f.fid
+              ? (f.displayName || f.username || "Hypersnap ID") +
+                " · FID " + f.fid + " · " + shortAddr(c.address)
+              : f.associatedFid
+              ? shortAddr(c.address) + " · linked to FID " +
+                f.associatedFid + ", not its custody wallet"
+              : shortAddr(c.address) + " · no Hypersnap ID found";
+            return btn("hp-byo-acct" + i, label, !!f.fid && i ===
+              candidates.findIndex(x => x.found && x.found.fid))
+              .replace("<button", "<button" +
+                (f.fid ? "" : " disabled aria-disabled=\"true\""));
+          }).join("");
+          sh.render(head("Choose your Hypersnap ID",
+            "Your wallet shared more than one account. Pick the ID " +
+            "to continue to " + appName + ". Nothing is signed yet.") +
+            rows + btn("hp-byo-cancel", "Cancel", false));
+          candidates.forEach((c, i) => {
+            if (c.found && c.found.fid)
+              sh.on("#hp-byo-acct" + i, "click", () => resolve(c));
+          });
+          sh.on("#hp-byo-cancel", "click", () => {
+            cancelled = true; sh.close(); reject(new Error("cancelled"));
+          });
+        });
+      },
+      confirmRevoke(sess) {
+        return new Promise(resolve => {
+          sh.render(head("Revoke permission?",
+            (sess.displayName || sess.name || "Hypersnap ID") +
+            " · FID " + sess.fid + " · wallet " +
+            shortAddr(sess.custody)) +
+            `<p style="margin:0 0 8px">` +
+            escHtml(opts.appName || opts.app) +
+            ` will no longer be able to:</p>` +
+            `<ul style="margin:0 0 12px;padding-left:20px">` +
+            (sess.scopes || []).map(s => "<li>" +
+              escHtml(SCOPE_WORDS[s] || s) + "</li>").join("") +
+            `</ul><p style="opacity:.8;margin:0 0 14px">` +
+            `Your wallet signs one typed KeyRemove message. ` +
+            `This does not move custody or ask for a seed phrase.</p>` +
+            btn("hp-byo-revoke", "Revoke permission", true) +
+            btn("hp-byo-cancel", "Cancel", false));
+          sh.on("#hp-byo-revoke", "click", () => resolve(true));
+          sh.on("#hp-byo-cancel", "click", () => {
+            cancelled = true; sh.close(); resolve(false);
+          });
+        });
+      },
       consent(p) {
         return new Promise(resolve => {
-          const days = Math.round(p.ttl / 86400);
-          sh.render(head("Continue to " + p.appName,
-            (p.displayName || p.username
-              ? "Signed in as " + (p.displayName || p.username) + " · "
-              : "") + "FID " + p.fid + " · wallet " +
-            shortAddr(p.custody)) +
-            `<p style="margin:0 0 8px">` + escHtml(p.appName) +
-            ` is asking for permission to:</p><ul style="margin:0 0 12px;` +
-            `padding-left:20px">` +
-            p.scopes.map(s => "<li>" + escHtml(SCOPE_WORDS[s] || s) +
-              "</li>").join("") + "</ul>" +
-            `<p style="opacity:.8;margin:0 0 14px">For ` + days +
-            ` days, without asking again. Your wallet will ask you to ` +
-            `sign two typed messages naming exactly this permission. ` +
-            `No seed phrase, no custody key, nothing else can be ` +
-            `signed. Revoke anytime.</p>` +
-            btn("hp-byo-allow", "Allow", true) +
-            btn("hp-byo-cancel", "Cancel", false));
-          sh.on("#hp-byo-allow", "click", () => resolve(true));
-          sh.on("#hp-byo-cancel", "click", () => {
-            sh.close(); resolve(false);
-          });
+          let days = [1, 7, 30].includes(Math.round(p.ttl / 86400))
+            ? Math.round(p.ttl / 86400) : 30;
+          const already = new Set(p.existingScopes || []);
+          const render = () => {
+            sh.render(head("Continue to " + p.appName,
+              (p.displayName || p.username
+                ? "Signed in as " + (p.displayName || p.username) + " · "
+                : "") + "FID " + p.fid + " · wallet " +
+              shortAddr(p.custody)) +
+              `<p style="margin:0 0 8px">` + escHtml(p.appName) +
+              ` is asking for a guest pass to:</p>` +
+              `<ul style="margin:0 0 12px;padding-left:20px">` +
+              p.scopes.map(s => "<li>" +
+                escHtml(SCOPE_WORDS[s] || s) +
+                (already.has(s)
+                  ? ` <span style="opacity:.65">· Already allowed</span>`
+                  : "") + "</li>").join("") + "</ul>" +
+              `<p style="margin:0 0 8px;font-weight:500">Allow for</p>` +
+              `<div role="group" aria-label="Permission duration" ` +
+              `style="display:flex;gap:8px;margin:0 0 14px">` +
+              [1, 7, 30].map(d =>
+                `<button id="hp-byo-days${d}" aria-pressed="${d === days}" ` +
+                `style="flex:1;padding:10px 6px;border-radius:999px;` +
+                `font:inherit;font-weight:500;cursor:pointer;` +
+                (d === days
+                  ? "background:#1a73e8;color:#fff;border:1px solid transparent"
+                  : "background:transparent;color:inherit;border:1px solid #8886") +
+                `">${d} day${d === 1 ? "" : "s"}</button>`).join("") +
+              `</div>` +
+              `<p style="opacity:.8;margin:0 0 14px">` + days +
+              ` day${days === 1 ? "" : "s"}, without asking again. ` +
+              `This browser gets a scoped signer only: no passkey, ` +
+              `no encrypted backup, no custody key. Your wallet signs ` +
+              `two typed messages naming exactly this permission. ` +
+              `No seed phrase. Revoke anytime.</p>` +
+              btn("hp-byo-allow", "Allow", true) +
+              btn("hp-byo-cancel", "Cancel", false));
+            [1, 7, 30].forEach(d => sh.on("#hp-byo-days" + d,
+              "click", () => { days = d; render(); }));
+            sh.on("#hp-byo-allow", "click", () => resolve({ days }));
+            sh.on("#hp-byo-cancel", "click", () => {
+              cancelled = true; sh.close(); resolve(false);
+            });
+          };
+          render();
         });
       },
     };
@@ -732,7 +872,7 @@
     // Silent reuse: live signer, covered scopes, not near expiry.
     const sess = readSession(opts.app);
     const pending = readPending(opts.app);
-    if (sess && !pending && !opts.forceRenew) {
+    if (sess && !pending && !opts.forceRenew && !opts.forceSwitch) {
       const rec = await loadSigner(opts.app, sess.fid, sess.signerPub);
       if (rec && rec.privateKey && sess.signerPub === rec.pub &&
           scopes.every(s => sess.scopes.includes(s)) &&
@@ -766,15 +906,33 @@
     const rec = await loadSigner(opts.app, sess.fid, sess.signerPub);
     if (!rec || !rec.privateKey)
       throw new Error("Signer key not found in this browser.");
-    const ui = makeUi(opts, cfg);
+    const ui = makeUi({ ...opts, appName: opts.appName || opts.app }, cfg);
     try {
+      const confirmed = await ui.confirmRevoke(sess);
+      if (!confirmed) throw new Error("cancelled");
       const wallet = await ui.pickWallet(null);
+      ui.check();
       ui.status("Connecting your wallet…");
       const accounts = wallet.kind === "walletconnect"
         ? await wallet.provider.enable().catch(() =>
             wallet.provider.request({ method: "eth_requestAccounts" }))
         : await wallet.provider.request({ method: "eth_requestAccounts" });
-      const custody = String((accounts && accounts[0]) || "").toLowerCase();
+      const shared = [...new Set((accounts || [])
+        .map(a => String(a || "").toLowerCase()))];
+      let custody = shared.find(a =>
+        a === String(sess.custody).toLowerCase());
+      if (!custody && shared.length > 1) {
+        const node0 = makeNode(cfg);
+        const candidates = [];
+        for (const address of shared) {
+          try { candidates.push({ address,
+            found: await node0.fidForCustody(address) }); }
+          catch (e) { candidates.push({ address, error: e }); }
+        }
+        const chosen = await ui.pickAccount(candidates,
+          opts.appName || opts.app);
+        custody = chosen.address;
+      }
       if (custody !== String(sess.custody).toLowerCase())
         throw new Error("Connect the wallet that owns this ID (" +
           shortAddr(sess.custody) + ") to revoke.");
@@ -821,7 +979,8 @@
     // not hidden: the old permission then expires on its ttl.
     const app = opts.app || location.hostname;
     const old = readSession(app);
-    const sess = await connectWallet({ ...opts, app, forceRenew: true }, cfg);
+    const sess = await connectWallet(
+      { ...opts, app, forceRenew: true, keepOldSigner: true }, cfg);
     if (old && old.signerPub !== sess.signerPub) {
       try {
         writeSession(app, old);
@@ -892,9 +1051,15 @@
   window.HyperpassBYO = { connectWallet, revokeWalletSigner,
     renewWalletSigner, walletRequest,
     walletSession: app => readSession(app || location.hostname),
-    disconnectWallet: app => {
-      writeSession(app || location.hostname, null);
-      writePending(app || location.hostname, null);
+    disconnectWallet: async app => {
+      app = app || location.hostname;
+      const sess = readSession(app);
+      const pending = readPending(app);
+      if (sess) await deleteSigner(app, sess.fid, sess.signerPub);
+      if (pending) await deleteSigner(app, "pending",
+        pending.signerPub);
+      writeSession(app, null);
+      writePending(app, null);
     },
     discoverInjected, _internals: { readPending, loadSigner, makeNode } };
 })();
