@@ -1008,7 +1008,7 @@
               .replace("<button", "<button" +
                 (f.fid ? "" : " disabled aria-disabled=\"true\""));
           }).join("");
-          sh.render(head("Choose your Hypersnap ID",
+          sh.render(head("Choose an account",
             "Your wallet shared more than one account. Pick the ID " +
             "to continue to " + appName + ". Nothing is signed yet.") +
             rows + btn("hp-byo-cancel", "Cancel", false));

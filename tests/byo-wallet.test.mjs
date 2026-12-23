@@ -628,9 +628,9 @@ fs.mkdirSync(shotDir, { recursive: true });
       .filter(b => b.offsetParent !== null)
       .map(b => b.textContent.trim()));
   check("unified chooser has passkey/guest/seed/wallet doors",
-    doors.includes("This is my device") &&
-    doors.includes("Just use my ID here") &&
-    doors.includes("I have a seed phrase") &&
+    doors.includes("Use my passkey") &&
+    doors.includes("Use a guest pass instead") &&
+    doors.includes("Use a seed phrase") &&
     doors.includes("Use my wallet"), doors.join(" | "));
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(shotDir,
@@ -642,7 +642,7 @@ fs.mkdirSync(shotDir, { recursive: true });
   const acctText = await page.evaluate(() =>
     document.querySelector("[role=dialog]").textContent);
   check("account select before signing, ineligible explained",
-    /Choose your Hypersnap ID/.test(acctText) &&
+    /Choose an account/.test(acctText) &&
     /no Hypersnap ID found/.test(acctText) &&
     /FID 4294967999/.test(acctText), acctText);
   await page.screenshot({ path: path.join(shotDir,
@@ -784,8 +784,8 @@ fs.mkdirSync(shotDir, { recursive: true });
   check("can't-use-passkey: device primary, wallet second approver",
     bring.devicePrimary && bring.wallet && bring.walletSecondary &&
     bring.walletText === "Approve with my wallet instead" &&
-    /same scoped guest pass/.test(bring.note) &&
-    /No seed phrase, custody, or backup/.test(bring.note) &&
+    /temporary permission/.test(bring.note) &&
+    /No passkey needed/.test(bring.note) &&
     bring.recoverClosed, JSON.stringify(bring));
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(shotDir,
@@ -1023,10 +1023,10 @@ fs.mkdirSync(shotDir, { recursive: true });
     { timeout: 10000 });
   const rowText = await frame2.evaluate(() =>
     document.querySelector("[data-wallet-fid='4163']").textContent);
-  check("chooser Continue row Guest pass via wallet, no passkey needed",
+  check("chooser Continue row Wallet guest pass, no passkey needed",
     /Continue as KMac via wallet/.test(rowText) &&
     /FID 4163/.test(rowText) &&
-    /Guest pass via wallet/.test(rowText), rowText);
+    /Wallet guest pass/.test(rowText), rowText);
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(shotDir,
     "byo-remembered-chooser-mobile.png") });
@@ -1073,7 +1073,7 @@ fs.mkdirSync(shotDir, { recursive: true });
   const revokedRow = await frame2.evaluate(() =>
     document.querySelector("[data-wallet-fid='4163']").textContent);
   check("revoked row says wallet approval needed",
-    /wallet approval needed/.test(revokedRow), revokedRow);
+    /approval needed/.test(revokedRow), revokedRow);
   await frame2.click("[data-wallet-fid='4163']");
   await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
   await page.click("#hp-byo-w0");

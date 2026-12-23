@@ -60,7 +60,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    backup warning visible in the Backup summary.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   seed phrase export, and 12/24-word seed phrase import from the visible I have a seed phrase door beside Use my Hypersnap ID (hidden on explicit Create intent) (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
+   seed phrase export, and 12/24-word seed phrase import from the visible Use a seed phrase door beside Use my Hypersnap ID (hidden on explicit Create intent) (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## SDK: drop-in script for any app
@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-yw1LtDZwIgkhGRXPUH0CVPGCR4Flk1jZDQb2G0iyDkKGkw4oU+mMkr7Hkvp0Y8kL" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-qnfpqm3+MB5LdGLGlowje7ON9865bOd3rqL6F8B5IGcH8nkBV8HV4xjP/8B9u1UF" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -185,7 +185,7 @@ scope. See Site publishing below.
 Users who already hold their Hypersnap ID in an external wallet do
 not need a passkey or an encrypted backup to use your app. The
 standard sign-in chooser includes **Use my wallet** beside Create,
-passkey/guest-pass and I have a seed phrase; **Approve with my
+passkey/guest-pass and Use a seed phrase; **Approve with my
 wallet instead** also appears inside Can't use your passkey here?
 and on the Bring my ID waiting panel, as the second approver of
 the same guest pass. No separate wallet UI is needed. It is a guest pass for that app/browser. The resulting
@@ -241,7 +241,7 @@ shares several accounts, Hyperpass looks up each FID and asks which
 ID to use before any signing prompt; verified/auth/linked addresses
 are explained and cannot approve. WalletConnect shows a QR code,
 open-wallet link and copy link on mobile. Disconnect keeps the remembered wallet account in the chooser as
-**Continue as <name> via wallet** (Guest pass via wallet); tapping
+**Continue as <name> via wallet** (Wallet guest pass); tapping
 it reconnects silently while its KEY_ADD signer is live, with no
 wallet prompt and no passkey creation before or after. Wallet
 re-approval happens only when that signer was deleted, expired, or
@@ -592,7 +592,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-yw1LtDZwIgkhGRXPUH0CVPGCR4Flk1jZDQb2G0iyDkKGkw4oU+mMkr7Hkvp0Y8kL" crossorigin="anonymous"></script>
+            integrity="sha384-qnfpqm3+MB5LdGLGlowje7ON9865bOd3rqL6F8B5IGcH8nkBV8HV4xjP/8B9u1UF" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -606,7 +606,7 @@ verify signer state through the poll endpoint, never trust marker.
 Experimental. Unaudited. Not production.
 
 Hierarchy: synced Apple/Google passkey plus encrypted backup is the
-default happy path ("This is my device": full access to manage ID and recovery). "Just use my ID here" is the explicit guest choice for borrowed/shared/passing-through devices; apps always receive scoped, expiring permission and never the encrypted backup either way. A receiver-first device pass is the guest escape
+default happy path (tap an account, or "Use my passkey" when no account is listed: full access to manage ID and recovery). "Use a guest pass instead" is the quiet secondary choice for borrowed/shared/passing-through devices; apps always receive scoped, expiring permission and never the encrypted backup either way. A receiver-first device pass is the guest escape
 for cross-ecosystem, webview, or shared devices. Recovery code or
 encrypted backup file is the disaster path.
 

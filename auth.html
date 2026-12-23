@@ -85,6 +85,21 @@ details:not([open])>:not(summary){display:none!important}
 #settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 #accountSwitch{margin:14px 0 4px}
+#stepStart.choosing{display:flex;flex-direction:column}
+#stepStart.choosing #accountSwitch{order:1}
+#stepStart.choosing #unlock{order:2}
+#stepStart.choosing #guestChoice{order:3}
+#stepStart.choosing #walletDoor{order:4}
+#stepStart.choosing #walletDoorNote{order:5}
+#stepStart.choosing #seedPhraseDoor{order:6}
+#stepStart.choosing #seedPhraseDoorNote{order:7}
+#stepStart.choosing #create{order:8}
+#stepStart.choosing #otherWays{order:9}
+#stepStart.choosing #seedImportAdvanced{order:10}
+.choiceLabel{margin:18px 0 2px;color:var(--hp-muted);font-size:13px;font-weight:600;text-align:center}
+#guestChoice p{margin:2px 0 8px;text-align:center;font-size:13px}
+.acctChevron{flex:none;color:var(--hp-muted);font-size:22px;line-height:1}
+button.acctRow:not(.secondary) .acctChevron{color:inherit;opacity:.75}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
  border-radius:16px;padding:12px 16px;margin:8px 0;min-width:0}
 button.acctRow.secondary{color:var(--hp-fg)}
@@ -183,11 +198,11 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <div id="accountSwitch"></div>
 <button id="create">Create my Hypersnap ID</button>
 <button id="unlock" class="secondary">Use my Hypersnap ID</button>
-<div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Just use my ID here</button><p>Guest pass from another device. Nothing to back up here.</p></div>
-<button id="seedPhraseDoor" class="quiet">I have a seed phrase</button>
-<p id="seedPhraseDoorNote">Bring an existing FID into Hyperpass. We check it first and show the account before anything is saved.</p>
+<div id="guestChoice" style="display:none"><p class="choiceLabel">Not your device?</p><button id="justUseHere" class="secondary">Use a guest pass instead</button><p>Approve from another device. This device gets temporary permission only.</p></div>
+<button id="seedPhraseDoor" class="quiet">Use a seed phrase</button>
+<p id="seedPhraseDoorNote">For an existing Farcaster or Hypersnap ID. We show the account before saving anything.</p>
 <button id="walletDoor" class="quiet">Use my wallet</button>
-<p id="walletDoorNote">No passkey needed. Existing ID in MetaMask or WalletConnect; your wallet approves a scoped guest pass for this app.</p>
+<p id="walletDoorNote">MetaMask or WalletConnect approves temporary permission for this app. No passkey needed.</p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -199,10 +214,10 @@ and unlock there, or use your recovery code below.</p>
 </div>
 
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Can't use your passkey here?</summary>
-<p id="otherWaysIntro">Just passing through? Stay here. Your other device, or your wallet, can give this device a scoped, expiring guest pass, then you return to the app that asked you to sign in. No encrypted backup, passkey, seed phrase, or custody moves here.</p>
-<button id="haveElsewhere">Just use my ID here</button>
+<p id="otherWaysIntro">Approve from another device or your wallet. This device gets temporary permission only; your account stays where it is.</p>
+<button id="haveElsewhere">Use a guest pass instead</button>
 <button id="haveWallet" class="secondary">Approve with my wallet instead</button>
-<p id="haveWalletNote">MetaMask or WalletConnect approves the same scoped guest pass. No seed phrase, custody, or backup moves here.</p>
+<p id="haveWalletNote">MetaMask or WalletConnect approves temporary permission. No passkey needed.</p>
 <details id="recoverAccount"><summary style="cursor:pointer;margin:14px 0">Recover your account instead</summary>
 <p>Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.</p>
 <div class="methodGrid" role="group" aria-label="Ways to recover your account">
@@ -602,7 +617,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1255";
+const APP_VERSION = "v2026.12.23-1333";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3327,7 +3342,10 @@ function showStep() {
   createBtn.style.display = pairingRecovery || sdkStage === "passkey" ? "none" : "";
   createBtn.className = choosing ? "secondary"
     : (creating || !known) ? "" : "secondary";
-  createBtn.textContent = "Create my Hypersnap ID";
+  createBtn.textContent = choosingAny ? "Create a new ID" : "Create my Hypersnap ID";
+  $("stepStart").classList.toggle("choosing", !!choosingAny);
+  if (stage === "stepStart")
+    $("stepStart").style.display = choosingAny ? "flex" : "block";
   if (choosingAny) { $("recovery").style.display = "none";
     $("noPrf").style.display = "none"; }
   $("ftueNote").style.display = creating || choosingAny || !known ? "none" : "";
@@ -3344,15 +3362,15 @@ function showStep() {
     choosingAny && (accounts.length ||
       rememberedWalletAccounts().length) ? "none" : "block";
   $("unlock").textContent = pairingRecovery ? "Try synced passkey again"
-    : choosing ? "This is my device"
+    : choosing ? "Use my passkey"
     : creating || !known || otherKnown
     ? "Use my Hypersnap ID" : "Continue with synced passkey";
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
   $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
-  $("otherWays").querySelector("summary").textContent =
-    "Can't use your passkey here?";
+  $("otherWays").querySelector("summary").textContent = choosingAny
+    ? "Create or recover an account" : "Can't use your passkey here?";
   $("otherWays").querySelector("summary").style.display =
     pairingRecovery ? "none" : "";
   const deviceChoice = choosingAny && !pairingRecovery &&
@@ -3473,23 +3491,23 @@ function showStep() {
       : sdkStage === "passkey"
       ? "Confirm with your passkey to continue to " + appName + "."
       : choosing
-      ? "Is this your device, or are you just passing through?"
+      ? (accounts.length || rememberedWalletAccounts().length
+        ? "Tap an account to continue."
+        : "Use your passkey on this device, or approve a guest pass from another device.")
       : appName + " wants to sign you in with your Hypersnap ID " +
         "from Hyperpass.";
   } else if (location.hash.includes("account=1")) {
     $("authHeadline").textContent = "";
     $("authIntro").textContent = "";
   } else {
-    $("authHeadline").textContent = choosing ? "Is this your device?"
-      : choosingAny ? "Choose your Hypersnap ID"
+    $("authHeadline").textContent = choosingAny ? "Choose an account"
       : creating ? "Create my Hypersnap ID"
       : session && session.fid ? "Your Hypersnap ID"
       : hasBundle ? "Welcome back" : "Sign into Hypersnap";
-    $("authIntro").textContent = choosing
-      ? "Full access on your own device, or a guest pass if you " +
-        "are just passing through."
-      : choosingAny
-      ? "Pick a Hypersnap ID from Hyperpass."
+    $("authIntro").textContent = choosingAny
+      ? (accounts.length || rememberedWalletAccounts().length
+        ? "Tap an account to continue."
+        : "Use your passkey on this device, or approve a guest pass from another device.")
       : creating
       ? (session && session.fid
         ? "You're signed in as " + accountName({ fid: session.fid }) +
@@ -5404,13 +5422,20 @@ function renderAccountSwitch() {
     // No profile/site URL in the chooser row: a k51 address is long,
     // unrecognizable, and overflowed the row. Name + FID + access
     // level identify the account; the link lives in Settings.
-    fd.textContent = (a.fid ? "FID " + a.fid : "Not registered yet") +
-      (isWallet ? " · Guest pass via wallet" +
+    const idKind = a.fid && Number(a.fid) < 4294967296
+      ? "Farcaster ID" : "Hypersnap ID";
+    fd.textContent = (a.fid ? "FID " + a.fid + " · " + idKind
+        : "Not registered yet") +
+      (isWallet ? " · Wallet guest pass" +
         (!a.expiresAt || a.expiresAt <= Date.now()
-          ? " · wallet approval needed" : "")
-        : a.guest ? " · Guest pass" : "");
+          ? " · approval needed" : "")
+        : a.guest ? " · Guest pass"
+        : " · Passkey");
     meta.append(nm, fd);
-    b.append(av, meta);
+    const chev = document.createElement("span");
+    chev.className = "acctChevron"; chev.textContent = "›";
+    chev.setAttribute("aria-hidden", "true");
+    b.append(av, meta, chev);
     b.onclick = async () => {
       if (isWallet) { startWalletGuestPass(a); return; }
       rememberAccount(a, true);

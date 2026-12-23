@@ -275,7 +275,7 @@ const ftueDoors = await page.evaluate(() => ({
 check("FTUE two doors, passkey-help collapsed",
   JSON.stringify(ftueDoors.visibleButtons) ===
     JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-      "I have a seed phrase"]) &&
+      "Use a seed phrase"]) &&
   ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
   !ftueDoors.otherWaysOpen && !ftueDoors.duplicateDoors.length,
   JSON.stringify(ftueDoors));
@@ -297,7 +297,7 @@ check("FTUE two doors, passkey-help collapsed",
   check("mobile FTUE two doors + collapsed passkey help",
     JSON.stringify(mobile.visibleButtons) ===
       JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-        "I have a seed phrase"]) &&
+        "Use a seed phrase"]) &&
     !mobile.otherWaysOpen && mobile.summary === "Can't use your passkey here?",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
@@ -311,13 +311,13 @@ check("FTUE two doors, passkey-help collapsed",
     recoverClosed: !document.getElementById("recoverAccount").open,
     recoveryHidden: document.getElementById("recover").offsetParent === null,
     bringCount: [...document.querySelectorAll("button")]
-      .filter(b => /Just use my ID here/.test(b.textContent) &&
+      .filter(b => /Use a guest pass instead/.test(b.textContent) &&
         b.offsetParent !== null).length,
   }));
   check("passkey help: guest pass primary, recovery nested once",
     other.open && other.bring && other.bringPrimary && other.recoverClosed &&
     other.recoveryHidden && other.bringCount === 1 &&
-    other.bringText === "Just use my ID here",
+    other.bringText === "Use a guest pass instead",
     JSON.stringify(other));
   await pM.click("#recoverAccount summary");
   await pM.click("#recoverMethodPassword");
@@ -725,12 +725,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("chooser rows + Create + guest, Other ways collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
     ch.visibleButtons.length === 5 &&
-    ch.visibleButtons[2] === "Create my Hypersnap ID" &&
-    ch.visibleButtons[3] === "Just use my ID here" &&
-    ch.visibleButtons[4] === "I have a seed phrase",
+    ch.visibleButtons[2] === "Create a new ID" &&
+    ch.visibleButtons[3] === "Use a guest pass instead" &&
+    ch.visibleButtons[4] === "Use a seed phrase",
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
-    ch.statusHidden && ch.headline === "Choose your Hypersnap ID");
+    ch.statusHidden && ch.headline === "Choose an account");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-signin.png" });
@@ -765,7 +765,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !ih.createVisible && ih.createInOtherWays && !ih.unlockVisible &&
     !ih.otherWaysOpen &&
     !ih.visibleButtons.some(t => /Create|Use existing/.test(t)) &&
-    ih.intro === "Is this your device, or are you just passing through?",
+    ih.intro === "Tap an account to continue.",
     JSON.stringify(ih));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
@@ -800,7 +800,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("create intent Use existing returns to account chooser",
     await page.evaluate(() =>
       document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
-      document.getElementById("authHeadline").textContent === "Choose your Hypersnap ID"));
+      document.getElementById("authHeadline").textContent === "Choose an account"));
   await page.evaluate(() => startCreateNew());
   const ctxS = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -821,22 +821,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.waitForTimeout(300);
   const ih2 = await pS.evaluate(() => ({
     visibleButtons: [...document.querySelectorAll("#stepStart button")]
-      .filter(b => b.offsetParent !== null).map(b => b.textContent.trim()),
+      .filter(b => b.offsetParent !== null)
+      .sort((a,b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map(b => b.textContent.trim()),
     unlockPrimary: !document.getElementById("unlock").classList.contains("secondary"),
     createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
     otherWaysOpen: document.getElementById("otherWays").open,
     choiceText: document.getElementById("authIntro").textContent ===
-        "Is this your device, or are you just passing through?" &&
+        "Use your passkey on this device, or approve a guest pass from another device." &&
       document.getElementById("eduLine").offsetParent === null &&
       document.getElementById("ftueNote").offsetParent === null &&
-      /Guest pass from another device\. Nothing to back up here\./.test(
+      /Not your device\?/ && /temporary permission only/.test(
       document.getElementById("guestChoice").textContent) &&
       !/scoped, expiring permission/.test(document.body.innerText),
     headline: document.getElementById("authHeadline").textContent }));
   check("I have an ID, no known account: my device vs guest choice",
     JSON.stringify(ih2.visibleButtons) ===
-      JSON.stringify(["This is my device", "Just use my ID here",
-        "I have a seed phrase", "Use my wallet"]) &&
+      JSON.stringify(["Use my passkey", "Use a guest pass instead",
+        "Use my wallet", "Use a seed phrase"]) &&
     ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
     ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));
@@ -857,7 +859,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     so.createPrimary && so.rows === 0 && !so.otherWaysOpen &&
     JSON.stringify(so.visibleButtons) ===
       JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-        "I have a seed phrase"]),
+        "Use a seed phrase"]),
     JSON.stringify(so));
   await ctxS.close();
 }
