@@ -55,7 +55,7 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
 #recovery b{font-size:20px;letter-spacing:2px}
 .recoverySaved{display:none;color:var(--hp-ok);font-weight:500;margin:12px 0}
 #seedPhraseDoor,#walletDoor{margin-top:2px}
-#seedPhraseDoorNote,#walletDoorNote{margin:0 0 8px;text-align:center;font-size:13px}
+#seedPhraseDoorNote,#walletDoorNote,#haveWalletNote,#devicePassWalletNote{margin:0 0 8px;text-align:center;font-size:13px}
 #seedImportAdvanced>summary{display:none}
 .warn{color:var(--hp-danger)}
 #confirmBox{background:var(--hp-surface2);color:var(--hp-fg);
@@ -199,8 +199,10 @@ and unlock there, or use your recovery code below.</p>
 </div>
 
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Can't use your passkey here?</summary>
-<p id="otherWaysIntro">Just passing through? Stay here. Your other device can give this device a scoped, expiring guest pass, then you return to the app that asked you to sign in. No encrypted backup, passkey, or custody moves here.</p>
+<p id="otherWaysIntro">Just passing through? Stay here. Your other device, or your wallet, can give this device a scoped, expiring guest pass, then you return to the app that asked you to sign in. No encrypted backup, passkey, seed phrase, or custody moves here.</p>
 <button id="haveElsewhere">Just use my ID here</button>
+<button id="haveWallet" class="secondary">Approve with my wallet instead</button>
+<p id="haveWalletNote">MetaMask or WalletConnect approves the same scoped guest pass. No seed phrase, custody, or backup moves here.</p>
 <details id="recoverAccount"><summary style="cursor:pointer;margin:14px 0">Recover your account instead</summary>
 <p>Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.</p>
 <div class="methodGrid" role="group" aria-label="Ways to recover your account">
@@ -246,6 +248,8 @@ and unlock there, or use your recovery code below.</p>
 </details>
 </div>
 <div id="stepDevicePass" style="display:none">
+<button id="devicePassWallet" class="secondary">Approve with my wallet instead</button>
+<p id="devicePassWalletNote">Use MetaMask or WalletConnect on this device. Same scoped guest pass, no seed phrase.</p>
 <ol class="handoffSteps">
 <li id="deviceStepShare"><b>Open the approval link</b> on the device that has your Hypersnap ID. Share the link to it, or scan the code below if one is shown.</li>
 <li id="deviceStepCode"><b>Type the code below</b> on that device, then approve. This device gets a scoped guest pass. Your account keys and encrypted backup stay there.</li>
@@ -598,7 +602,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1811";
+const APP_VERSION = "v2026.12.22-1826";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -805,6 +809,7 @@ window.addEventListener("message", e => {
 });
 let sdkStage = null; // consent | passkey | account-options
 let pairingRecovery = false; // approving device recovering same ID first
+let walletEligibleNow = false;
 let siteUnlockWait = false; // consent saved, waiting on bundle unlock
 let siteRevokeConfirmedFor = null; // cert ids already confirmed
 // Create intent: prompt:"create_account" from the app, or the
@@ -3035,12 +3040,25 @@ function showStep() {
   // BYO wallet signer is app-local by design: the door only exists
   // in an app sign-in request, never top-level account management,
   // and never for site.publish (wallet cannot approve site keys).
-  const walletDoor = seedDoor && sdkReq &&
+  const walletEligible = !creating && !pairingRecovery &&
+    sdkStage !== "passkey" && sdkReq &&
     sdkReq.type === "identity.read" &&
     !(Array.isArray(sdkReq.scopes) &&
       sdkReq.scopes.includes("site.publish"));
+  walletEligibleNow = !!walletEligible;
+  const walletDoor = walletEligible && stage === "stepStart" &&
+    !$("otherWays").open;
   $("walletDoor").style.display = walletDoor ? "" : "none";
   $("walletDoorNote").style.display = walletDoor ? "" : "none";
+  // Bring-my-ID is one guest-pass state with two approvers: another
+  // device, or the custody wallet. Wallet option lives inside
+  // Can't-use-passkey and on the waiting receiver panel, so a user
+  // who started device pass is never stuck sharing a link when the
+  // wallet is right here. Same eligibility as the chooser door.
+  $("haveWallet").style.display = walletEligible ? "" : "none";
+  $("haveWalletNote").style.display = walletEligible ? "" : "none";
+  $("devicePassWallet").style.display = walletEligible ? "" : "none";
+  $("devicePassWalletNote").style.display = walletEligible ? "" : "none";
   $("seedImportAdvanced").style.display = seedDoor ? "" : "none";
   $("haveElsewhere").style.display =
     pairingRecovery || deviceChoice ? "none" : "";
@@ -3063,8 +3081,9 @@ function showStep() {
   $("authIntro").style.display = settingsStage ? "none" : "";
   if (stage === "stepDevicePass") {
     $("authHeadline").textContent = "Bring my ID here";
-    $("authIntro").textContent =
-      "Approve this device from the device that has your Hypersnap ID.";
+    $("authIntro").textContent = walletEligible
+      ? "Approve from the device that has your Hypersnap ID, or with your wallet."
+      : "Approve this device from the device that has your Hypersnap ID.";
   } else if (stage === "stepPairing") {
     $("authHeadline").textContent = pairingReq &&
         pairingReq.kind === "device"
@@ -5254,13 +5273,39 @@ function openSeedImport() {
   setTimeout(() => $("seedPhrase").focus({ preventScroll: true }), 250);
 }
 $("seedPhraseDoor").onclick = openSeedImport;
-$("walletDoor").onclick = () => {
+function startWalletGuestPass() {
   if (!sdkReq) return;
   // Hand back to the SDK in the app origin: it generates the
-  // non-extractable signer there and asks the wallet to approve.
-  // Custody and seed phrase never enter Hyperpass.
+  // non-extractable signer there, shows account select before any
+  // signing, then asks the wallet to approve typed KEY_ADD consent
+  // with scopes + duration. Custody, seed phrase and encrypted
+  // backup never enter Hyperpass or the app.
   sdkReply({ byoWallet: true, app: sdkReq.app,
     scopes: Array.isArray(sdkReq.scopes) ? sdkReq.scopes : [] });
+}
+$("walletDoor").onclick = startWalletGuestPass;
+$("haveWallet").onclick = () => {
+  $("otherWays").open = false;
+  startWalletGuestPass();
+};
+$("otherWays").addEventListener("toggle", () => {
+  // One wallet door at a time: expanded Can't-use-passkey shows
+  // Approve with my wallet instead, so the chooser Use my wallet
+  // door hides until it closes. No duplicate doors on one screen.
+  const show = walletEligibleNow && !$("otherWays").open;
+  $("walletDoor").style.display = show ? "" : "none";
+  $("walletDoorNote").style.display = show ? "" : "none";
+});
+$("devicePassWallet").onclick = async () => {
+  // Switching approvers cancels the pending device pass: stop the
+  // poll loop and delete its pending signer so no orphan guest
+  // signer or second consent can land behind the wallet flow.
+  devicePassRun++;
+  if (devicePassTempRef) {
+    const ref = devicePassTempRef; devicePassTempRef = null;
+    await deleteSignerRecord(ref).catch(() => {});
+  }
+  startWalletGuestPass();
 };
 $("seedImportAdvanced").addEventListener("toggle", () => {
   if ($("seedImportAdvanced").open) {
@@ -7412,6 +7457,7 @@ $("copyAppLink").onclick = async () => {
   catch (e) { $("copyAppLink").textContent = url; }
 };
 let devicePassRun = 0;
+let devicePassTempRef = null;
 async function startDevicePass() {
   const run = ++devicePassRun;
   const note = $("bringNote");
@@ -7441,6 +7487,7 @@ async function startDevicePass() {
     // leave the device. Approving device signs KEY_ADD; custody and
     // entropy are never sent, sealed, or stored by the relay.
     const tempRef = "signer:device-pass:" + A.hex(A.rand(12));
+    devicePassTempRef = tempRef;
     const signer = await generateSignerRecord(tempRef, {
       kind: "device-pass", custody: null, scopes: DEVICE_SCOPES,
       exp: 0, pending: true, created: new Date().toISOString(),
@@ -7507,6 +7554,7 @@ async function startDevicePass() {
       if (st.status === "denied" || st.status === "expired" ||
           st.status === "fresh-signer") {
         await deleteSignerRecord(tempRef);
+        if (devicePassTempRef === tempRef) devicePassTempRef = null;
         throw new Error(st.status === "denied"
           ? "device pass denied. Nothing was granted."
           : "device pass expired. Start again.");
@@ -7522,6 +7570,7 @@ async function startDevicePass() {
         issuedAt: Date.now(), pending: false,
         label: "Device pass · " + navigator.userAgent.slice(0, 60) });
       await deleteSignerRecord(tempRef);
+      if (devicePassTempRef === tempRef) devicePassTempRef = null;
       localStorage.removeItem("hs-session");
       setSession({ custodyPriv: null, entropy: null, siteSeed: null,
         signerSeed: saved.privateKey, signerRef: ref,
@@ -7539,6 +7588,7 @@ async function startDevicePass() {
     }
     if (run === devicePassRun) {
       await deleteSignerRecord(tempRef);
+      if (devicePassTempRef === tempRef) devicePassTempRef = null;
       throw new Error("device pass expired. Start again.");
     }
   } catch (e) {
@@ -7555,8 +7605,12 @@ async function startDevicePass() {
   }
 }
 $("devicePassRetry").onclick = startDevicePass;
-$("devicePassCancel").onclick = () => {
+$("devicePassCancel").onclick = async () => {
   devicePassRun++;
+  if (devicePassTempRef) {
+    const ref = devicePassTempRef; devicePassTempRef = null;
+    await deleteSignerRecord(ref).catch(() => {});
+  }
   $("devicePassCancel").textContent = "Cancel";
   showPanel("stepStart"); showStep();
 };

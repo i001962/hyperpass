@@ -97,7 +97,10 @@ KeyAdd + SignedKeyRequest only (KeyRemove on revoke). No generic
 custody signing, no seed phrase, custody never enters app or
 Hyperpass. It is a guest pass for that app/browser: scoped,
 expiring, revocable, no passkey or encrypted backup. Unified
-chooser door, session(), button, onChange and request() treat it
+chooser door plus Approve with my wallet instead inside
+Can't-use-passkey and on the Bring-my-ID waiting panel (switching
+approvers cancels the pending device-pass signer); session(),
+button, onChange and request() treat it
 like passkey sign-in; silent actions sign locally. Consent names
 app, account/FID/wallet, scopes (Already allowed marked on wider
 re-grant) and user-chosen 1/7/30-day duration. Multiple shared

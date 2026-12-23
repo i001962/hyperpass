@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-G44a16DSWqC3KV74iHpIINpuqn+W0l/+2TKvXSuK7o7KxS1DTfJtW+G1Pje2xfk/" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-2515VjB8xahg5UlToGJwn++2Wnw4G8RssQa37fnZ9VBJsyhdr654MgF+jwY+WC+K" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -176,8 +176,10 @@ scope. See Site publishing below.
 Users who already hold their Hypersnap ID in an external wallet do
 not need a passkey or an encrypted backup to use your app. The
 standard sign-in chooser includes **Use my wallet** beside Create,
-passkey/guest-pass and I have a seed phrase; no separate wallet UI
-is needed. It is a guest pass for that app/browser. The resulting
+passkey/guest-pass and I have a seed phrase; **Approve with my
+wallet instead** also appears inside Can't use your passkey here?
+and on the Bring my ID waiting panel, as the second approver of
+the same guest pass. No separate wallet UI is needed. It is a guest pass for that app/browser. The resulting
 identity is the normal `Hyperpass.session()`, the button shows it
 with Settings/Renew/Revoke/Switch/Disconnect, and `Hyperpass.request()`
 signs silently with the app-local signer:
@@ -569,7 +571,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-G44a16DSWqC3KV74iHpIINpuqn+W0l/+2TKvXSuK7o7KxS1DTfJtW+G1Pje2xfk/" crossorigin="anonymous"></script>
+            integrity="sha384-2515VjB8xahg5UlToGJwn++2Wnw4G8RssQa37fnZ9VBJsyhdr654MgF+jwY+WC+K" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

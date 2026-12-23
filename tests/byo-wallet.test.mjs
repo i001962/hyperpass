@@ -117,6 +117,11 @@ const server = http.createServer((req, res) => {
       json({ ok: true });
     });
   }
+  if (u.pathname === "/api/pairing-signer/request")
+    return json({ id: "mock-pair", receipt: "mock-receipt",
+      approveUrl: "http://localhost/auth#pair=mock-pair" });
+  if (u.pathname === "/api/pairing-signer/mock-pair/status")
+    return json({ status: "pending" });
   if (u.pathname.startsWith("/api/") || u.pathname.startsWith("/v1/"))
     return json({ messages: [] });
   let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
@@ -634,6 +639,141 @@ fs.mkdirSync(shotDir, { recursive: true });
     type: "cast.publish", app: "byo-chooser", text: "switched" }));
   check("switched signer signs silently", !!cast2.hash &&
     cast2.fid === "4294968000");
+  await ctx.close();
+}
+
+
+// ---- Bring my ID: wallet as second approver of the guest pass ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.lookupMode = "native";
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  const p = page.evaluate(() => Hyperpass.connect({
+    app: "byo-bring", appName: "BYO Bring",
+    scopes: ["cast.publish"], prompt: "select_account",
+    placement: "modal" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForFunction(() =>
+    document.querySelectorAll("iframe").length >= 2, null,
+    { timeout: 10000 });
+  const frames = page.frames().filter(f => f !== page.mainFrame());
+  const frame = frames[frames.length - 1];
+  await frame.waitForSelector("#walletDoor", { timeout: 10000 });
+  await frame.click("#otherWays summary");
+  const bring = await frame.evaluate(() => ({
+    devicePrimary: document.getElementById("justUseHere")
+      .offsetParent !== null,
+    wallet: document.getElementById("haveWallet").offsetParent !== null,
+    walletSecondary: document.getElementById("haveWallet")
+      .classList.contains("secondary"),
+    walletText: document.getElementById("haveWallet").textContent.trim(),
+    note: document.getElementById("haveWalletNote").textContent,
+    recoverClosed: !document.getElementById("recoverAccount").open,
+  }));
+  check("can't-use-passkey: device primary, wallet second approver",
+    bring.devicePrimary && bring.wallet && bring.walletSecondary &&
+    bring.walletText === "Approve with my wallet instead" &&
+    /same scoped guest pass/.test(bring.note) &&
+    /No seed phrase, custody, or backup/.test(bring.note) &&
+    bring.recoverClosed, JSON.stringify(bring));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-bring-wallet-mobile.png") });
+  await frame.click("#haveWallet");
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  const consent = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("bring wallet consent: scopes duration no seed/custody/backup",
+    /guest pass/.test(consent) && /Post casts for you/.test(consent) &&
+    /Allow for/.test(consent) && /No seed phrase/.test(consent) &&
+    /no encrypted backup, no custody key/.test(consent), consent);
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("bring wallet connects guest pass session",
+    out.ok && out.s.byo === true && out.s.guestPass === true &&
+    out.s.fid === FID, out.err || "");
+  const silent = await page.evaluate(() => Hyperpass.request({
+    type: "cast.publish", app: "byo-bring", text: "bring silent" }));
+  check("bring wallet signer signs silently after grant",
+    !!silent.hash && silent.fid === FID);
+  // Silent reuse: plain connect, no modal, no second KEY_ADD.
+  const submitsBefore = state.submits.length;
+  const again = await page.evaluate(() => Hyperpass.connect({
+    app: "byo-bring", appName: "BYO Bring",
+    scopes: ["cast.publish"], placement: "modal" }));
+  check("bring wallet silent reuse, no re-ask",
+    again.byo === true && state.submits.length === submitsBefore);
+  await ctx.close();
+}
+{
+  // Waiting receiver panel: switch approvers mid-device-pass.
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.lookupMode = "native";
+  const { ctx, page } = await newPage({ width: 1100, height: 850 });
+  const p = page.evaluate(() => Hyperpass.connect({
+    app: "byo-bring-wait", appName: "BYO Bring Wait",
+    scopes: ["cast.publish"], prompt: "select_account",
+    placement: "modal" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForFunction(() =>
+    document.querySelectorAll("iframe").length >= 2, null,
+    { timeout: 10000 });
+  const frames = page.frames().filter(f => f !== page.mainFrame());
+  const frame = frames[frames.length - 1];
+  await frame.waitForSelector("#justUseHere", { timeout: 10000 });
+  await frame.click("#justUseHere");
+  await frame.waitForFunction(() =>
+    document.getElementById("stepDevicePass").style.display === "block" &&
+    document.getElementById("copyPairLink").style.display === "block",
+    null, { timeout: 10000 });
+  const waiting = await frame.evaluate(async () => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    wallet: document.getElementById("devicePassWallet")
+      .offsetParent !== null,
+    walletSecondary: document.getElementById("devicePassWallet")
+      .classList.contains("secondary"),
+    primaries: [...document.querySelectorAll("#stepDevicePass button")]
+      .filter(b => b.offsetParent !== null && !b.className)
+      .map(b => b.textContent.trim()),
+    pendingSigners: (await listSignerRecords())
+      .filter(r => r.kind === "device-pass").length,
+  }));
+  check("bring waiting panel: share primary, wallet secondary",
+    waiting.headline === "Bring my ID here" &&
+    /or with your wallet/.test(waiting.intro) && waiting.wallet &&
+    waiting.walletSecondary && waiting.primaries.length === 1 &&
+    /approval link/.test(waiting.primaries[0]) &&
+    waiting.pendingSigners === 1, JSON.stringify(waiting));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-bring-waiting-wallet-desktop.png") });
+  await frame.click("#devicePassWallet");
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  const pendingAfter = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const r = indexedDB.open("hyperpass-vault", 1);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    const keys = await new Promise((resolve, reject) => {
+      const r = db.transaction("keys").objectStore("keys").getAllKeys();
+      r.onsuccess = () => resolve(r.result || []);
+      r.onerror = () => reject(r.error);
+    });
+    return keys.filter(k => String(k).startsWith("signer:device-pass:"))
+      .length;
+  }).catch(() => -1);
+  check("switching to wallet deletes pending device-pass signer",
+    pendingAfter === 0, String(pendingAfter));
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("waiting-panel wallet connects guest pass",
+    out.ok && out.s.byo === true && out.s.fid === FID, out.err || "");
   await ctx.close();
 }
 
