@@ -84,15 +84,17 @@ details:not([open])>:not(summary){display:none!important}
 #settingsSiteSummaryMeta,#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
+#accountSwitch{margin:14px 0 4px}
 button.acctRow{display:flex;align-items:center;gap:12px;text-align:left;
- border-radius:14px;padding:10px 14px}
+ border-radius:16px;padding:12px 16px;margin:8px 0;min-width:0}
+button.acctRow.secondary{color:var(--hp-fg)}
 .acctAvatar{width:36px;height:36px;border-radius:50%;flex:none;
  display:flex;align-items:center;justify-content:center;overflow:hidden;
  background:var(--hp-surface2);color:var(--hp-fg);font-weight:600;font-size:14px}
 .acctAvatar img{width:100%;height:100%;object-fit:cover}
-.acctMeta{display:flex;flex-direction:column;min-width:0}
-.acctName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acctFid{font-size:12px;font-weight:400;opacity:.75}
+.acctMeta{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.acctName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;line-height:1.35}
+.acctFid{font-size:12px;font-weight:400;opacity:.75;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.consent .brand{margin-bottom:16px}
 body.consent .appbrand{width:36px;height:36px;margin-bottom:10px}
 body.consent h1{font-size:22px;margin-bottom:14px}
@@ -594,7 +596,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1429";
+const APP_VERSION = "v2026.12.22-1619";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -4963,9 +4965,11 @@ function renderAccountSwitch() {
     const nm = document.createElement("span"); nm.className = "acctName";
     nm.textContent = (i === 0 ? "Continue as " : "") + name;
     const fd = document.createElement("span"); fd.className = "acctFid";
+    // No profile/site URL in the chooser row: a k51 address is long,
+    // unrecognizable, and overflowed the row. Name + FID identify
+    // the account; the link lives in Settings.
     fd.textContent = (a.fid ? "FID " + a.fid : "Not registered yet") +
-      (a.guest ? " · Guest pass" : "") +
-      (pr && pr.url ? " · " + pr.url.replace(/^https:\/\//, "") : "");
+      (a.guest ? " · Guest pass" : "");
     meta.append(nm, fd);
     b.append(av, meta);
     b.onclick = async () => {

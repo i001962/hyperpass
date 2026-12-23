@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-Wh5of8zaxoBjFsI3Ldl3Im5mvJP8bo7puYhDXWK3+I6P7LX0jRWSJJKLwQUMT9JL" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-piQe4O00AyL2RbGtB/LPXXEa8/4iPdRQ2s3eeW7YKe4dise2+dDqQ5ZOmeManHVZ" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -170,6 +170,49 @@ Scope names map to Hypersnap message types: `cast.publish` 1,
 `site.publish` is the exception: a scoped delegation to publish the
 user's IPNS site, not a Hypersnap message type and never a KEY_ADD
 scope. See Site publishing below.
+
+### Bring your own wallet (BYO custody)
+
+Users who already hold their Hypersnap ID in an external wallet do
+not need a passkey or an encrypted backup to use your app:
+
+```js
+const id = await Hyperpass.connectWallet({
+  app: "my-game",
+  appName: "My Game",
+  scopes: ["cast.publish", "reaction.like"],
+  durationDays: 30,
+  walletConnect: { projectId: "your-walletconnect-project-id" },
+});
+// id = { fid, custody, signerPub, scopes, expiresAt, wallet, byo: true }
+await Hyperpass.walletRequest({ type: "cast.publish", app: "my-game",
+  text: "hello" });
+await Hyperpass.revokeWalletSigner({ app: "my-game" });
+await Hyperpass.renewWalletSigner({ app: "my-game", scopes: [...] });
+```
+
+The app generates a non-extractable Ed25519 signer in its own
+origin's IndexedDB. The wallet (injected EIP-6963, or WalletConnect
+v2) signs exactly two EIP-712 structs, `KeyAdd` and
+`SignedKeyRequest`, naming the FID, signer key, scopes, ttl, nonce
+and deadline; revoke signs `KeyRemove`. There is no generic custody
+signing path and no seed phrase is ever asked for. The SDK submits
+the KEY_ADD directly to a Hypersnap node and polls `signersByFid`
+until the signer is visible with the granted scopes before it
+reports success. Pending intent survives a mobile wallet round-trip
+in sessionStorage, so returning to the tab resumes instead of
+minting a second signer; a nonce/replay rejection re-signs once
+with a fresh nonce, and the 1-per-minute KEY_ADD rate limit waits
+with a countdown. Renewal mints a fresh signer (a claimed key can
+never be re-added) and revokes the old one.
+
+WalletConnect needs your own projectId. By default the SDK loads
+the WalletConnect Ethereum provider from a pinned CDN ESM build;
+apps with a strict CSP should bundle it and pass
+`walletConnect: { createProvider }` returning an EIP-1193 provider,
+or include `auth-crypto.js`, `hypersnap.js` and `byo-wallet.js`
+with their own script tags. BYO custody adopts an existing FID
+(native or older Farcaster); it does not mint a new one.
 
 ### Calls
 
@@ -339,6 +382,7 @@ link require explicit confirmation.
 | `auth.html` | Signer popup, all account flows |
 | `auth-crypto.js` | Dependency-free crypto, browser + Node |
 | `hypersnap.js` | Message building, PoW, EIP-712, browser + Node |
+| `byo-wallet.js` | BYO custody: external wallet typed KEY_ADD, app-local signer |
 | `relay.py` | Relay server, stdlib HTTP + gRPC client |
 | `proto_gen/` | Generated Hypersnap protobuf stubs |
 | `bip39.js`, `qrcode.min.js` | Vendored wordlist / QR renderer |
@@ -492,7 +536,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-Wh5of8zaxoBjFsI3Ldl3Im5mvJP8bo7puYhDXWK3+I6P7LX0jRWSJJKLwQUMT9JL" crossorigin="anonymous"></script>
+            integrity="sha384-piQe4O00AyL2RbGtB/LPXXEa8/4iPdRQ2s3eeW7YKe4dise2+dDqQ5ZOmeManHVZ" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

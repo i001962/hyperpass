@@ -1,0 +1,789 @@
+/* Hyperpass BYO custody: bring your own external wallet.
+   The app generates a non-extractable Ed25519 signer in its own
+   origin's IndexedDB. The user's wallet (injected EIP-6963 or
+   WalletConnect v2) signs exactly two EIP-712 structs, KeyAdd and
+   SignedKeyRequest, naming FID, signer key, scopes, ttl, nonce and
+   deadline. No seed phrase is ever asked for, and there is no
+   generic custody signing path: this module only ever calls
+   eth_requestAccounts, wallet_switchEthereumChain and
+   eth_signTypedData_v4 with those structs (KeyRemove on revoke).
+   Custody never enters the app or Hyperpass. */
+(function () {
+  "use strict";
+  const A = () => window.HSAuth, H = () => window.HSHypersnap;
+  const SCOPE_NUM = { "cast.publish": 1, "cast.remove": 2,
+    "reaction.like": 3, "reaction.recast": 3, "reaction.remove": 4,
+    "link.follow": 5, "link.unfollow": 6, "profile.update": 11 };
+  const SCOPE_WORDS = { "cast.publish": "Post casts for you",
+    "cast.remove": "Remove your casts", "reaction.like": "Like posts for you",
+    "reaction.recast": "Recast posts for you",
+    "reaction.remove": "Remove your likes and recasts",
+    "link.follow": "Follow accounts for you",
+    "link.unfollow": "Unfollow accounts for you",
+    "profile.update": "Update your profile" };
+  const TYPE_NUM = { MESSAGE_TYPE_CAST_ADD: 1, MESSAGE_TYPE_CAST_REMOVE: 2,
+    MESSAGE_TYPE_REACTION_ADD: 3, MESSAGE_TYPE_REACTION_REMOVE: 4,
+    MESSAGE_TYPE_LINK_ADD: 5, MESSAGE_TYPE_LINK_REMOVE: 6,
+    MESSAGE_TYPE_USER_DATA_ADD: 11 };
+  const DEFAULT_SCOPES = ["cast.publish", "cast.remove", "reaction.like",
+    "reaction.remove", "link.follow", "link.unfollow"];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const hex = b => A().hex(b);
+  const unhex = s => A().unhex(String(s).replace(/^0x/, ""));
+  const shortAddr = a => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
+  const sessionKey = app => "hyperpass-byo-session:" + app;
+  const pendingKey = app => "hyperpass-byo-pending:" + app;
+
+  function plainError(e, fallback) {
+    const code = e && e.code, msg = String((e && e.message) || e || "");
+    if (code === 4001 || /user rejected|rejected the request|denied/i.test(msg))
+      return new Error("You declined in your wallet. Nothing was approved.");
+    if (/rate_limit|rate limit|too many/i.test(msg))
+      return new Error("The network allows one new permission per minute. " +
+        "Wait a moment, then try again.");
+    return new Error(msg && msg.length < 240 ? msg : fallback);
+  }
+
+  // ---- app-local signer storage (IndexedDB, non-extractable) ----
+  function idb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("hyperpass-byo", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("signers");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbOp(mode, fn) {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const r = fn(db.transaction("signers", mode).objectStore("signers"));
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  }
+  const signerRef = (app, fid, pub) => app + "|" + fid + "|" + (pub || "");
+  const saveSigner = rec => idbOp("readwrite",
+    s => s.put(rec, signerRef(rec.app, rec.fid, rec.pub)));
+  const loadSigner = (app, fid, pub) => idbOp("readonly",
+    s => s.get(signerRef(app, fid, pub))).catch(() => null);
+  const deleteSigner = (app, fid, pub) => idbOp("readwrite",
+    s => s.delete(signerRef(app, fid, pub))).catch(() => {});
+
+  function readSession(app) {
+    try { return JSON.parse(localStorage.getItem(sessionKey(app)) || "null"); }
+    catch (e) { return null; }
+  }
+  function writeSession(app, sess) {
+    try {
+      if (sess) localStorage.setItem(sessionKey(app), JSON.stringify(sess));
+      else localStorage.removeItem(sessionKey(app));
+    } catch (e) {}
+  }
+  function readPending(app) {
+    try { return JSON.parse(sessionStorage.getItem(pendingKey(app)) || "null"); }
+    catch (e) { return null; }
+  }
+  function writePending(app, p) {
+    try {
+      if (p) sessionStorage.setItem(pendingKey(app), JSON.stringify(p));
+      else sessionStorage.removeItem(pendingKey(app));
+    } catch (e) {}
+  }
+
+  // ---- node access ----
+  function makeNode(cfg) {
+    const nodes = (cfg && cfg.nodes) || ["https://hypersnap.castrater.xyz",
+      "https://hypersnap.imgnai.com"];
+    const network = (cfg && cfg.network) || 1;
+    async function fetchAny(path, opts) {
+      let last = null;
+      for (const n of nodes) {
+        try {
+          const r = await fetch(n + path, { ...(opts || {}),
+            signal: (opts && opts.signal) ||
+              (AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined) });
+          if (r.ok || r.status < 500) return r;
+          last = new Error("node " + r.status);
+        } catch (e) { last = e; }
+      }
+      throw last || new Error("Hypersnap node unreachable");
+    }
+    async function json(path) {
+      const r = await fetchAny(path);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error_detail || j.error ||
+        j.message || ("node " + r.status));
+      return j;
+    }
+    return {
+      network,
+      async fidForCustody(custody) {
+        let sawMiss = false, lastErr = null;
+        for (const n of nodes) {
+          try {
+            const r = await fetch(n + "/v1/nativeAccount?custody=" +
+              encodeURIComponent(custody));
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && Number(j.fid) > 0)
+              return { fid: String(j.fid), legacy: false };
+            if (/not found/i.test(j.error_detail || j.error || "")) sawMiss = true;
+            else lastErr = new Error(j.error || ("node " + r.status));
+          } catch (e) { lastErr = e; }
+          try {
+            const r = await fetch(n +
+              "/v2/farcaster/user/custody-address?custody_address=" +
+              encodeURIComponent(custody));
+            const j = await r.json().catch(() => ({}));
+            const u = j && j.user;
+            if (r.ok && u && Number(u.fid) > 0 &&
+                String(u.custody_address || "").toLowerCase() ===
+                  custody.toLowerCase())
+              return { fid: String(u.fid), legacy: true,
+                username: u.username || "",
+                displayName: u.display_name || "" };
+            if (r.status === 404) sawMiss = true;
+          } catch (e) { lastErr = e; }
+        }
+        if (sawMiss && !lastErr) return { fid: null };
+        if (sawMiss) return { fid: null };
+        throw lastErr || new Error("Could not look up this wallet");
+      },
+      async signers(fid) {
+        const j = await json("/v1/signersByFid?fid=" + encodeURIComponent(fid));
+        return { currentUserNonce: Number(j.currentUserNonce || 0),
+          signers: (j.signers || []).map(x => ({ ...x,
+            key: String(x.key || "").replace(/^0x/, "").toLowerCase(),
+            scopes: (x.scopes || []).map(sc =>
+              typeof sc === "number" ? sc : TYPE_NUM[sc]).filter(Boolean) })) };
+      },
+      async profile(fid) {
+        const j = await json("/v1/userDataByFid?fid=" + encodeURIComponent(fid));
+        const names = { USER_DATA_TYPE_PFP: "pfp",
+          USER_DATA_TYPE_DISPLAY: "display", USER_DATA_TYPE_BIO: "bio",
+          USER_DATA_TYPE_URL: "url", USER_DATA_TYPE_USERNAME: "username" };
+        const profile = {};
+        for (const m of j.messages || []) {
+          const b = m.data && m.data.userDataBody;
+          if (b && names[b.type]) profile[names[b.type]] = b.value;
+        }
+        return profile;
+      },
+      async submit(message) {
+        let last = null;
+        for (const n of nodes) {
+          let r, text;
+          try {
+            r = await fetch(n + "/v1/submitMessage", { method: "POST",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: message,
+              signal: AbortSignal.timeout ? AbortSignal.timeout(15000)
+                : undefined });
+            text = await r.text();
+          } catch (e) { last = e; continue; }
+          if (r.ok) return { submitted: true, node: n };
+          const msg = text.slice(0, 300);
+          if (/duplicate|already exists|already submitted/i.test(msg))
+            return { submitted: true, duplicate: true, node: n };
+          if (r.status === 429 || /rate[_ ]?limit|too many/i.test(msg)) {
+            const err = new Error("rate_limit: " + msg);
+            const ra = Number(r.headers.get("retry-after"));
+            if (ra > 0) err.retryAfterMs = Math.min(ra * 1000, 120000);
+            throw err;
+          }
+          last = new Error(msg || ("node " + r.status));
+          if (r.status === 400) throw last; // same bytes fail everywhere
+        }
+        throw last || new Error("submit failed: no node reachable");
+      },
+    };
+  }
+
+  // ---- wallet discovery: EIP-6963 injected + WalletConnect v2 ----
+  function discoverInjected(timeoutMs) {
+    return new Promise(resolve => {
+      const found = new Map();
+      const onAnnounce = e => {
+        const d = e.detail || {};
+        if (d.info && d.provider && d.info.rdns)
+          found.set(d.info.rdns, { kind: "injected", name: d.info.name,
+            rdns: d.info.rdns, icon: d.info.icon || null,
+            provider: d.provider });
+      };
+      window.addEventListener("eip6963:announceProvider", onAnnounce);
+      window.dispatchEvent(new Event("eip6963:requestProvider"));
+      setTimeout(() => {
+        window.removeEventListener("eip6963:announceProvider", onAnnounce);
+        if (!found.size && window.ethereum)
+          found.set("injected", { kind: "injected", name: "Browser wallet",
+            rdns: "injected", icon: null, provider: window.ethereum });
+        resolve([...found.values()]);
+      }, timeoutMs || 350);
+    });
+  }
+
+  async function walletConnectProvider(opts, cfg, onUri) {
+    const wc = { ...((cfg && cfg.walletConnect) || {}),
+      ...(opts.walletConnect || {}) };
+    const metadata = wc.metadata || {
+      name: opts.appName || opts.app || location.hostname,
+      description: "Sign into Hypersnap",
+      url: location.origin, icons: [] };
+    let provider = null;
+    if (typeof wc.createProvider === "function") {
+      provider = await wc.createProvider({ projectId: wc.projectId,
+        metadata, chains: [1], optionalChains: [1],
+        methods: ["eth_signTypedData_v4"], showQrModal: false });
+    } else if (wc.projectId) {
+      // App-supplied projectId; the WalletConnect provider library is
+      // loaded from the app-configured URL (default: pinned CDN ESM).
+      // Apps with a strict CSP should bundle it and pass
+      // walletConnect.createProvider instead.
+      const url = wc.importUrl ||
+        "https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.17.0/dist/index.es.js";
+      const mod = await import(/* @vite-ignore */ url);
+      const EthereumProvider = mod.EthereumProvider || mod.default;
+      provider = await EthereumProvider.init({ projectId: wc.projectId,
+        metadata, optionalChains: [1], showQrModal: false,
+        methods: ["eth_signTypedData_v4"], events: [] });
+    } else {
+      throw new Error("WalletConnect needs a projectId: pass " +
+        "walletConnect: { projectId } (or createProvider) to connectWallet.");
+    }
+    if (provider && typeof provider.on === "function" && onUri)
+      provider.on("display_uri", uri => onUri(uri));
+    return provider;
+  }
+
+  // ---- consent sheet (one state, one primary action) ----
+  function sheet() {
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483000;" +
+      "background:rgba(0,0,0,.45);display:flex;align-items:center;" +
+      "justify-content:center;padding:16px";
+    const card = document.createElement("div");
+    card.style.cssText = "background:Canvas;color:CanvasText;" +
+      "color-scheme:light dark;max-width:440px;width:100%;" +
+      "border-radius:20px;padding:24px;font:15px/1.5 system-ui,sans-serif;" +
+      "box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:90vh;overflow:auto";
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    const esc = e => { if (e.key === "Escape") api.close(); };
+    document.addEventListener("keydown", esc);
+    const api = {
+      card, overlay,
+      render(html) { card.innerHTML = html; },
+      close() { document.removeEventListener("keydown", esc); overlay.remove(); },
+      on(sel, ev, fn) { const el = card.querySelector(sel);
+        if (el) el.addEventListener(ev, fn); return el; },
+    };
+    return api;
+  }
+  const escHtml = s => String(s == null ? "" : s)
+    .replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
+      '"': "&quot;", "'": "&#39;" }[c]));
+  const btn = (id, label, primary) =>
+    `<button id="${id}" style="display:block;width:100%;margin:8px 0;` +
+    `padding:13px 18px;border-radius:999px;font:inherit;font-weight:500;` +
+    `cursor:pointer;${primary
+      ? "background:#1a73e8;color:#fff;border:1px solid transparent"
+      : "background:transparent;color:inherit;border:1px solid #8886"}">` +
+    escHtml(label) + "</button>";
+  const head = (title, sub) =>
+    `<div style="font-size:13px;opacity:.65;margin-bottom:6px">` +
+    `Sign into Hypersnap · Powered by Hyperpass</div>` +
+    `<h2 style="font-size:21px;font-weight:600;margin:0 0 8px">` +
+    escHtml(title) + "</h2>" +
+    (sub ? `<p style="margin:0 0 14px;opacity:.8">${escHtml(sub)}</p>` : "");
+
+  async function signTyped(provider, custody, td) {
+    // Domain chainId is 1; most wallets require the active chain to
+    // match before they will sign typed data.
+    try {
+      const chain = await provider.request({ method: "eth_chainId" });
+      if (parseInt(chain, 16) !== 1)
+        await provider.request({ method: "wallet_switchEthereumChain",
+          params: [{ chainId: "0x1" }] });
+    } catch (e) {
+      if (e && e.code === 4001) throw plainError(e);
+      // Some providers do not expose chain switching; signing below
+      // is the authoritative check.
+    }
+    const accounts = await provider.request({ method: "eth_accounts" })
+      .catch(() => []);
+    if (accounts && accounts.length &&
+        String(accounts[0]).toLowerCase() !== custody.toLowerCase())
+      throw new Error("Your wallet switched accounts. Switch back to " +
+        shortAddr(custody) + " and try again.");
+    return provider.request({ method: "eth_signTypedData_v4",
+      params: [custody, JSON.stringify(td)] });
+  }
+
+  async function verifyLanded(node, fid, pubHex, scopeNums, onStatus) {
+    const until = Date.now() + 90000;
+    for (;;) {
+      const { signers } = await node.signers(fid);
+      const hit = signers.find(x => x.key === pubHex.toLowerCase());
+      if (hit && (!hit.expiresAt || hit.expiresAt * 1000 > Date.now()) &&
+          scopeNums.every(s => hit.scopes.includes(s)))
+        return hit;
+      if (Date.now() > until)
+        throw new Error("Permission submitted but not visible on the " +
+          "network yet. Reopen sign-in to finish checking; do not " +
+          "approve a second time.");
+      if (onStatus) onStatus("Waiting for the network to confirm…");
+      await sleep(2000);
+    }
+  }
+
+  async function submitWithRateWait(node, message, onStatus) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await node.submit(message); }
+      catch (e) {
+        if (!/rate_limit/i.test(String(e.message || e)) || attempt >= 2)
+          throw e;
+        const until = Date.now() + (e.retryAfterMs || 65000);
+        while (Date.now() < until) {
+          if (onStatus) onStatus("The network allows one new permission " +
+            "per minute. Waiting " +
+            Math.ceil((until - Date.now()) / 1000) + "s…");
+          await sleep(1000);
+        }
+      }
+    }
+  }
+
+  // Core grant: fresh app-local signer, wallet signs KeyAdd +
+  // SignedKeyRequest, submit, verify on node. Pending intent is
+  // persisted (sessionStorage) so a mobile wallet round-trip that
+  // reloads the page resumes instead of minting a second signer.
+  async function grant(opts, cfg, ui) {
+    const app = opts.app, node = makeNode(cfg);
+    const scopes = opts.scopes && opts.scopes.length
+      ? opts.scopes : DEFAULT_SCOPES;
+    const scopeNums = scopes.map(s => {
+      if (!SCOPE_NUM[s]) throw new Error("unknown scope " + s);
+      return SCOPE_NUM[s];
+    });
+    const ttl = Math.min(90, Math.max(1, opts.durationDays || 30)) * 86400;
+    let pending = readPending(app);
+    if (!pending || pending.app !== app ||
+        JSON.stringify(pending.scopes) !== JSON.stringify(scopes) ||
+        Date.now() - pending.at > 30 * 60 * 1000) {
+      const pair = await A().generateSignerKeyPair();
+      if (pair.privateKey.extractable)
+        throw new Error("This browser cannot keep a signer key safely.");
+      pending = { app, scopes, ttl, at: Date.now(), step: "pick-wallet",
+        signerPub: hex(pair.pub), fid: null, custody: null,
+        nonce: null, deadline: null, kaSig: null, skrSig: null,
+        message: null };
+      await saveSigner({ app, fid: "pending",
+        privateKey: pair.privateKey, pub: pending.signerPub,
+        scopes, exp: 0, createdAt: Date.now() });
+      writePending(app, pending);
+    }
+    const signerRec = await loadSigner(app, "pending", pending.signerPub) ||
+      await loadSigner(app, pending.fid, pending.signerPub);
+    if (!signerRec || !signerRec.privateKey)
+      throw new Error("The signer key for this attempt is gone. " +
+        "Close this and start again.");
+    const signerPub = unhex(pending.signerPub);
+
+    // Resume a submitted-but-unverified grant without re-signing.
+    if (pending.step === "verify" && pending.fid) {
+      ui.status("Checking your permission on the network…");
+      const hit = await verifyLanded(node, pending.fid, pending.signerPub,
+        scopeNums, ui.status);
+      return finishGrant(opts, cfg, pending, signerRec, hit);
+    }
+    if (pending.step === "submit" && pending.message && pending.fid) {
+      ui.status("Sending your permission…");
+      await submitWithRateWait(node, unhex(pending.message), ui.status);
+      pending.step = "verify"; writePending(app, pending);
+      const hit = await verifyLanded(node, pending.fid, pending.signerPub,
+        scopeNums, ui.status);
+      return finishGrant(opts, cfg, pending, signerRec, hit);
+    }
+
+    const wallet = await ui.pickWallet(pending);
+    const provider = wallet.provider;
+    ui.status("Connecting your wallet…");
+    let accounts;
+    try {
+      accounts = wallet.kind === "walletconnect"
+        ? await provider.enable().catch(() =>
+            provider.request({ method: "eth_requestAccounts" }))
+        : await provider.request({ method: "eth_requestAccounts" });
+    } catch (e) { throw plainError(e, "Wallet connection failed."); }
+    const custody = String((accounts && accounts[0]) || "").toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(custody))
+      throw new Error("Your wallet did not share an account.");
+    pending.custody = custody;
+    pending.wallet = { kind: wallet.kind, name: wallet.name,
+      rdns: wallet.rdns || null };
+    writePending(app, pending);
+
+    ui.status("Looking up your Hypersnap ID…");
+    const found = await node.fidForCustody(custody);
+    if (!found.fid)
+      throw new Error("This wallet (" + shortAddr(custody) + ") has no " +
+        "Hypersnap ID yet. Create one with a passkey first, or connect " +
+        "the wallet that owns your ID.");
+    pending.fid = found.fid;
+    writePending(app, pending);
+
+    const consent = await ui.consent({ ...pending, scopes, ttl,
+      appName: opts.appName || app, legacy: found.legacy,
+      displayName: found.displayName, username: found.username });
+    if (!consent) throw new Error("cancelled");
+
+    // Fresh nonce from the node: replayed or stale signatures fail
+    // closed, and a retry after a nonce error re-signs once.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { currentUserNonce, signers } = await node.signers(pending.fid);
+      const already = signers.find(x =>
+        x.key === pending.signerPub.toLowerCase());
+      if (already && scopeNums.every(s => already.scopes.includes(s)))
+        return finishGrant(opts, cfg, pending, signerRec, already);
+      if (already)
+        throw new Error("This signer key is already registered with " +
+          "different permissions. Close this and start again.");
+      pending.nonce = Math.max(Math.floor(Date.now() / 1000),
+        currentUserNonce + 1, (pending.lastSignedNonce || 0) + 1);
+      pending.deadline = H().nowFc() + 86400;
+      writePending(app, pending);
+      const td = H().keyAddTypedData({ fid: pending.fid, signerPub,
+        scopes: scopeNums, ttl, nonce: pending.nonce,
+        deadline: pending.deadline });
+      try {
+        ui.status("Approve in your wallet (1 of 2): add this app's " +
+          "permission…");
+        pending.lastSignedNonce = pending.nonce;
+        writePending(app, pending);
+        pending.kaSig = await signTyped(provider, custody, td.keyAdd);
+        ui.status("Approve in your wallet (2 of 2): confirm the " +
+          "permission request…");
+        pending.skrSig = await signTyped(provider, custody,
+          td.signedKeyRequest);
+      } catch (e) { throw plainError(e, "Wallet signing failed."); }
+      const built = await H().buildKeyAddExternal({ custody,
+        signerKey: signerRec.privateKey, signerPub, fid: pending.fid,
+        scopes: scopeNums, ttl, nonce: pending.nonce,
+        deadline: pending.deadline, kaSig: pending.kaSig,
+        skrSig: pending.skrSig, network: node.network });
+      pending.message = hex(built.message);
+      pending.step = "submit";
+      writePending(app, pending);
+      ui.status("Sending your permission…");
+      try {
+        await submitWithRateWait(node, built.message, ui.status);
+      } catch (e) {
+        if (attempt === 0 && /nonce|replay|already claimed/i
+            .test(String(e.message || e))) {
+          pending.step = "sign"; pending.message = null;
+          pending.kaSig = pending.skrSig = null;
+          writePending(app, pending);
+          continue;
+        }
+        throw plainError(e, "The network rejected the permission.");
+      }
+      pending.step = "verify"; writePending(app, pending);
+      ui.status("Waiting for the network to confirm…");
+      const hit = await verifyLanded(node, pending.fid, pending.signerPub,
+        scopeNums, ui.status);
+      return finishGrant(opts, cfg, pending, signerRec, hit);
+    }
+    throw new Error("Could not add the permission. Try again.");
+  }
+
+  async function finishGrant(opts, cfg, pending, signerRec, hit) {
+    const app = opts.app, node = makeNode(cfg);
+    const expiresAt = hit.expiresAt ? hit.expiresAt * 1000
+      : Date.now() + pending.ttl * 1000;
+    await saveSigner({ app, fid: pending.fid,
+      privateKey: signerRec.privateKey, pub: pending.signerPub,
+      scopes: pending.scopes, exp: expiresAt, createdAt: Date.now() });
+    await deleteSigner(app, "pending", pending.signerPub);
+    let profile = {};
+    try { profile = await node.profile(pending.fid); } catch (e) {}
+    const sess = { app, fid: pending.fid, custody: pending.custody,
+      signerPub: pending.signerPub, scopes: pending.scopes,
+      expiresAt, wallet: pending.wallet || null, byo: true,
+      name: profile.display || profile.username || null,
+      pfp: profile.pfp || null, profile };
+    writeSession(app, sess);
+    writePending(app, null);
+    return sess;
+  }
+
+  function makeUi(opts, cfg) {
+    const sh = sheet();
+    let cancelled = false;
+    const ui = {
+      close: () => sh.close(),
+      status(msg) {
+        sh.render(head("Continue to " + (opts.appName || opts.app),
+          msg) + btn("hp-byo-cancel", "Cancel", false));
+        sh.on("#hp-byo-cancel", "click", () => {
+          cancelled = true; sh.close();
+        });
+      },
+      async pickWallet(pending) {
+        const injected = await discoverInjected();
+        const wc = { ...((cfg && cfg.walletConnect) || {}),
+          ...(opts.walletConnect || {}) };
+        const hasWc = !!(wc.projectId || wc.createProvider);
+        return new Promise((resolve, reject) => {
+          const rows = injected.map((w, i) =>
+            btn("hp-byo-w" + i, w.name, i === 0)).join("");
+          sh.render(head("Use your own wallet",
+            "Your wallet approves a scoped, expiring permission for " +
+            (opts.appName || opts.app) + ". It never shares your seed " +
+            "phrase or custody key.") + rows +
+            (hasWc ? btn("hp-byo-wc", "WalletConnect", !injected.length)
+              : "") +
+            (!injected.length && !hasWc
+              ? `<p style="opacity:.8">No browser wallet found. Install ` +
+                `one, or open this page in your wallet's browser.</p>`
+              : "") +
+            btn("hp-byo-cancel", "Cancel", false));
+          injected.forEach((w, i) =>
+            sh.on("#hp-byo-w" + i, "click", () => resolve(w)));
+          sh.on("#hp-byo-cancel", "click", () => {
+            sh.close(); reject(new Error("cancelled"));
+          });
+          if (hasWc) sh.on("#hp-byo-wc", "click", async () => {
+            ui.status("Preparing WalletConnect…");
+            try {
+              const provider = await walletConnectProvider(opts, cfg,
+                uri => {
+                  // Mobile return: the pairing URI opens the wallet
+                  // app; pending intent survives the round-trip in
+                  // sessionStorage and the sheet resumes on return.
+                  sh.render(head("Continue in your wallet",
+                    "Open your wallet app to approve the connection, " +
+                    "then come back here.") +
+                    `<a href="${escHtml(uri)}" style="display:block;` +
+                    `text-align:center;margin:8px 0;padding:13px 18px;` +
+                    `border-radius:999px;background:#1a73e8;color:#fff;` +
+                    `text-decoration:none;font-weight:500">` +
+                    `Open wallet app</a>` +
+                    `<p style="word-break:break-all;font-size:12px;` +
+                    `opacity:.65">${escHtml(uri)}</p>` +
+                    btn("hp-byo-cancel", "Cancel", false));
+                  sh.on("#hp-byo-cancel", "click", () => {
+                    sh.close(); reject(new Error("cancelled"));
+                  });
+                });
+              resolve({ kind: "walletconnect", name: "WalletConnect",
+                rdns: null, provider });
+            } catch (e) { reject(plainError(e,
+              "WalletConnect could not start.")); }
+          });
+        });
+      },
+      consent(p) {
+        return new Promise(resolve => {
+          const days = Math.round(p.ttl / 86400);
+          sh.render(head("Continue to " + p.appName,
+            (p.displayName || p.username
+              ? "Signed in as " + (p.displayName || p.username) + " · "
+              : "") + "FID " + p.fid + " · wallet " +
+            shortAddr(p.custody)) +
+            `<p style="margin:0 0 8px">` + escHtml(p.appName) +
+            ` is asking for permission to:</p><ul style="margin:0 0 12px;` +
+            `padding-left:20px">` +
+            p.scopes.map(s => "<li>" + escHtml(SCOPE_WORDS[s] || s) +
+              "</li>").join("") + "</ul>" +
+            `<p style="opacity:.8;margin:0 0 14px">For ` + days +
+            ` days, without asking again. Your wallet will ask you to ` +
+            `sign two typed messages naming exactly this permission. ` +
+            `No seed phrase, no custody key, nothing else can be ` +
+            `signed. Revoke anytime.</p>` +
+            btn("hp-byo-allow", "Allow", true) +
+            btn("hp-byo-cancel", "Cancel", false));
+          sh.on("#hp-byo-allow", "click", () => resolve(true));
+          sh.on("#hp-byo-cancel", "click", () => {
+            sh.close(); resolve(false);
+          });
+        });
+      },
+    };
+    return ui;
+  }
+
+  async function connectWallet(opts, cfg) {
+    opts = { ...opts, app: opts.app || location.hostname };
+    const node = makeNode(cfg);
+    const scopes = opts.scopes && opts.scopes.length
+      ? opts.scopes : DEFAULT_SCOPES;
+    // Silent reuse: live signer, covered scopes, not near expiry.
+    const sess = readSession(opts.app);
+    const pending = readPending(opts.app);
+    if (sess && !pending && !opts.forceRenew) {
+      const rec = await loadSigner(opts.app, sess.fid, sess.signerPub);
+      if (rec && rec.privateKey && sess.signerPub === rec.pub &&
+          scopes.every(s => sess.scopes.includes(s)) &&
+          sess.expiresAt - Date.now() > 86400000) {
+        try {
+          const { signers } = await node.signers(sess.fid);
+          const hit = signers.find(x =>
+            x.key === sess.signerPub.toLowerCase());
+          if (hit && (!hit.expiresAt || hit.expiresAt * 1000 > Date.now()))
+            return sess;
+        } catch (e) { return sess; } // node hiccup: session stands
+      }
+    }
+    const ui = makeUi(opts, cfg);
+    try {
+      const out = await grant(opts, cfg, ui);
+      ui.close();
+      return out;
+    } catch (e) {
+      ui.close();
+      if (String(e.message) === "cancelled")
+        throw new Error("cancelled");
+      throw e;
+    }
+  }
+
+  async function revokeWalletSigner(opts, cfg) {
+    opts = { ...opts, app: opts.app || location.hostname };
+    const sess = readSession(opts.app);
+    if (!sess) throw new Error("No wallet permission to revoke.");
+    const rec = await loadSigner(opts.app, sess.fid, sess.signerPub);
+    if (!rec || !rec.privateKey)
+      throw new Error("Signer key not found in this browser.");
+    const ui = makeUi(opts, cfg);
+    try {
+      const wallet = await ui.pickWallet(null);
+      ui.status("Connecting your wallet…");
+      const accounts = wallet.kind === "walletconnect"
+        ? await wallet.provider.enable().catch(() =>
+            wallet.provider.request({ method: "eth_requestAccounts" }))
+        : await wallet.provider.request({ method: "eth_requestAccounts" });
+      const custody = String((accounts && accounts[0]) || "").toLowerCase();
+      if (custody !== String(sess.custody).toLowerCase())
+        throw new Error("Connect the wallet that owns this ID (" +
+          shortAddr(sess.custody) + ") to revoke.");
+      const node = makeNode(cfg);
+      const { currentUserNonce } = await node.signers(sess.fid);
+      const nonce = Math.max(Math.floor(Date.now() / 1000),
+        currentUserNonce + 1);
+      const deadline = H().nowFc() + 86400;
+      const key = unhex(sess.signerPub);
+      ui.status("Approve in your wallet: remove this app's permission…");
+      const sig = await signTyped(wallet.provider, custody,
+        H().keyRemoveTypedData({ fid: sess.fid, key, nonce, deadline }));
+      const built = await H().buildKeyRemoveExternal({
+        signerKey: rec.privateKey, signerPub: key, fid: sess.fid, key,
+        nonce, deadline, sig, network: node.network });
+      ui.status("Sending the removal…");
+      await submitWithRateWait(node, built.message, ui.status);
+      // Verify from the node: the signer must be gone or expired.
+      const until = Date.now() + 60000;
+      for (;;) {
+        const { signers } = await node.signers(sess.fid);
+        const hit = signers.find(x =>
+          x.key === sess.signerPub.toLowerCase());
+        if (!hit || (hit.expiresAt && hit.expiresAt * 1000 <= Date.now()))
+          break;
+        if (Date.now() > until)
+          throw new Error("Removal submitted but the network still " +
+            "shows the permission. Check again in a minute.");
+        ui.status("Waiting for the network to confirm removal…");
+        await sleep(2000);
+      }
+      await deleteSigner(opts.app, sess.fid, sess.signerPub);
+      writeSession(opts.app, null);
+      writePending(opts.app, null);
+      ui.close();
+      return { revoked: true, fid: sess.fid };
+    } catch (e) { ui.close(); throw plainError(e, "Revoke failed."); }
+  }
+
+  async function renewWalletSigner(opts, cfg) {
+    // Renewal is a fresh signer + KEY_ADD (a claimed key can never be
+    // re-added), then revoke of the old signer so two live
+    // permissions do not pile up. Old-key revoke failure is reported,
+    // not hidden: the old permission then expires on its ttl.
+    const app = opts.app || location.hostname;
+    const old = readSession(app);
+    const sess = await connectWallet({ ...opts, app, forceRenew: true }, cfg);
+    if (old && old.signerPub !== sess.signerPub) {
+      try {
+        writeSession(app, old);
+        await revokeWalletSigner({ ...opts, app }, cfg);
+        writeSession(app, sess);
+        return { ...sess, oldRevoked: true };
+      } catch (e) {
+        writeSession(app, sess);
+        return { ...sess, oldRevoked: false,
+          oldRevokeError: String(e.message || e),
+          oldExpiresAt: old.expiresAt };
+      }
+    }
+    return sess;
+  }
+
+  // Silent actions with the app-local signer. Scope-checked locally;
+  // the node is authoritative.
+  async function walletRequest(req, cfg) {
+    const app = req.app || location.hostname;
+    const sess = readSession(app);
+    if (!sess) throw new Error("Not connected with a wallet. " +
+      "Call Hyperpass.connectWallet first.");
+    if (!sess.scopes.includes(req.type) &&
+        !(req.type === "reaction.recast" &&
+          sess.scopes.includes("reaction.like")))
+      throw new Error("This permission does not cover " + req.type + ".");
+    if (sess.expiresAt <= Date.now())
+      throw new Error("This permission expired. Reconnect your wallet.");
+    const rec = await loadSigner(app, sess.fid, sess.signerPub);
+    if (!rec || !rec.privateKey)
+      throw new Error("Signer key not found in this browser.");
+    const node = makeNode(cfg);
+    const base = { signerSeed: rec.privateKey,
+      signerPub: unhex(sess.signerPub), fid: sess.fid,
+      network: node.network };
+    let built;
+    if (req.type === "cast.publish")
+      built = await H().buildCast({ ...base, text: req.text,
+        parentFid: req.parentFid, parentHash: req.parentHash,
+        parentUrl: req.parentUrl, embedUrl: req.embedUrl,
+        quoteFid: req.quoteFid, quoteHash: req.quoteHash });
+    else if (req.type === "cast.remove")
+      built = await H().buildCastRemove({ ...base,
+        targetHash: req.targetHash });
+    else if (req.type === "reaction.like" || req.type === "reaction.recast")
+      built = await H().buildReaction({ ...base,
+        reactionType: req.type === "reaction.recast" ? 2 : 1,
+        targetFid: req.targetFid, targetHash: req.targetHash });
+    else if (req.type === "reaction.remove")
+      built = await H().buildReaction({ ...base,
+        reactionType: req.reactionType || 1,
+        targetFid: req.targetFid, targetHash: req.targetHash,
+        remove: true });
+    else if (req.type === "link.follow" || req.type === "link.unfollow")
+      built = await H().buildLink({ ...base, targetFid: req.targetFid,
+        remove: req.type === "link.unfollow" });
+    else if (req.type === "profile.update") {
+      const types = { pfp: 1, display: 2, bio: 3, url: 5, username: 6 };
+      built = await H().buildUserData({ ...base,
+        userDataType: types[req.field] || req.userDataType,
+        value: req.value });
+    } else throw new Error("unsupported wallet request " + req.type);
+    const out = await node.submit(built.message);
+    return { ...out, hash: hex(built.hash), fid: sess.fid };
+  }
+
+  window.HyperpassBYO = { connectWallet, revokeWalletSigner,
+    renewWalletSigner, walletRequest,
+    walletSession: app => readSession(app || location.hostname),
+    disconnectWallet: app => {
+      writeSession(app || location.hostname, null);
+      writePending(app || location.hostname, null);
+    },
+    discoverInjected, _internals: { readPending, loadSigner } };
+})();

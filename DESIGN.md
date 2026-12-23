@@ -86,3 +86,17 @@ Relay is dumb: ciphertext bundles, signed message forwarding, public reads.
 - Backup is one artifact: Save your backup shares/downloads one encrypted file containing account and site recovery, including sealed bound-site material when present. Passkey opens it normally; recovery code or optional backup password opens it when passkey is unavailable. Site-key and seed exports are advanced leaving/Croptop/CLI tools, not backup steps.
 
 - Social-first site: posting never requires site setup. Account home and FTUE do not promote a site; Settings order is Profile with X account, collapsed Your site, Backup, Permissions, then Passkey and recovery. Opening Your site is the intent: Create my site publishes starter and auto-sets empty profile link; existing site shows link plus Write on your site composer. Advanced site tools stay nested.
+
+
+## BYO custody (external wallet)
+
+Custody approver, app-local signer: the app generates a
+non-extractable Ed25519 signer in its own IndexedDB; the user's
+external wallet (EIP-6963 injected or WalletConnect v2) signs typed
+KeyAdd + SignedKeyRequest only (KeyRemove on revoke). No generic
+custody signing, no seed phrase, custody never enters app or
+Hyperpass. SDK submits KEY_ADD to a node and verifies via
+signersByFid before success. Pending intent in sessionStorage
+resumes mobile wallet round-trips; nonce/replay re-signs once with
+a fresh nonce; renewal is fresh signer + revoke old. Existing FID
+only, no minting in this path.

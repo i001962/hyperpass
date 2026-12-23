@@ -202,20 +202,83 @@
     return envelope(data, null, null);
   }
 
-  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp, scopes: scopeArg, ttl: ttlArg, nonce: nonceArg, envelopeSeed, envelopePub, network }) {
-    const custody = custodyAddress(custodyPriv);
-    const deadline = (timestamp || nowFc()) + 86400;
-    const scopes = scopeArg || [1, 2, 3, 4, 5, 6, 11, 12], ttl = ttlArg || 30 * 86400, nonce = nonceArg || 1;
-    const domain = domainSep("Farcaster KeyAdd", "1", 1);
-    const kaType = keccak256(enc.encode(
-      "KeyAdd(uint256 fid,bytes key,uint32 keyType,uint32[] scopes,uint32 ttl,uint32 nonce,uint256 deadline)"));
-    const kaStruct = keccak256(concat(kaType, word(fid), keccak256(signerPub),
-      word(1), keccak256(concat(...scopes.map(word))), word(ttl), word(nonce), word(deadline)));
-    const kaSig = custodySign(custodyPriv, eip712Digest(domain, kaStruct));
-    const skrType = keccak256(enc.encode(
-      "SignedKeyRequest(uint256 requestFid,bytes key,uint256 deadline)"));
-    const skrStruct = keccak256(concat(skrType, word(fid), keccak256(signerPub), word(deadline)));
-    const skrSig = custodySign(custodyPriv, eip712Digest(domain, skrStruct));
+  // ---- external (BYO) custody: typed data only ----
+  // An external wallet never sees a generic signing request from
+  // Hyperpass. It signs exactly two EIP-712 structs, KeyAdd and
+  // SignedKeyRequest, both naming the FID, the app-local signer
+  // public key, scopes, ttl, nonce and deadline. The structs below
+  // are the consent; there is no personal_sign / eth_sign path.
+  const KEYADD_DOMAIN = { name: "Farcaster KeyAdd", version: "1", chainId: 1 };
+  const KEYADD_TYPES = {
+    KeyAdd: [
+      { name: "fid", type: "uint256" }, { name: "key", type: "bytes" },
+      { name: "keyType", type: "uint32" },
+      { name: "scopes", type: "uint32[]" }, { name: "ttl", type: "uint32" },
+      { name: "nonce", type: "uint32" },
+      { name: "deadline", type: "uint256" }],
+    SignedKeyRequest: [
+      { name: "requestFid", type: "uint256" },
+      { name: "key", type: "bytes" },
+      { name: "deadline", type: "uint256" }],
+    KeyRemove: [
+      { name: "fid", type: "uint256" }, { name: "key", type: "bytes" },
+      { name: "nonce", type: "uint32" },
+      { name: "deadline", type: "uint256" }],
+  };
+  function keyAddTypedData({ fid, signerPub, scopes, ttl, nonce, deadline }) {
+    const key = "0x" + hex(signerPub);
+    return {
+      keyAdd: { domain: KEYADD_DOMAIN, types: { KeyAdd: KEYADD_TYPES.KeyAdd },
+        primaryType: "KeyAdd",
+        message: { fid: String(fid), key, keyType: 1,
+          scopes: scopes.map(Number), ttl: Number(ttl),
+          nonce: Number(nonce), deadline: String(deadline) } },
+      signedKeyRequest: { domain: KEYADD_DOMAIN,
+        types: { SignedKeyRequest: KEYADD_TYPES.SignedKeyRequest },
+        primaryType: "SignedKeyRequest",
+        message: { requestFid: String(fid), key,
+          deadline: String(deadline) } },
+    };
+  }
+  function keyRemoveTypedData({ fid, key, nonce, deadline }) {
+    return { domain: KEYADD_DOMAIN,
+      types: { KeyRemove: KEYADD_TYPES.KeyRemove },
+      primaryType: "KeyRemove",
+      message: { fid: String(fid), key: "0x" + hex(key),
+        nonce: Number(nonce), deadline: String(deadline) } };
+  }
+  // EIP-712 digest for the three structs above. Wallets compute this
+  // themselves from the typed data; this exists so tests (and any
+  // local verifier) can prove the JSON a wallet signs hashes to the
+  // exact struct the node checks. Supports only the field types in
+  // KEYADD_TYPES; anything else throws instead of guessing.
+  function typedDataDigest(td) {
+    const fields = td.types[td.primaryType];
+    const typeStr = td.primaryType + "(" +
+      fields.map(f => f.type + " " + f.name).join(",") + ")";
+    const encVal = (type, v) => {
+      if (type === "bytes") return keccak256(unhex(String(v).replace(/^0x/, "")));
+      if (type === "address") return addrWord(v);
+      if (type.endsWith("[]"))
+        return keccak256(concat(...v.map(x => encVal(type.slice(0, -2), x))));
+      if (/^u?int\d*$/.test(type)) return word(BigInt(v));
+      throw new Error("typedDataDigest: unsupported type " + type);
+    };
+    const structHash = keccak256(concat(keccak256(enc.encode(typeStr)),
+      ...fields.map(f => encVal(f.type, td.message[f.name]))));
+    return eip712Digest(
+      domainSep(td.domain.name, td.domain.version, td.domain.chainId),
+      structHash);
+  }
+  const normSig = sig => {
+    const b = typeof sig === "string" ? unhex(sig.replace(/^0x/, "")) : sig;
+    if (!b || b.length !== 65) throw new Error("wallet returned a bad signature");
+    const out = new Uint8Array(b);
+    if (out[64] < 27) out[64] += 27; // some wallets return v as 0/1
+    return out;
+  };
+  async function keyAddEnvelope({ custody, signerPub, kaSig, skrSig, fid,
+      timestamp, scopes, ttl, nonce, deadline, envelopeKey, envelopePub, network }) {
     const metadata = concat(word(0x20), word(fid), addrWord(custody), word(0x80),
       word(deadline), word(skrSig.length), skrSig, new Uint8Array(31));
     const body = concat(pBytes(1, signerPub), pVar(2, 1), pBytes(3, kaSig),
@@ -224,8 +287,30 @@
     const data = concat(pVar(1, 16), pVar(2, fid), pVar(3, timestamp || nowFc()),
       pVar(4, network || 1), pBytes(19, body));
     const hash = blake3_20(data);
-    const sig = await signerSign(envelopeSeed || signerSeed, hash);
+    const sig = await signerSign(envelopeKey, hash);
     return envelope(data, sig, envelopePub || signerPub);
+  }
+  async function buildKeyAdd({ custodyPriv, signerSeed, signerPub, fid, timestamp, scopes: scopeArg, ttl: ttlArg, nonce: nonceArg, envelopeSeed, envelopePub, network }) {
+    const custody = custodyAddress(custodyPriv);
+    const ts = timestamp || nowFc();
+    const deadline = ts + 86400;
+    const scopes = scopeArg || [1, 2, 3, 4, 5, 6, 11, 12], ttl = ttlArg || 30 * 86400, nonce = nonceArg || 1;
+    const td = keyAddTypedData({ fid, signerPub, scopes, ttl, nonce, deadline });
+    const kaSig = custodySign(custodyPriv, typedDataDigest(td.keyAdd));
+    const skrSig = custodySign(custodyPriv, typedDataDigest(td.signedKeyRequest));
+    return keyAddEnvelope({ custody, signerPub, kaSig, skrSig, fid,
+      timestamp: ts, scopes, ttl, nonce, deadline,
+      envelopeKey: envelopeSeed || signerSeed, envelopePub, network });
+  }
+  // BYO custody: custody signatures come from the user's external
+  // wallet (eth_signTypedData_v4 over keyAddTypedData), the envelope
+  // is signed by the app-local non-extractable signer CryptoKey.
+  async function buildKeyAddExternal({ custody, signerKey, signerPub, fid,
+      timestamp, scopes, ttl, nonce, deadline, kaSig, skrSig, network }) {
+    return keyAddEnvelope({ custody, signerPub,
+      kaSig: normSig(kaSig), skrSig: normSig(skrSig), fid,
+      timestamp, scopes, ttl, nonce, deadline,
+      envelopeKey: signerKey, network });
   }
 
   async function signed({ signerSeed, signerPub, fid, type, bodyField, body, timestamp, network }) {
@@ -279,14 +364,27 @@
   async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp, network }) {
     const deadline = (timestamp || nowFc()) + 86400;
     const nonce = Math.floor(Date.now() / 1000);
-    const domain = domainSep("Farcaster KeyAdd", "1", 1);
-    const type = keccak256(enc.encode("KeyRemove(uint256 fid,bytes key,uint32 nonce,uint256 deadline)"));
-    const struct = keccak256(concat(type, word(fid), keccak256(key), word(nonce), word(deadline)));
-    const sig = custodySign(custodyPriv, eip712Digest(domain, struct));
+    const sig = custodySign(custodyPriv, typedDataDigest(
+      keyRemoveTypedData({ fid, key, nonce, deadline })));
     const body = concat(pBytes(1, key), pBytes(2, sig), pVar(3, 1), pVar(4, deadline), pVar(5, nonce));
     return signed({ signerSeed, signerPub, fid, type: 17, bodyField: 20, body, timestamp, network });
   }
+  // BYO custody revoke: wallet signs KeyRemove typed data, envelope
+  // signed by the app-local signer being removed.
+  async function buildKeyRemoveExternal({ signerKey, signerPub, fid, key,
+      timestamp, nonce, deadline, sig, network }) {
+    const body = concat(pBytes(1, key), pBytes(2, normSig(sig)),
+      pVar(3, 1), pVar(4, deadline), pVar(5, nonce));
+    const data = concat(pVar(1, 17), pVar(2, fid),
+      pVar(3, timestamp || nowFc()), pVar(4, network || 1),
+      pBytes(20, body));
+    const hash = blake3_20(data);
+    const envSig = await signerSign(signerKey, hash);
+    return envelope(data, envSig, signerPub);
+  }
   return { sha256, blake3, blake3_20, minePow, gateCommitment, nowFc, buildKeyRemove,
+           keyAddTypedData, keyRemoveTypedData, typedDataDigest,
+           buildKeyAddExternal, buildKeyRemoveExternal,
            buildNativeOnboard, buildKeyAdd, buildCast, buildUserData,
            buildReaction, buildLink, buildCastRemove };
 });

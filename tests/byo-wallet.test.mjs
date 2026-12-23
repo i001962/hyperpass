@@ -1,0 +1,374 @@
+// BYO custody harness: mock node, mock EIP-6963 injected wallet and
+// mock WalletConnect provider factory, both signing real EIP-712
+// typed data with a throwaway custody key. No network, no real FID.
+// Run: cd tests && node byo-wallet.test.mjs
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium } from "playwright-core";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const MIME = { ".html": "text/html", ".js": "text/javascript",
+  ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
+const FID = "4294967999";
+const state = { signers: [], submits: [], currentUserNonce: 0,
+  submitMode: "ok", custody: null };
+let failures = 0;
+const check = (name, ok, extra = "") => {
+  console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
+  if (!ok) failures++;
+};
+const TYPE_NUM = { cast: 1 };
+
+const server = http.createServer((req, res) => {
+  const u = new URL(req.url, "http://x");
+  const json = (o, status = 200) => { res.writeHead(status,
+    { "content-type": "application/json",
+      "access-control-allow-origin": "*" });
+    res.end(JSON.stringify(o)); };
+  if (u.pathname === "/v1/nativeAccount")
+    return json({ fid: FID });
+  if (u.pathname === "/v1/userDataByFid")
+    return json({ messages: [{ data: { userDataBody:
+      { type: "USER_DATA_TYPE_DISPLAY", value: "Wallet User" } } }] });
+  if (u.pathname === "/v1/signersByFid")
+    return json({ signers: state.signers,
+      currentUserNonce: state.currentUserNonce });
+  if (u.pathname === "/v1/submitMessage") {
+    const chunks = [];
+    req.on("data", c => chunks.push(c));
+    return req.on("end", () => {
+      const body = Buffer.concat(chunks);
+      state.submits.push(body);
+      // The harness page tells the mock what landed via /test/land;
+      // here we only record bytes and answer like a node.
+      if (state.submitMode === "rate") {
+        state.submitMode = "ok";
+        res.writeHead(429, { "content-type": "text/plain",
+          "retry-after": "1" });
+        return res.end("rate_limit: one KEY_ADD per minute");
+      }
+      if (state.submitMode === "nonce") {
+        state.submitMode = "ok";
+        res.writeHead(400, { "content-type": "text/plain" });
+        return res.end("nonce too low: replay");
+      }
+      json({ submitted: true });
+    });
+  }
+  if (u.pathname === "/test/land") {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      const d = JSON.parse(b);
+      state.signers = state.signers.filter(x => x.key !== d.key);
+      if (!d.remove) state.signers.push({ key: d.key,
+        scopes: d.scopes, expiresAt: Math.floor(Date.now() / 1000) +
+          d.ttl, fid: FID });
+      state.currentUserNonce = d.nonce || state.currentUserNonce;
+      json({ ok: true });
+    });
+  }
+  if (u.pathname.startsWith("/api/") || u.pathname.startsWith("/v1/"))
+    return json({ messages: [] });
+  let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
+  if (fs.existsSync(f) && fs.statSync(f).isDirectory())
+    f = path.join(f, "index.html");
+  if (!fs.existsSync(f)) f += ".html";
+  if (!fs.existsSync(f)) { res.writeHead(404); return res.end("nf"); }
+  res.writeHead(200, { "content-type": MIME[path.extname(f)] || "text/plain" });
+  res.end(fs.readFileSync(f));
+});
+await new Promise(r => server.listen(0, "localhost", r));
+const base = "http://localhost:" + server.address().port;
+const browser = await chromium.launch();
+
+// Mock wallet installed before page scripts: EIP-6963 announce +
+// WalletConnect factory. Signs typed data with HSAuth once loaded.
+const MOCK = `
+window.__walletCalls = [];
+window.__mockCustodyPriv = "11".repeat(32);
+window.__rejectNextSign = false;
+function mockProvider(kind) {
+  const listeners = {};
+  return {
+    kind,
+    on(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    emit(ev, arg) { (listeners[ev] || []).forEach(f => f(arg)); },
+    async enable() { return this.request({ method: "eth_requestAccounts" }); },
+    async request({ method, params }) {
+      window.__walletCalls.push({ kind, method,
+        params: method === "eth_signTypedData_v4"
+          ? [params[0], JSON.parse(params[1])] : params });
+      const custody = HSAuth.custodyAddress(HSAuth.unhex(window.__mockCustodyPriv));
+      if (method === "eth_requestAccounts" || method === "eth_accounts")
+        return [custody];
+      if (method === "eth_chainId") return "0x1";
+      if (method === "wallet_switchEthereumChain") return null;
+      if (method === "eth_signTypedData_v4") {
+        if (window.__rejectNextSign) { window.__rejectNextSign = false;
+          const e = new Error("User rejected the request."); e.code = 4001;
+          throw e; }
+        const td = JSON.parse(params[1]);
+        const sig = HSAuth.custodySign(
+          HSAuth.unhex(window.__mockCustodyPriv),
+          HSHypersnap.typedDataDigest(td));
+        // Tell the mock node what this signature authorizes, so
+        // signersByFid can show it landed after submit.
+        if (td.primaryType === "KeyAdd")
+          window.__lastKeyAdd = { key: td.message.key.replace(/^0x/, ""),
+            scopes: td.message.scopes, ttl: td.message.ttl,
+            nonce: td.message.nonce };
+        if (td.primaryType === "KeyRemove")
+          window.__lastKeyRemove = { key: td.message.key.replace(/^0x/, ""),
+            nonce: td.message.nonce };
+        return "0x" + HSAuth.hex(sig);
+      }
+      throw new Error("mock wallet: unexpected method " + method);
+    },
+  };
+}
+window.__injected = mockProvider("injected");
+window.addEventListener("eip6963:requestProvider", () => {
+  window.dispatchEvent(new CustomEvent("eip6963:announceProvider", {
+    detail: { info: { uuid: "mock-1", name: "Mock Wallet",
+      rdns: "xyz.mock.wallet", icon: "" }, provider: window.__injected } }));
+});
+window.__wcFactory = async (cfg) => {
+  window.__wcCfg = { projectId: cfg.projectId, methods: cfg.methods,
+    optionalChains: cfg.optionalChains, metadata: cfg.metadata };
+  const p = mockProvider("walletconnect");
+  p.enable = async () => {
+    p.emit("display_uri", "wc:mockpairing@2?relay-protocol=irn&symKey=abc");
+    await new Promise(r => setTimeout(r, 50));
+    return p.request({ method: "eth_requestAccounts" });
+  };
+  window.__wcProvider = p;
+  return p;
+};
+`;
+
+async function newPage(viewport) {
+  const ctx = await browser.newContext({ viewport });
+  const page = await ctx.newPage();
+  page.on("pageerror", e => {
+    console.log("PAGEERROR", e.message); failures++;
+  });
+  await page.addInitScript(MOCK);
+  // Land signers on the mock node when the page submits: intercept
+  // submitMessage and apply the last signed KeyAdd/KeyRemove.
+  await page.route("**/v1/submitMessage", async route => {
+    const landed = await page.evaluate(() => ({
+      add: window.__lastKeyAdd || null,
+      remove: window.__lastKeyRemove || null }));
+    const r = await route.fetch();
+    if (r.ok() && landed.add) {
+      await fetch(base + "/test/land", { method: "POST",
+        body: JSON.stringify(landed.add) });
+      await page.evaluate(() => { window.__lastKeyAdd = null; });
+    }
+    if (r.ok() && landed.remove) {
+      await fetch(base + "/test/land", { method: "POST",
+        body: JSON.stringify({ key: landed.remove.key, remove: true,
+          nonce: landed.remove.nonce }) });
+      await page.evaluate(() => { window.__lastKeyRemove = null; });
+    }
+    await route.fulfill({ response: r });
+  });
+  await page.goto(base + "/sdk-demo.html");
+  await page.evaluate((origin) => {
+    Hyperpass.configure({ origin, hypersnapNodes: [origin] });
+  }, base);
+  return { ctx, page };
+}
+
+const shotDir = path.join(ROOT, "..", "your_files", "hyperpass-byo-wallet");
+fs.mkdirSync(shotDir, { recursive: true });
+
+// ---- injected EIP-6963 happy path (desktop) ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  const { ctx, page } = await newPage({ width: 1100, height: 850 });
+  const p = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-test", appName: "BYO Test",
+    scopes: ["cast.publish", "reaction.like"], durationDays: 30 })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.screenshot({ path: path.join(shotDir, "byo-pick-wallet-desktop.png") });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  const consentText = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("consent names app, scopes, duration, typed signing",
+    /Continue to BYO Test/.test(consentText) &&
+    /Post casts for you/.test(consentText) &&
+    /30 days/.test(consentText) &&
+    /two typed messages/.test(consentText) &&
+    !/k51/.test(consentText));
+  await page.screenshot({ path: path.join(shotDir, "byo-consent-desktop.png") });
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("injected connect succeeds", out.ok, out.err || "");
+  check("session fid + scopes + byo flag",
+    out.ok && out.s.fid === FID && out.s.byo === true &&
+    out.s.scopes.includes("cast.publish"));
+  const calls = await page.evaluate(() => window.__walletCalls);
+  const methods = calls.map(c => c.method);
+  check("wallet only asked accounts + typed data",
+    methods.every(m => ["eth_requestAccounts", "eth_accounts",
+      "eth_chainId", "wallet_switchEthereumChain",
+      "eth_signTypedData_v4"].includes(m)), methods.join(","));
+  const typed = calls.filter(c => c.method === "eth_signTypedData_v4")
+    .map(c => c.params[1]);
+  check("exactly KeyAdd + SignedKeyRequest typed structs",
+    typed.length === 2 && typed[0].primaryType === "KeyAdd" &&
+    typed[1].primaryType === "SignedKeyRequest" &&
+    typed[0].domain.name === "Farcaster KeyAdd" &&
+    typed[0].message.fid === FID &&
+    JSON.stringify(typed[0].message.scopes) === "[1,3]" &&
+    typed[0].message.ttl === 30 * 86400);
+  check("signer landed on node (verified, not assumed)",
+    state.signers.length === 1 &&
+    state.signers[0].key === out.s.signerPub);
+  const extractable = await page.evaluate(async () => {
+    const rec = await HyperpassBYO._internals.loadSigner(
+      "byo-test", "4294967999",
+      Hyperpass.walletSession("byo-test").signerPub);
+    let exportRejected = false;
+    try { await crypto.subtle.exportKey("pkcs8", rec.privateKey); }
+    catch (e) { exportRejected = true; }
+    return { extractable: rec.privateKey.extractable, exportRejected };
+  });
+  check("app-local signer non-extractable, export rejects",
+    extractable.extractable === false && extractable.exportRejected);
+  // Silent reuse: no new wallet prompt.
+  const before = (await page.evaluate(() => window.__walletCalls)).length;
+  const again = await page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-test", scopes: ["cast.publish"] }));
+  const after = (await page.evaluate(() => window.__walletCalls)).length;
+  check("silent reuse, no wallet prompt", again.fid === FID && after === before);
+  // Silent cast with app-local signer.
+  const cast = await page.evaluate(() => Hyperpass.walletRequest({
+    type: "cast.publish", app: "byo-test", text: "hello byo" }));
+  check("walletRequest cast submits", !!cast.hash);
+  // Scope guard.
+  const scopeErr = await page.evaluate(() => Hyperpass.walletRequest({
+    type: "link.follow", app: "byo-test", targetFid: "4163" })
+    .then(() => "", e => e.message));
+  check("ungranted scope refused locally", /does not cover/.test(scopeErr));
+  // Revoke: KeyRemove typed data, node verified gone.
+  const rp = page.evaluate(() => Hyperpass.revokeWalletSigner({
+    app: "byo-test" }).then(s => ({ ok: true, s }),
+    e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  const rout = await rp;
+  check("revoke succeeds", rout.ok, rout.err || "");
+  check("signer gone from node after revoke", state.signers.length === 0);
+  const typed2 = (await page.evaluate(() => window.__walletCalls))
+    .filter(c => c.method === "eth_signTypedData_v4")
+    .map(c => c.params[1].primaryType);
+  check("revoke signed KeyRemove only",
+    typed2[typed2.length - 1] === "KeyRemove");
+  await ctx.close();
+}
+
+// ---- WalletConnect factory + mobile sheet + rejection + renew ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  // Rejection first: plain error, pending intent kept for retry.
+  await page.evaluate(() => { window.__rejectNextSign = true; });
+  const p1 = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-mobile", appName: "BYO Mobile",
+    scopes: ["cast.publish"], durationDays: 7,
+    walletConnect: { projectId: "test-project",
+      createProvider: window.__wcFactory } })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-wc", { timeout: 10000 });
+  await page.screenshot({ path: path.join(shotDir, "byo-pick-wallet-mobile.png") });
+  await page.click("#hp-byo-wc");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const out1 = await p1;
+  check("wallet rejection is plain, nothing approved",
+    !out1.ok && /declined in your wallet/.test(out1.err), out1.err || "");
+  check("no signer landed after rejection", state.signers.length === 0);
+  // Retry resumes same pending signer (mobile return shape).
+  const pendingPub = await page.evaluate(() =>
+    HyperpassBYO._internals.readPending("byo-mobile").signerPub);
+  const p2 = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-mobile", appName: "BYO Mobile",
+    scopes: ["cast.publish"], durationDays: 7,
+    walletConnect: { projectId: "test-project",
+      createProvider: window.__wcFactory } })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-wc", { timeout: 10000 });
+  await page.click("#hp-byo-wc");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.screenshot({ path: path.join(shotDir, "byo-consent-mobile.png") });
+  await page.click("#hp-byo-allow");
+  const out2 = await p2;
+  check("WalletConnect connect succeeds", out2.ok, out2.err || "");
+  check("retry reused pending signer, no second mint",
+    out2.ok && out2.s.signerPub === pendingPub);
+  const wcCfg = await page.evaluate(() => window.__wcCfg);
+  check("WC v2 config: projectId, typed-data method only, chain 1",
+    wcCfg.projectId === "test-project" &&
+    JSON.stringify(wcCfg.methods) === '["eth_signTypedData_v4"]' &&
+    JSON.stringify(wcCfg.optionalChains) === "[1]");
+  // Renew: fresh signer lands, old revoked.
+  const oldPub = out2.s.signerPub;
+  const rp = page.evaluate(() => Hyperpass.renewWalletSigner({
+    app: "byo-mobile", appName: "BYO Mobile",
+    scopes: ["cast.publish"], durationDays: 7,
+    walletConnect: { projectId: "test-project",
+      createProvider: window.__wcFactory } })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  // Grant sheet, then revoke-old sheet: pick WC + allow each time.
+  for (let i = 0; i < 2; i++) {
+    await page.waitForSelector("#hp-byo-wc", { timeout: 10000 });
+    await page.click("#hp-byo-wc");
+    const allow = await page.waitForSelector("#hp-byo-allow",
+      { timeout: 3000 }).catch(() => null);
+    if (allow) await page.click("#hp-byo-allow");
+  }
+  const rout = await rp;
+  check("renew succeeds with fresh signer",
+    rout.ok && rout.s.signerPub !== oldPub, rout.err || "");
+  check("renew revoked old signer on node",
+    rout.ok && rout.s.oldRevoked === true &&
+    state.signers.length === 1 &&
+    state.signers[0].key === rout.s.signerPub,
+    JSON.stringify(state.signers.map(x => x.key.slice(0, 8))));
+  await ctx.close();
+}
+
+// ---- nonce replay: node rejects, re-sign once with fresh nonce ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.submitMode = "nonce";
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  const p = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-replay", appName: "BYO Replay",
+    scopes: ["cast.publish"], durationDays: 7 })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  // No second consent: same scopes already approved, re-sign only.
+  const out = await p;
+  check("nonce replay recovered by one re-sign", out.ok, out.err || "");
+  const nonces = (await page.evaluate(() => window.__walletCalls))
+    .filter(c => c.method === "eth_signTypedData_v4" &&
+      c.params[1].primaryType === "KeyAdd")
+    .map(c => c.params[1].message.nonce);
+  check("re-sign used a fresh nonce",
+    nonces.length === 2 && nonces[1] > nonces[0], nonces.join(","));
+  await ctx.close();
+}
+
+await browser.close();
+server.close();
+console.log(failures ? failures + " FAILURES" : "ALL PASS");
+process.exit(failures ? 1 : 0);

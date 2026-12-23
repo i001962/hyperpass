@@ -8,7 +8,7 @@ const root = path.resolve(here, "../..");
 const publicDir = path.resolve(here, "../public");
 const assets = [
   "index.html", "auth.html", "sdk-demo.html", "help.html",
-  "privacy.html", "terms.html", "hyperpass.js",
+  "privacy.html", "terms.html", "hyperpass.js", "byo-wallet.js",
   "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
   "site-key.js", "site-mldsa.js", "site-starter.js", "site-delegation.js",
   "site-bound.js", "ml-dsa65.js",
@@ -62,7 +62,7 @@ const scriptHashes = await inlineHashes(htmlFiles, "script");
 const styleHashes = await inlineHashes(htmlFiles, "style");
 await writeFile(path.join(publicDir, "_headers"), `/*
   Access-Control-Allow-Origin: *
-  Content-Security-Policy: default-src 'self'; script-src 'self' blob: ${scriptHashes}; worker-src blob:; style-src 'self' ${styleHashes}; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; object-src 'none'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: ${scriptHashes}; worker-src blob:; style-src 'self' ${styleHashes}; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors *; object-src 'none'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*, web-share=*
   Referrer-Policy: no-referrer

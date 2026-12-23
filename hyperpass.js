@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "cc7c71d8b290852fd9eb7ce4dd76b1b062ae8a07c32c1f82e30bed795087f11a";
+  let authHash = "d8dd7ba4c7c82b32fcdb3a481bc2dfc0da594ad218db91cb48b0ab59423b15a1";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -455,6 +455,35 @@
       emitChange();
     } catch (err) {}
   });
+  // BYO custody (external wallet): lazy-loaded module from the
+  // Hyperpass origin. It runs in the app origin, generates the
+  // app-local non-extractable signer there, and asks the user's
+  // wallet to sign typed KeyAdd data only. Apps with a strict CSP
+  // can include auth-crypto.js, hypersnap.js and byo-wallet.js
+  // with their own script tags instead; the loader then no-ops.
+  let walletConnectCfg = null;
+  let byoPromise = null;
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src; el.async = true;
+      el.onload = resolve;
+      el.onerror = () => reject(new Error("could not load " + src));
+      document.head.appendChild(el);
+    });
+  }
+  function loadByo() {
+    if (window.HyperpassBYO) return Promise.resolve(window.HyperpassBYO);
+    if (!byoPromise) byoPromise = (async () => {
+      if (!window.HSAuth) await loadScript(origin + "/auth-crypto.js");
+      if (!window.HSHypersnap) await loadScript(origin + "/hypersnap.js");
+      await loadScript(origin + "/byo-wallet.js");
+      if (!window.HyperpassBYO) throw new Error("BYO wallet module failed to load");
+      return window.HyperpassBYO;
+    })().catch(e => { byoPromise = null; throw e; });
+    return byoPromise;
+  }
+  const byoCfg = () => ({ nodes, network, walletConnect: walletConnectCfg });
   window.Hyperpass = {
     configure(opts) {
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
@@ -467,6 +496,7 @@
       if (opts && "relayFallback" in opts) relayFallback = !!opts.relayFallback;
       if (opts && "authHash" in opts) { authHash = opts.authHash; authVerified = null; }
       if (opts && "manifestKey" in opts) { manifestKey = opts.manifestKey; authVerified = null; }
+      if (opts && opts.walletConnect) walletConnectCfg = opts.walletConnect;
       if (opts && opts.ui) ui = { ...ui, ...opts.ui,
         theme: { ...ui.theme, ...(opts.ui.theme || {}) },
         size: { ...ui.size, ...(opts.ui.size || {}) } };
@@ -758,6 +788,42 @@
     },
     disconnect() { memoryIdentity = null; memoryOrigin = null;
       try { localStorage.removeItem(SESSION_KEY); } catch (e) {} emitChange(); },
+    // BYO custody: connect an external wallet (injected EIP-6963 or
+    // WalletConnect v2) that owns an existing Hypersnap ID. The
+    // wallet signs typed KeyAdd consent only; the app-local signer
+    // is non-extractable in this origin's IndexedDB.
+    //   await Hyperpass.connectWallet({ app: "my-game",
+    //     scopes: ["cast.publish", "reaction.like"], durationDays: 30,
+    //     walletConnect: { projectId: "..." } });
+    //   await Hyperpass.walletRequest({ type: "cast.publish", text });
+    async connectWallet(opts) {
+      opts = opts || {};
+      const byo = await loadByo();
+      return byo.connectWallet(
+        { ...opts, appName: callerDisplayName(opts) }, byoCfg());
+    },
+    walletSession(app) {
+      try { return JSON.parse(localStorage.getItem(
+        "hyperpass-byo-session:" + (app || location.hostname)) || "null"); }
+      catch (e) { return null; }
+    },
+    async walletRequest(req) {
+      const byo = await loadByo();
+      return byo.walletRequest(req || {}, byoCfg());
+    },
+    async revokeWalletSigner(opts) {
+      const byo = await loadByo();
+      return byo.revokeWalletSigner(opts || {}, byoCfg());
+    },
+    async renewWalletSigner(opts) {
+      const byo = await loadByo();
+      return byo.renewWalletSigner(
+        { ...(opts || {}), appName: callerDisplayName(opts || {}) }, byoCfg());
+    },
+    disconnectWallet(app) {
+      try { localStorage.removeItem(
+        "hyperpass-byo-session:" + (app || location.hostname)); } catch (e) {}
+    },
     // opts.prompt: "select_account" existing sign-in,
     // "switch_account" chooser (existing accounts + create
     // affordance), "create_account" always creates a new
