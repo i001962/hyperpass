@@ -54,7 +54,7 @@ revoke deletes local signer records. Unsupported/missing IndexedDB
 fails closed to memory-only + reissue on consent, never plaintext.
 CSP script-src drops 'unsafe-inline' for build-computed SHA-256 hashes
 of inline scripts; style attributes remain style-src-attr
-'unsafe-inline'; frame-ancestors * is deliberate for SDK modal embeds.
+'unsafe-inline'; frame-ancestors https: http: is deliberate for SDK modal embeds.
 Pairing custody transfer deleted Dec 21: unified receiver-first
 device pass uses /api/pairing-signer/, ephemeral ECDH SAS typed match,
 sender-chosen scopes/duration, custody KEY_ADD only. Relay stores

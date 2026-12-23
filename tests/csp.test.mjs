@@ -12,7 +12,7 @@ const headers = fs.readFileSync(path.join(PUB, "_headers"), "utf8");
 const csp = headers.match(/Content-Security-Policy: (.+)/)[1];
 assert(!/script-src[^;]*'unsafe-inline'/.test(csp), "script unsafe-inline");
 assert(csp.includes("script-src 'self' blob: 'sha256-"), "script hashes");
-assert(csp.includes("frame-ancestors *"), "SDK modal embedding");
+assert(csp.includes("frame-ancestors https: http:"), "SDK modal embedding");
 assert(csp.includes("object-src 'none'"), "object-src none");
 
 const types = { ".html": "text/html", ".js": "text/javascript",

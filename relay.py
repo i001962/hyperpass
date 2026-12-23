@@ -97,7 +97,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; "
             "worker-src blob:; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors *; "
+            "img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors https: http:; "
             "base-uri 'none'; form-action 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")

@@ -40,8 +40,9 @@ await copyFile(path.join(root, ".well-known/hyperpass-manifest.json"),
 // shipped HTML at build time, so a code change cannot silently
 // drift from the policy. Style attributes still need
 // style-src-attr 'unsafe-inline' (presentation only). Blob workers
-// are the PoW miner. frame-ancestors stays * deliberately: any app
-// origin must be able to embed the SDK consent modal; origin
+// are the PoW miner. frame-ancestors https: http: deliberately: any web app
+// origin must be able to embed the SDK consent modal (bare *
+// excludes https ancestors of an http parent in Chrome); origin
 // binding and consent copy are the trust boundary there.
 const inlineHashes = async (files, tag) => {
   const hashes = new Set();
@@ -62,7 +63,7 @@ const scriptHashes = await inlineHashes(htmlFiles, "script");
 const styleHashes = await inlineHashes(htmlFiles, "style");
 await writeFile(path.join(publicDir, "_headers"), `/*
   Access-Control-Allow-Origin: *
-  Content-Security-Policy: default-src 'self'; script-src 'self' blob: ${scriptHashes}; worker-src blob:; style-src 'self' ${styleHashes}; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors *; object-src 'none'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: ${scriptHashes}; worker-src blob:; style-src 'self' ${styleHashes}; style-src-attr 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: wss:; frame-ancestors https: http:; object-src 'none'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Permissions-Policy: publickey-credentials-get=*, publickey-credentials-create=*, web-share=*
   Referrer-Policy: no-referrer
