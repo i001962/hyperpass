@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "c622b630db57c1d436be1b99b2f98a14732549c60c7e5501fb4debfb01013f74";
+  let authHash = "7b08424fcd909d01453e5527a7913a713167f77d4a2ed82bf7568daa16dfed7b";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -1019,7 +1019,7 @@
         const render = sess => {
           b.innerHTML = ""; menu.innerHTML = "";
           if (!sess) {
-            b.append(mark(), document.createTextNode(opts.label || ui.label || "Sign into Hypersnap"));
+            b.append(mark(), document.createTextNode(opts.label || ui.label || "Use my Hypersnap ID"));
             b.title = "Sign in with your Hypersnap ID";
             menu.style.display = "none";
             return;
@@ -1162,7 +1162,7 @@
     },
     bar(opts) {
       // Standard affordance, inline. Kept for compatibility: one
-      // Sign into Hypersnap button, account menu when connected.
+      // Use my Hypersnap ID button, account menu when connected.
       return window.Hyperpass.button(opts || {});
     },
     async account(opts) {

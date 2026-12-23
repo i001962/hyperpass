@@ -994,7 +994,7 @@ fs.mkdirSync(shotDir, { recursive: true });
     settings: !!document.querySelector("#hp-wallet-settings") }));
   check("disconnect clears session/button/comments/settings",
     !cleared.session && !cleared.wallet &&
-    /Sign into Hypersnap/.test(cleared.button) &&
+    /Use my Hypersnap ID/.test(cleared.button) &&
     /Not connected/.test(cleared.chip) && cleared.who === "" &&
     cleared.changes[cleared.changes.length - 1] === null &&
     !cleared.settings, JSON.stringify(cleared));
@@ -1181,7 +1181,7 @@ fs.mkdirSync(shotDir, { recursive: true });
     [...document.querySelectorAll("#many-btn button")]
       .find(b => b.textContent.trim() === "Disconnect").click());
   await page.waitForFunction(() => !Hyperpass.session() &&
-    /Sign into Hypersnap/.test(
+    /Use my Hypersnap ID/.test(
       document.querySelector("#many-btn").textContent));
   const pillCleared = await page.evaluate(() => ({
     session: Hyperpass.session(),
@@ -1192,7 +1192,7 @@ fs.mkdirSync(shotDir, { recursive: true });
   }));
   check("pill Disconnect clears session, remembered rows stay",
     !pillCleared.session && !pillCleared.wallet &&
-    /Sign into Hypersnap/.test(pillCleared.button) &&
+    /Use my Hypersnap ID/.test(pillCleared.button) &&
     JSON.stringify(pillCleared.remembered) ===
       JSON.stringify(accounts.map(a => a.fid).sort()),
     JSON.stringify(pillCleared));

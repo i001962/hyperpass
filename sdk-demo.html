@@ -74,7 +74,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
 <h1>Sign into Hypersnap</h1>
 <p>One script tag, no backend. Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission.</p>
 <span id="hpbar"></span>
-<p id="demoHint">Use the pill above. Signed out it says Sign into Hypersnap; signed in it shows your picture and name, with Switch account, Settings, and Disconnect in its menu.</p>
+<p id="demoHint">Use the pill above. Signed out it says Use my Hypersnap ID; signed in it shows your picture and name, with Switch account, Settings, and Disconnect in its menu.</p>
 
 <div class="card" id="profileCard" style="display:none"><h2>Your Hypersnap ID</h2>
 <div id="profileView">Not connected</div>
@@ -116,7 +116,7 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
      Hyperpass.button({ el: document.getElementById("hyperpass"),
        app: "my-app-name", appName: "My App", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Sign into Hypersnap". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect, profile, backup, recovery, or settings UI; Hyperpass.settings() is the canonical surface.
+   Signed out it renders "Use my Hypersnap ID". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect, profile, backup, recovery, or settings UI; Hyperpass.settings() is the canonical surface.
 3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once on a Continue to My App consent screen; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
