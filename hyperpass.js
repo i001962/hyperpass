@@ -13,8 +13,26 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "70ee16a3b2523cd699ab815ad70061567c99692cb6594bb5f67393043205542d";
+  let authHash = "7b6e3ff4634ed7cff01389c7c5246aea291adc420101f1e4b41e5d68647f73b5";
   let authVerified = null;
+  // Sandboxed embed (e.g. Croptop console preview: site pages get
+  // CSP `sandbox` with no allow-same-origin, so this document has
+  // an opaque origin). Chrome blocks framing the signer page from
+  // an opaque ancestor under ANY frame-ancestors value (verified:
+  // *, https: http:, blob:/data: all refuse), so iframe modal and
+  // silent vault frame can never load here. Route straight to the
+  // popup instead of hanging on a blocked frame. The popup still
+  // inherits the sandbox unless the host adds
+  // allow-popups-to-escape-sandbox; auth names that state plainly.
+  function opaqueContext() {
+    try {
+      if (window.origin === "null") return true;
+      const anc = window.location.ancestorOrigins;
+      for (let i = 0; anc && i < anc.length; i++)
+        if (anc[i] === "null") return true;
+    } catch (e) { return true; }
+    return false;
+  }
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
   // keeps its stable app id (grants/signer reuse) while planet
@@ -363,7 +381,8 @@
   }
   async function popupRequest(req) {
     await verifySignerPage();
-    const placement = req.placement || ui.placement;
+    const placement = opaqueContext() ? "popup"
+      : (req.placement || ui.placement);
     if (placement === "modal" || placement === "drawer") {
       return new Promise((resolve, reject) => {
         const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
@@ -459,6 +478,7 @@
     });
   }
   async function request(req) {
+    if (opaqueContext()) return popupRequest(req);
     try { return await iframeRequest(req); }
     catch (e) {
       if (String(e.message).startsWith("consent-required")) return popupRequest(req);
@@ -1221,7 +1241,8 @@
       const sections = (opts && opts.sections) || ui.sections;
       const secs = (sections ? "&sections=" + sections.join(",") : "") +
         (opts && opts.view === "profile" ? "&view=profile" : "");
-      const placement = (opts && opts.placement) || ui.placement;
+      const placement = opaqueContext() ? "popup"
+        : ((opts && opts.placement) || ui.placement);
       if (placement === "modal" || placement === "drawer") {
         // Integrated account/settings: provider page in a centered
         // in-page overlay, same shell as modal connect. No popup.
@@ -1492,9 +1513,11 @@
       // signer private key stays non-extractable in Hyperpass-origin
       // IndexedDB.
       let vaultPub = null, vaultPersistent = true;
-      try { const v = await iframeRequest({ type: "vault.pubkey" }, 6000);
-        vaultPub = v.vaultPub; vaultPersistent = v.vaultPersistent !== false; }
-      catch (e) {}
+      if (!opaqueContext()) {
+        try { const v = await iframeRequest({ type: "vault.pubkey" }, 6000);
+          vaultPub = v.vaultPub; vaultPersistent = v.vaultPersistent !== false; }
+        catch (e) {}
+      } else vaultPersistent = false;
       // Carry the sealed signer leaf from the stored session: it is
       // the consent proof that survives auth-origin partitioned
       // storage losing grants/session. Without it, reconnecting
@@ -1682,13 +1705,15 @@
         } catch (e) {}
         return result;
       }
-      try { return await iframeRequest({ ...req, app, ...siteFields(sess),
-        sealedAppSigner: sess && sess.sealedAppSigner,
-        sealedAppSignerApp: sess && sess.app }); }
-      catch (e) {
-        if (!String(e.message).startsWith("consent-required")) throw e;
-        console.warn("[hyperpass] silent vault unavailable:", e.message);
-        window.__hpVaultReason = e.message;
+      if (!opaqueContext()) {
+        try { return await iframeRequest({ ...req, app, ...siteFields(sess),
+          sealedAppSigner: sess && sess.sealedAppSigner,
+          sealedAppSignerApp: sess && sess.app }); }
+        catch (e) {
+          if (!String(e.message).startsWith("consent-required")) throw e;
+          console.warn("[hyperpass] silent vault unavailable:", e.message);
+          window.__hpVaultReason = e.message;
+        }
       }
       // The vault iframe may not see popup-written storage: browsers
       // partition third-party iframe storage by top-level site. Fall

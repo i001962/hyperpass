@@ -602,7 +602,22 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1155";
+const APP_VERSION = "v2026.12.23-1234";
+// Sandboxed popup/iframe (opaque origin): the host preview's
+// sandbox was inherited, so storage and passkeys cannot work
+// here. Name it plainly instead of failing silently downstream.
+if (window.origin === "null") {
+  const note = document.createElement("div");
+  note.setAttribute("role", "alert");
+  note.style.cssText = "background:var(--hp-warn-bg,#fff4d6);" +
+    "border:1px dashed var(--hp-warn-fg,#8a6d00);border-radius:12px;" +
+    "padding:14px;margin:12px auto;max-width:440px;font:15px system-ui";
+  note.innerHTML = "<b>Sign-in is blocked by this preview's sandbox.</b>" +
+    "<br>Open the published site to sign in. If you run this app, " +
+    "its sandbox needs <code>allow-popups-to-escape-sandbox</code> " +
+    "so the sign-in window can use your passkey and saved ID.";
+  document.body.prepend(note);
+}
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";

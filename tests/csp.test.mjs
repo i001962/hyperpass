@@ -20,6 +20,26 @@ const types = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".json": "application/json" };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  // Croptop-console-like: console page frames a site preview whose
+  // document gets CSP sandbox (opaque origin, no allow-same-origin).
+  if (p === "/console") {
+    res.writeHead(200, { "content-type": "text/html" });
+    return res.end(`<!doctype html><iframe src="/preview-site"></iframe>`);
+  }
+  if (p === "/preview-site") {
+    res.writeHead(200, { "content-type": "text/html",
+      "Content-Security-Policy":
+        "sandbox allow-scripts allow-forms allow-popups allow-downloads" });
+    return res.end(`<!doctype html><button id="go">Connect</button>
+      <script src="/hyperpass.js"></script><script>
+      Hyperpass.configure({ origin: location.origin,
+        ui: { placement: "modal" } });
+      document.getElementById("go").onclick = () =>
+        Hyperpass.connect({ app: "preview-test",
+          scopes: ["cast.publish"] })
+          .catch(e => { window.__err = String(e.message || e); });
+      </script>`);
+  }
   if (p === "/") p = "/index.html";
   if (p === "/auth") p = "/auth.html";
   if (p.endsWith("/")) p += "index.html";
@@ -29,7 +49,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(404, { "Content-Security-Policy": csp });
     return res.end("not found");
   }
-  res.writeHead(200, { "Content-Security-Policy": csp,
+  res.writeHead(200, { "Access-Control-Allow-Origin": "*",
+    "Content-Security-Policy": csp,
     "content-type": types[path.extname(file)] || "application/octet-stream" });
   res.end(fs.readFileSync(file));
 });
@@ -67,6 +88,34 @@ try {
   });
   assert(framed, "auth iframe embeds");
   assert.deepEqual(errors, []);
+  await page.close();
+  // Opaque-origin preview (Croptop console): framing auth is
+  // blocked under any frame-ancestors value, so the SDK must open
+  // the popup route immediately, with no Framing console error,
+  // and the sandboxed popup must name the sandbox state plainly.
+  const consolePage = await browser.newPage();
+  const framing = [];
+  consolePage.on("console", m => {
+    if (/Framing/.test(m.text())) framing.push(m.text());
+  });
+  await consolePage.goto(base + "/console", { waitUntil: "load" });
+  const preview = consolePage.frames()
+    .find(f => f.url().includes("/preview-site"));
+  assert(preview, "preview frame");
+  assert.equal(await preview.evaluate(() => window.origin), "null",
+    "preview is opaque origin");
+  const popupP = consolePage.waitForEvent("popup", { timeout: 8000 });
+  await preview.click("#go");
+  const popup = await popupP;
+  await popup.waitForLoadState("load");
+  await popup.waitForTimeout(700);
+  assert(popup.url().includes("/auth.html"), "popup is auth: " + popup.url());
+  const notice = await popup.evaluate(() => document.body.textContent);
+  assert(notice.includes("blocked by this preview's sandbox"),
+    "sandbox notice in popup");
+  assert.deepEqual(framing, [], "no framing errors");
+  await popup.close();
+  await consolePage.close();
   console.log("csp.test.mjs: all pass");
 } finally {
   await browser.close();
