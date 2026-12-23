@@ -1,11 +1,11 @@
 {
-  "version": "v2026.12.23-1255",
+  "version": "v2026.12.23-1311",
   "files": {
     "auth.html": "sha256:4c1c810aec9ec62ed765092153c7c7de64a8998728e4ebb3fd180b5c36117c32",
-    "hyperpass.js": "sha256:46c45f057d339d8ded4d006f118a7c569435c02bf3f04c87a520b29af7d1ef15",
+    "hyperpass.js": "sha256:6a00137592fc99dc22843ba14c06c63f104f8e03a971671b997a2b666918847b",
     "auth-crypto.js": "sha256:b438d77db46d328c68bf7ccc92a36c837027b3ca082aae495bc67a1bffc3eff7",
     "hypersnap.js": "sha256:8bf4bc4f1d9df6717ebbf663fd774a506852483397315c67d947848fa4ea8e91",
     "site-key.js": "sha256:8fbcf937419083e051b42de274fc222def5c87a21767cac0baff800b3ed180c9"
   },
-  "issued": "2026-12-23T20:55:25.879Z"
+  "issued": "2026-12-23T21:12:15.756Z"
 }

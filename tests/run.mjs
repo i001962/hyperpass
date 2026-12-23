@@ -993,6 +993,40 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     sdkBtn.color === "rgb(20, 20, 20)", JSON.stringify(sdkBtn));
   check("SDK button default label Connect with Hypersnap",
     sdkBtn.text === "Connect with Hypersnap", JSON.stringify(sdkBtn));
+  // Published Croptop fork: configure() first (label Connect), then
+  // baked template render() paints its own legacy pill into #hpbar.
+  // SDK heals exact legacy label without touching click handler;
+  // signed-in chip text and non-template buttons untouched.
+  const legacy = await p4.evaluate(async () => {
+    window.Hyperpass.configure({ ui: { label: "Connect with Hypersnap" } });
+    const bar = document.createElement("span"); bar.id = "hpbar";
+    document.body.appendChild(bar);
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ftue-pill";
+    b.textContent = "Sign in with Hyperpass";
+    let clicks = 0; b.onclick = () => clicks++;
+    bar.appendChild(b);
+    const other = document.createElement("button");
+    other.textContent = "Sign in with Hyperpass";
+    document.body.appendChild(other);
+    await new Promise(r => setTimeout(r, 300));
+    const healed = b.textContent;
+    b.click();
+    // Sign-out re-render recreates legacy pill; heal again.
+    bar.innerHTML = "";
+    const b2 = document.createElement("button");
+    b2.type = "button"; b2.className = "ftue-pill";
+    b2.textContent = "Sign in with Hyperpass";
+    bar.appendChild(b2);
+    await new Promise(r => setTimeout(r, 300));
+    return { healed, clicks, other: other.textContent,
+      rehealed: b2.textContent };
+  });
+  check("legacy template pill healed to Connect, click intact",
+    legacy.healed === "Connect with Hypersnap" && legacy.clicks === 1 &&
+    legacy.rehealed === "Connect with Hypersnap" &&
+    legacy.other === "Sign in with Hyperpass",
+    JSON.stringify(legacy));
   await ctx4.close();
 }
 

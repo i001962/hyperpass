@@ -181,6 +181,41 @@
   let ui = { theme: {}, placement: "popup", size: { width: 480, height: 760 },
     label: null, mark: null, chipFormat: "name-fid", sections: null,
     onConnect: null, onDisconnect: null, onError: null };
+  // Published Croptop forks bake template HTML at publish time, so a
+  // fork rendered before the Connect rename keeps painting its own
+  // "Sign in with Hyperpass" pill (template render(), not the SDK
+  // button) until the owner republishes. configure() runs before
+  // that pill exists, so heal it whenever it appears: exact legacy
+  // label inside the known template mount only, click handler and
+  // signed-in chip untouched. New label = configured ui.label,
+  // unless that is itself the legacy string.
+  let legacyPillObserver = null;
+  function healLegacyPill() {
+    try {
+      const label = ui.label && ui.label !== "Sign in with Hyperpass"
+        ? ui.label : "Connect with Hypersnap";
+      document.querySelectorAll("#hpbar button.ftue-pill").forEach(b => {
+        if (b.textContent.trim() === "Sign in with Hyperpass") {
+          b.textContent = label;
+          b.title = label;
+        }
+      });
+    } catch (e) {}
+  }
+  function watchLegacyPill() {
+    healLegacyPill();
+    if (legacyPillObserver || typeof MutationObserver === "undefined")
+      return;
+    // Template mount is in the header, already parsed when the
+    // template script calls configure(); watch just it. Fall back
+    // to the document only if a host mounts #hpbar later.
+    const target = document.getElementById("hpbar") ||
+      document.documentElement;
+    if (!target) return;
+    legacyPillObserver = new MutationObserver(healLegacyPill);
+    legacyPillObserver.observe(target,
+      { childList: true, subtree: true, characterData: true });
+  }
 
   // Provider-owned contrast, mirroring auth.html: theme colors are
   // hints, never permission to render an invisible button. Omitted
@@ -983,6 +1018,7 @@
       if (opts && opts.ui) ui = { ...ui, ...opts.ui,
         theme: { ...ui.theme, ...(opts.ui.theme || {}) },
         size: { ...ui.size, ...(opts.ui.size || {}) } };
+      watchLegacyPill();
     },
     // Public reads go straight to a Hypersnap node REST API, never
     // through the Hyperpass relay. Any node works; configure({node}).
