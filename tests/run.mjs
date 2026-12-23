@@ -325,6 +325,33 @@ check("FTUE two doors, passkey-help collapsed",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/chooser-mobile.png" });
+  // Mobile Banny Dec 23: Create tap looked dead when passkey
+  // creation rejected, because showStep cleared the error hint.
+  await pM.evaluate(() => {
+    Object.defineProperty(navigator.credentials, "create", {
+      configurable: true,
+      value: async () => { throw new DOMException(
+        "blocked", "NotAllowedError"); } });
+  });
+  await pM.click("#create");
+  await pM.waitForFunction(() =>
+    /cancelled or blocked/.test(
+      document.getElementById("startHint").textContent) &&
+    !document.getElementById("create").disabled,
+    null, { timeout: 10000 });
+  const createFail = await pM.evaluate(() => ({
+    hint: document.getElementById("startHint").textContent,
+    hintVisible: document.getElementById("startHint").offsetParent !== null,
+    createText: document.getElementById("create").textContent,
+    createEnabled: !document.getElementById("create").disabled,
+  }));
+  check("mobile Create failure is visible, button restored",
+    createFail.hintVisible &&
+    /no ID was created/.test(createFail.hint) &&
+    createFail.createText === "Create my Hypersnap ID" &&
+    createFail.createEnabled, JSON.stringify(createFail));
+  await pM.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/croptop-extensions/create-failed-mobile.png" });
   await pM.click("#otherWays summary");
   const other = await pM.evaluate(() => ({
     open: document.getElementById("otherWays").open,

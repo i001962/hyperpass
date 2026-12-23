@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === "/v1/nativeAccount") {
     if (state.lookupMode === "unavailable")
       return json({ error: "node unavailable" }, 500);
-    if (["legacy", "associated", "miss"].includes(state.lookupMode))
+    if (["legacy", "associated", "associated-custody", "unrelated", "miss"].includes(state.lookupMode))
       return json({ error: "Native registration lookup failed",
         error_detail: "native account not found" }, 400);
     const custody = String(u.searchParams.get("custody") || "")
@@ -41,11 +41,14 @@ const server = http.createServer((req, res) => {
       custodyAddress: custody });
   }
   if (u.pathname === "/v2/farcaster/user/custody-address") {
-    if (state.lookupMode === "legacy")
+    if (["legacy", "associated-custody"].includes(state.lookupMode))
       return json({ user: { fid: 4163, username: "kmacb.eth",
         display_name: "KMac",
         custody_address:
-          "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236" } });
+          "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
+        verified_addresses: { eth_addresses:
+          ["0x8b80755c441d355405ca7571443bb9247b77ec16"] },
+        auth_addresses: [] } });
     return json({ message: "No user found for this custody address" },
       404);
   }
@@ -59,6 +62,13 @@ const server = http.createServer((req, res) => {
           ["0x8b80755c441d355405ca7571443bb9247b77ec16"],
         verified_addresses: { eth_addresses:
           ["0x8b80755c441d355405ca7571443bb9247b77ec16"] },
+        auth_addresses: [] }] });
+    if (state.lookupMode === "unrelated")
+      return json({ users: [{ fid: 4163, username: "kmacb.eth",
+        display_name: "KMac",
+        custody_address:
+          "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
+        verified_addresses: { eth_addresses: [] },
         auth_addresses: [] }] });
     return json({ users: [] });
   }
@@ -576,6 +586,18 @@ fs.mkdirSync(shotDir, { recursive: true });
     associated.x.associatedCustody ===
       "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
     JSON.stringify(associated));
+  const associatedCustody = await lookup("associated-custody",
+    "0x8b80755c441d355405ca7571443bb9247b77ec16");
+  check("custody-address association is not a false miss",
+    associatedCustody.ok && associatedCustody.x.fid === null &&
+    associatedCustody.x.associatedFid === "4163" &&
+    associatedCustody.x.relation === "verified",
+    JSON.stringify(associatedCustody));
+  const unrelated = await lookup("unrelated",
+    "0x3ad443f134efb23276c4dcde5fdfa1887504ba79");
+  check("unrelated bulk user is unavailable, never associated/no-ID",
+    !unrelated.ok && /Could not check Hypersnap/.test(unrelated.err),
+    JSON.stringify(unrelated));
   const miss = await lookup("miss",
     "0x0000000000000000000000000000000000000000");
   check("definitive miss returns no FID",
@@ -643,7 +665,7 @@ fs.mkdirSync(shotDir, { recursive: true });
     document.querySelector("[role=dialog]").textContent);
   check("account select before signing, ineligible explained",
     /Choose an account/.test(acctText) &&
-    /no Hypersnap ID found/.test(acctText) &&
+    /not listed as a custody wallet/.test(acctText) &&
     /FID 4294967999/.test(acctText), acctText);
   await page.screenshot({ path: path.join(shotDir,
     "byo-account-select-mobile.png") });

@@ -203,7 +203,7 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <p id="seedPhraseDoorNote">For an existing Farcaster or Hypersnap ID. We show the account before saving anything.</p>
 <button id="walletDoor" class="quiet">Use my wallet</button>
 <p id="walletDoorNote">MetaMask or WalletConnect approves temporary permission for this app. No passkey needed.</p>
-<p id="startHint"></p>
+<p id="startHint" role="alert" aria-live="polite"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
 and unlock there, or use your recovery code below.</p>
@@ -617,7 +617,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1430";
+const APP_VERSION = "v2026.12.23-1548";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -5218,8 +5218,20 @@ async function sessionFromBundle(plain, meta) {
 }
 
 $("create").onclick = async () => {
-  if (!originGuard()) return;
+  const createBtn = $("create");
+  if (createBtn.disabled) return;
+  const createLabel = createBtn.textContent;
+  createBtn.disabled = true;
+  createBtn.textContent = "Creating passkey…";
+  $("startHint").textContent =
+    "Confirm the new passkey on this device to create your ID.";
   try {
+    if (!originGuard())
+      throw new Error("Passkeys cannot run in this window. Open " +
+        "the published site in Safari or Chrome and try again.");
+    if (!navigator.credentials || !navigator.credentials.create)
+      throw new Error("This browser does not offer passkey creation. " +
+        "Open the published site in Safari or Chrome and try again.");
     // A new ID sits beside existing ones: remember the old account
     // in the registry, never replace its keys.
     rememberAccount(load());
@@ -5272,10 +5284,27 @@ $("create").onclick = async () => {
     setSession({ custodyPriv, signerSeed, signerRef, custody, signerPub, entropy, entropyKnown: true }, "create");
     await uploadBundle(rec);
   } catch (e) {
-    log("create failed: " + e.message);
-    $("startHint").textContent =
-      "New passkey was not created. Try creating a Hypersnap ID again, or use your existing one.";
+    log("create failed: " + e.name + ": " + e.message);
+    const msg = e.name === "NotAllowedError"
+      ? "Passkey creation was cancelled or blocked, so no ID was " +
+        "created. Tap Create again and confirm the passkey. If " +
+        "you are inside an app browser, open the published site " +
+        "in Safari or Chrome first."
+      : e.name === "SecurityError"
+      ? "This browser blocked passkey creation in this window, " +
+        "so no ID was created. Open the published site in Safari " +
+        "or Chrome and tap Create again."
+      : "New passkey was not created. " +
+        String(e.message || e).slice(0, 180) +
+        " Tap Create again, or use your existing ID.";
+    // showStep clears startHint, so set the error after it or the
+    // tap looks like it did nothing (mobile Banny, Dec 23).
     showStep();
+    $("startHint").textContent = msg;
+  } finally {
+    createBtn.disabled = false;
+    if (createBtn.textContent === "Creating passkey…")
+      createBtn.textContent = createLabel;
   }
 };
 

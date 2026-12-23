@@ -203,6 +203,34 @@
             ? Number(u.fid) < 4294967296 : legacy,
           username: u.username || "",
           displayName: u.display_name || "" });
+        const relationFor = u => {
+          const eth = ((u.verified_addresses || {}).eth_addresses || [])
+            .map(x => String(x).toLowerCase());
+          const auth = (u.auth_addresses || [])
+            .map(x => String(x).toLowerCase());
+          const verifications = (u.verifications || [])
+            .map(x => String(x).toLowerCase());
+          return auth.includes(custody) ? "auth"
+            : eth.includes(custody) || verifications.includes(custody)
+              ? "verified" : null;
+        };
+        const rememberAssociated = (u, relation) => {
+          if (!u || !(Number(u.fid) > 0) || !u.custody_address ||
+              String(u.custody_address).toLowerCase() === custody)
+            return false;
+          // A specific verified/auth relation beats a generic
+          // association from the custody-address endpoint, which
+          // also resolves linked addresses despite its name.
+          if (!associated || associated.relation === "linked")
+            associated = { fid: null,
+              associatedFid: String(u.fid),
+              associatedCustody:
+                String(u.custody_address).toLowerCase(),
+              username: u.username || "",
+              displayName: u.display_name || "",
+              relation: relation || relationFor(u) || "linked" };
+          return true;
+        };
         for (const n of nodes) {
           // Native Hypersnap FIDs answer here. Older Farcaster FIDs
           // registered on Optimism definitively miss this endpoint.
@@ -213,7 +241,12 @@
                 (!j.custodyAddress ||
                   String(j.custodyAddress).toLowerCase() === custody))
               return { fid: String(j.fid), legacy: false };
-            if (!/not found/i.test((j && (j.error_detail || j.error)) || ""))
+            // A positive answer for a different custody address is
+            // inconsistent node data, never a definitive miss.
+            if (r.ok && j && Number(j.fid) > 0)
+              errors.push(new Error("nativeAccount custody mismatch"));
+            else if (!/not found/i.test(
+                (j && (j.error_detail || j.error)) || ""))
               errors.push(new Error("nativeAccount " + r.status));
           } catch (e) { errors.push(e); }
 
@@ -227,7 +260,13 @@
             if (r.ok && u && Number(u.fid) > 0 &&
                 String(u.custody_address || "").toLowerCase() === custody)
               return userResult(u);
-            if (r.status !== 404)
+            // Despite the endpoint name, nodes also return the user
+            // for a verified/auth address. That is useful evidence:
+            // the ID exists, this wallet just cannot approve for it.
+            if (r.ok && rememberAssociated(u)) {
+              // Association found; bulk lookup below can name the
+              // exact verified/auth relation.
+            } else if (r.status !== 404)
               errors.push(new Error("custody-address " + r.status));
           } catch (e) { errors.push(e); }
 
@@ -248,27 +287,18 @@
                 String((u && u.custody_address) || "").toLowerCase() ===
                   custody);
               if (own) return userResult(own);
-              const linked = users.find(u => Number(u && u.fid) > 0 &&
-                u.custody_address);
-              if (linked && !associated) {
-                const eth = ((linked.verified_addresses || {})
-                  .eth_addresses || []).map(x => String(x).toLowerCase());
-                const auth = (linked.auth_addresses || [])
-                  .map(x => String(x).toLowerCase());
-                associated = { fid: null,
-                  associatedFid: String(linked.fid),
-                  associatedCustody:
-                    String(linked.custody_address).toLowerCase(),
-                  username: linked.username || "",
-                  displayName: linked.display_name || "",
-                  relation: auth.includes(custody) ? "auth"
-                    : eth.includes(custody) ||
-                      (linked.verifications || [])
-                        .map(x => String(x).toLowerCase())
-                        .includes(custody) ? "verified" : "linked" };
-              } else if (users.length && !linked) {
-                errors.push(new Error("bulk-by-address bad shape"));
+              // Only claim an association when the returned user
+              // actually lists this address as verified or auth.
+              // An unrelated user is malformed node data, not proof
+              // about this wallet either way.
+              let explained = false;
+              for (const u of users) {
+                const relation = u && relationFor(u);
+                if (relation && rememberAssociated(u, relation))
+                  explained = true;
               }
+              if (users.length && !explained && !associated)
+                errors.push(new Error("bulk-by-address bad shape"));
             }
           } catch (e) { errors.push(e); }
         }
@@ -660,11 +690,13 @@
         ") to approve this permission, or sign in with your passkey " +
         "or seed phrase instead.");
     if (!found.fid)
-      throw new Error("Hypersnap could not find an ID owned by this " +
-        "wallet (" + shortAddr(custody) + "). If it owns a Snapchain " +
-        "or Farcaster ID, that ID may not be available on Hypersnap " +
-        "yet, or this may not be its custody wallet. Connect the " +
-        "custody wallet, or create a Hypersnap ID with a passkey.");
+      throw new Error("Hypersnap does not list this wallet (" +
+        shortAddr(custody) + ") as the custody wallet for an ID, " +
+        "or as a verified or auth address for one. Nothing was " +
+        "approved. Switch to the custody account in your wallet " +
+        "and try again, or use your passkey or seed phrase. If " +
+        "this wallet just became the custody wallet, wait a minute " +
+        "and retry in case the node has not caught up.");
     pending.fid = found.fid;
     writePending(app, pending);
 
@@ -999,10 +1031,14 @@
                 " · FID " + f.fid + " · " + shortAddr(c.address) +
                 (c.reusable
                   ? " · already allowed here, no approval needed" : "")
+              : c.error
+              ? shortAddr(c.address) +
+                " · could not check this account, try again"
               : f.associatedFid
               ? shortAddr(c.address) + " · linked to FID " +
                 f.associatedFid + ", not its custody wallet"
-              : shortAddr(c.address) + " · no Hypersnap ID found";
+              : shortAddr(c.address) +
+                " · not listed as a custody wallet";
             return btn("hp-byo-acct" + i, label, !!f.fid && i ===
               candidates.findIndex(x => x.found && x.found.fid))
               .replace("<button", "<button" +
