@@ -82,6 +82,12 @@ const server = http.createServer((req, res) => {
         res.writeHead(400, { "content-type": "text/plain" });
         return res.end("nonce too low: replay");
       }
+      if (state.submitMode === "reject") {
+        state.submitMode = "ok";
+        return json({ error: "submit failed",
+          error_detail: "SignedKeyRequest metadata malformed: " +
+            "signature verify failed" }, 400);
+      }
       json({ submitted: true });
     });
   }
@@ -252,6 +258,12 @@ fs.mkdirSync(shotDir, { recursive: true });
     typed.length === 2 && typed[0].primaryType === "KeyAdd" &&
     typed[1].primaryType === "SignedKeyRequest" &&
     typed[0].domain.name === "Farcaster KeyAdd" &&
+    // MetaMask defaults a missing EIP712Domain to empty fields and
+    // signs an empty-domain digest; both structs must spell it out.
+    typed.every(t => JSON.stringify(t.types.EIP712Domain) ===
+      JSON.stringify([{ name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" }])) &&
     typed[0].message.fid === FID &&
     JSON.stringify(typed[0].message.scopes) === "[1,3]" &&
     typed[0].message.ttl === 30 * 86400);
@@ -394,6 +406,31 @@ fs.mkdirSync(shotDir, { recursive: true });
     .map(c => c.params[1].message.nonce);
   check("re-sign used a fresh nonce",
     nonces.length === 2 && nonces[1] > nonces[0], nonces.join(","));
+  await ctx.close();
+}
+
+// ---- node rejection: exact error surfaced, retry re-signs ----
+{
+  state.signers = []; state.submits = []; state.currentUserNonce = 0;
+  state.submitMode = "reject";
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  const p = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-reject", appName: "BYO Reject",
+    scopes: ["cast.publish"], durationDays: 7 })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const out = await p;
+  check("node rejection surfaces exact status + body",
+    !out.ok && /HTTP 400/.test(out.err) &&
+    /SignedKeyRequest metadata malformed: signature verify failed/
+      .test(out.err), out.err || "");
+  const pending = await page.evaluate(() =>
+    HyperpassBYO._internals.readPending("byo-reject"));
+  check("rejected bytes cleared, retry will re-sign same signer",
+    pending && !pending.message && !pending.kaSig && !!pending.signerPub);
   await ctx.close();
 }
 

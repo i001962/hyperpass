@@ -209,6 +209,16 @@
   // public key, scopes, ttl, nonce and deadline. The structs below
   // are the consent; there is no personal_sign / eth_sign path.
   const KEYADD_DOMAIN = { name: "Farcaster KeyAdd", version: "1", chainId: 1 };
+  // EIP712Domain must be spelled out in the types sent to a wallet:
+  // MetaMask's sanitizeData defaults a missing EIP712Domain to an
+  // empty field list, so it signs an empty-domain digest the node
+  // rejects as SignedKeyRequest metadata signature verify failure.
+  // viem (Quilcast) adds these fields automatically; raw
+  // eth_signTypedData_v4 does not.
+  const EIP712_DOMAIN_TYPE = [
+    { name: "name", type: "string" },
+    { name: "version", type: "string" },
+    { name: "chainId", type: "uint256" }];
   const KEYADD_TYPES = {
     KeyAdd: [
       { name: "fid", type: "uint256" }, { name: "key", type: "bytes" },
@@ -228,13 +238,16 @@
   function keyAddTypedData({ fid, signerPub, scopes, ttl, nonce, deadline }) {
     const key = "0x" + hex(signerPub);
     return {
-      keyAdd: { domain: KEYADD_DOMAIN, types: { KeyAdd: KEYADD_TYPES.KeyAdd },
+      keyAdd: { domain: KEYADD_DOMAIN,
+        types: { EIP712Domain: EIP712_DOMAIN_TYPE,
+          KeyAdd: KEYADD_TYPES.KeyAdd },
         primaryType: "KeyAdd",
         message: { fid: String(fid), key, keyType: 1,
           scopes: scopes.map(Number), ttl: Number(ttl),
           nonce: Number(nonce), deadline: String(deadline) } },
       signedKeyRequest: { domain: KEYADD_DOMAIN,
-        types: { SignedKeyRequest: KEYADD_TYPES.SignedKeyRequest },
+        types: { EIP712Domain: EIP712_DOMAIN_TYPE,
+          SignedKeyRequest: KEYADD_TYPES.SignedKeyRequest },
         primaryType: "SignedKeyRequest",
         message: { requestFid: String(fid), key,
           deadline: String(deadline) } },
@@ -242,7 +255,8 @@
   }
   function keyRemoveTypedData({ fid, key, nonce, deadline }) {
     return { domain: KEYADD_DOMAIN,
-      types: { KeyRemove: KEYADD_TYPES.KeyRemove },
+      types: { EIP712Domain: EIP712_DOMAIN_TYPE,
+        KeyRemove: KEYADD_TYPES.KeyRemove },
       primaryType: "KeyRemove",
       message: { fid: String(fid), key: "0x" + hex(key),
         nonce: Number(nonce), deadline: String(deadline) } };
@@ -253,6 +267,11 @@
   // exact struct the node checks. Supports only the field types in
   // KEYADD_TYPES; anything else throws instead of guessing.
   function typedDataDigest(td) {
+    const dom = td.types && td.types.EIP712Domain;
+    if (!dom || dom.map(f => f.type + " " + f.name).join(",") !==
+        "string name,string version,uint256 chainId")
+      throw new Error("typed data missing EIP712Domain fields: " +
+        "wallets would sign an empty-domain digest");
     const fields = td.types[td.primaryType];
     const typeStr = td.primaryType + "(" +
       fields.map(f => f.type + " " + f.name).join(",") + ")";

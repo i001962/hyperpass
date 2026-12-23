@@ -41,7 +41,10 @@
     if (/rate_limit|rate limit|too many/i.test(msg))
       return new Error("The network allows one new permission per minute. " +
         "Wait a moment, then try again.");
-    return new Error(msg && msg.length < 240 ? msg : fallback);
+    if (e && e.nodeStatus)
+      return new Error("Network rejected the permission (HTTP " +
+        e.nodeStatus + "): " + msg.slice(0, 400));
+    return new Error(msg && msg.length < 400 ? msg : fallback);
   }
 
   // ---- app-local signer storage (IndexedDB, non-extractable) ----
@@ -243,7 +246,12 @@
             text = await r.text();
           } catch (e) { last = e; continue; }
           if (r.ok) return { submitted: true, node: n };
-          const msg = text.slice(0, 300);
+          let msg = text.slice(0, 500);
+          try { const j = JSON.parse(text);
+            msg = String(j.error_detail || j.error || j.message || msg);
+          } catch (e) {}
+          console.error("hyperpass byo submit rejected", {
+            node: n, status: r.status, body: msg.slice(0, 500) });
           if (/duplicate|already exists|already submitted/i.test(msg))
             return { submitted: true, duplicate: true, node: n };
           if (r.status === 429 || /rate[_ ]?limit|too many/i.test(msg)) {
@@ -253,6 +261,8 @@
             throw err;
           }
           last = new Error(msg || ("node " + r.status));
+          last.nodeStatus = r.status; last.node = n;
+          last.nodeBody = msg;
           if (r.status === 400) throw last; // same bytes fail everywhere
         }
         throw last || new Error("submit failed: no node reachable");
@@ -439,7 +449,7 @@
       pending = { app, scopes, ttl, at: Date.now(), step: "pick-wallet",
         signerPub: hex(pair.pub), fid: null, custody: null,
         nonce: null, deadline: null, kaSig: null, skrSig: null,
-        message: null };
+        message: null, tdVersion: 2 };
       await saveSigner({ app, fid: "pending",
         privateKey: pair.privateKey, pub: pending.signerPub,
         scopes, exp: 0, createdAt: Date.now() });
@@ -459,9 +469,26 @@
         scopeNums, ui.status);
       return finishGrant(opts, cfg, pending, signerRec, hit);
     }
+    // Pending bytes signed before tdVersion 2 used typed data with
+    // no EIP712Domain type; MetaMask signed an empty-domain digest.
+    // Never resubmit those bytes: keep the signer, re-sign fresh.
+    if (pending.message && pending.tdVersion !== 2) {
+      pending.step = "sign"; pending.message = null;
+      pending.kaSig = pending.skrSig = null;
+      writePending(app, pending);
+    }
     if (pending.step === "submit" && pending.message && pending.fid) {
       ui.status("Sending your permission…");
-      await submitWithRateWait(node, unhex(pending.message), ui.status);
+      try {
+        await submitWithRateWait(node, unhex(pending.message), ui.status);
+      } catch (e) {
+        if (!/rate_limit/i.test(String(e.message || e))) {
+          pending.step = "sign"; pending.message = null;
+          pending.kaSig = pending.skrSig = null;
+          writePending(app, pending);
+        }
+        throw plainError(e, "The network rejected the permission.");
+      }
       pending.step = "verify"; writePending(app, pending);
       const hit = await verifyLanded(node, pending.fid, pending.signerPub,
         scopeNums, ui.status);
@@ -547,7 +574,12 @@
         deadline: pending.deadline, kaSig: pending.kaSig,
         skrSig: pending.skrSig, network: node.network });
       pending.message = hex(built.message);
+      pending.tdVersion = 2;
       pending.step = "submit";
+      console.info("hyperpass byo submit", { fid: pending.fid,
+        custody: shortAddr(custody), signerPub: pending.signerPub,
+        scopes: scopeNums, ttl, nonce: pending.nonce,
+        deadline: pending.deadline });
       writePending(app, pending);
       ui.status("Sending your permission…");
       try {
@@ -560,6 +592,11 @@
           writePending(app, pending);
           continue;
         }
+        // Rejected bytes must not resume on retry; re-sign fresh
+        // with the same signer (it was never claimed).
+        pending.step = "sign"; pending.message = null;
+        pending.kaSig = pending.skrSig = null;
+        writePending(app, pending);
         throw plainError(e, "The network rejected the permission.");
       }
       pending.step = "verify"; writePending(app, pending);
