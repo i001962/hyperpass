@@ -656,7 +656,8 @@ fs.mkdirSync(shotDir, { recursive: true });
   const sess = await page.evaluate(() => Hyperpass.session());
   check("chooser wallet session visible to app",
     sess && sess.byo === true && sess.app === "byo-chooser");
-  // Wallet/account switch: second custody/FID, old signer deleted.
+  // Wallet/account switch: second custody/FID active; first guest
+  // pass stays remembered inactive for silent switch-back.
   const oldPub = out.s.signerPub;
   const second = await page.evaluate(async origin => {
     const custody = HSAuth.custodyAddress(
@@ -685,9 +686,9 @@ fs.mkdirSync(shotDir, { recursive: true });
     oldSigner: await HyperpassBYO._internals.loadSigner(
       "byo-chooser", "4294967999", oldPub),
   }), oldPub);
-  check("switch leaves no stale session or signer",
+  check("switch active identity only, previous remembered inactive",
     stale.session.fid === "4294968000" &&
-    stale.wallet.fid === "4294968000" && !stale.oldSigner);
+    stale.wallet.fid === "4294968000" && !!stale.oldSigner);
   const cast2 = await page.evaluate(() => Hyperpass.request({
     type: "cast.publish", app: "byo-chooser", text: "switched" }));
   check("switched signer signs silently", !!cast2.hash &&
@@ -940,6 +941,111 @@ fs.mkdirSync(shotDir, { recursive: true });
     /Not connected/.test(cleared.chip) && cleared.who === "" &&
     cleared.changes[cleared.changes.length - 1] === null &&
     !cleared.settings, JSON.stringify(cleared));
+  // Disconnect is not forget: remembered wallet identity + signer
+  // stay, chooser lists Continue as KMac via wallet, tap reconnects
+  // silently (no wallet prompt, no KEY_ADD, no passkey creation).
+  const remembered = await page.evaluate(() =>
+    Hyperpass.rememberedWalletAccounts("byo-identity"));
+  check("disconnect remembers wallet account for chooser",
+    remembered.length === 1 && remembered[0].fid === "4163" &&
+    remembered[0].name === "KMac", JSON.stringify(remembered));
+  const callsBeforeRow = (await page.evaluate(() =>
+    window.__walletCalls)).length;
+  const submitsBeforeRow = state.submits.length;
+  const rp2 = page.evaluate(() => Hyperpass.connect({
+    app: "byo-identity", appName: "Identity Test",
+    scopes: ["cast.publish"], prompt: "select_account",
+    placement: "modal" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForFunction(() =>
+    document.querySelectorAll("iframe").length >= 2, null,
+    { timeout: 10000 });
+  let frames2 = page.frames().filter(f => f !== page.mainFrame());
+  let frame2 = frames2[frames2.length - 1];
+  await frame2.waitForSelector("[data-wallet-fid='4163']",
+    { timeout: 10000 });
+  const rowText = await frame2.evaluate(() =>
+    document.querySelector("[data-wallet-fid='4163']").textContent);
+  check("chooser Continue row Guest pass via wallet, no passkey needed",
+    /Continue as KMac via wallet/.test(rowText) &&
+    /FID 4163/.test(rowText) &&
+    /Guest pass via wallet/.test(rowText), rowText);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-remembered-chooser-mobile.png") });
+  await page.setViewportSize({ width: 1100, height: 850 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-remembered-chooser-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await frame2.click("[data-wallet-fid='4163']");
+  const rowOut = await rp2;
+  check("remembered row reconnects silent, no wallet/KEY_ADD/passkey",
+    rowOut.ok && rowOut.s.fid === "4163" && rowOut.s.byo === true &&
+    (await page.evaluate(() => window.__walletCalls)).length ===
+      callsBeforeRow &&
+    state.submits.length === submitsBeforeRow,
+    rowOut.err || "");
+  // Revoke deletes signer/permission but keeps remembered row;
+  // next tap must ask wallet to re-approve.
+  const revP = page.evaluate(() => Hyperpass.revokeWalletSigner({
+    app: "byo-identity", appName: "Identity Test" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-revoke", { timeout: 10000 });
+  await page.click("#hp-byo-revoke");
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  const revOut = await revP;
+  check("revoke keeps remembered row, signer gone",
+    revOut.ok && await page.evaluate(() =>
+      Hyperpass.rememberedWalletAccounts("byo-identity").length === 1 &&
+      !Hyperpass.session()), revOut.err || "");
+  const submitsBeforeReapprove = state.submits.length;
+  const rp3 = page.evaluate(() => Hyperpass.connect({
+    app: "byo-identity", appName: "Identity Test",
+    scopes: ["cast.publish"], prompt: "select_account",
+    placement: "modal" })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForFunction(() =>
+    document.querySelectorAll("iframe").length >= 2, null,
+    { timeout: 10000 });
+  frames2 = page.frames().filter(f => f !== page.mainFrame());
+  frame2 = frames2[frames2.length - 1];
+  await frame2.waitForSelector("[data-wallet-fid='4163']",
+    { timeout: 10000 });
+  const revokedRow = await frame2.evaluate(() =>
+    document.querySelector("[data-wallet-fid='4163']").textContent);
+  check("revoked row says wallet approval needed",
+    /wallet approval needed/.test(revokedRow), revokedRow);
+  await frame2.click("[data-wallet-fid='4163']");
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  await page.click("#hp-byo-allow");
+  const reOut = await rp3;
+  check("revoked row re-approves with wallet, new KEY_ADD",
+    reOut.ok && reOut.s.fid === "4163" &&
+    state.submits.length > submitsBeforeReapprove, reOut.err || "");
+  // Forget is explicit delete: row + signer + session gone.
+  await page.evaluate(() => Hyperpass.settings({
+    app: "byo-identity", appName: "Identity Test" }));
+  await page.waitForSelector("#hp-wallet-forget", { timeout: 10000 });
+  const forgetText = await page.evaluate(() =>
+    document.querySelector("#hp-wallet-settings").textContent);
+  check("settings distinguishes disconnect/forget/revoke, no passkey",
+    /Disconnect keeps/.test(forgetText) &&
+    /Forget removes/.test(forgetText) &&
+    /Revoke removes/.test(forgetText) &&
+    /No passkey is needed/.test(forgetText), forgetText);
+  await page.click("#hp-wallet-forget");
+  await page.waitForFunction(() => !Hyperpass.session());
+  const forgotten = await page.evaluate(async () => ({
+    remembered: Hyperpass.rememberedWalletAccounts("byo-identity"),
+    wallet: Hyperpass.walletSession("byo-identity"),
+  }));
+  check("forget removes remembered row and session",
+    forgotten.remembered.length === 0 && !forgotten.wallet,
+    JSON.stringify(forgotten));
   await ctx.close();
 }
 

@@ -113,15 +113,23 @@ open-wallet link and copy link. SDK submits KEY_ADD to a node and
 verifies via signersByFid before success. Pending intent in
 sessionStorage resumes mobile wallet round-trips; nonce/replay
 re-signs once with a fresh nonce; renewal is fresh signer + revoke
-old; revoke confirms first, then KeyRemove. Account/wallet switch
-(forceSwitch or chooser Switch account) bypasses silent reuse,
-clears pending intent, and deletes the old local signer/session
-after the new grant lands; passkey sign-in likewise deletes the
-wallet guest signer/session for that app, so no stale signer or
-grant can resurrect. One active identity per app origin arbitrates
+old; revoke confirms first, then KeyRemove. Remembered wallet identity is separate from active session:
+disconnect ends session only, chooser lists Continue as <name>
+via wallet (Guest pass via wallet, ordered active-first then
+recency with passkey rows), tap reconnects silently while signer
+live, wallet re-approves only if signer deleted/expired/revoked,
+no passkey creation in wallet flow. Account/wallet switch
+(forceSwitch or chooser Switch account) bypasses silent reuse for
+the new choice, clears pending intent, and makes it the one active
+identity; previous guest pass stays remembered inactive for
+explicit switch-back. Passkey sign-in ends active wallet session
+without deleting remembered row/signer. Forget deletes row +
+local signer; Revoke deletes signer + onchain permission but keeps
+row for re-approval. One active identity per app origin arbitrates
 the app session jar, wallet guest-pass jar and memory by connect
 time and heals the app jar to the winner; Settings routes to the
 active identity (wallet sheet in app origin, passkey panel on auth
 origin), so comments and Settings cannot name different accounts.
-Disconnect removes all identity jars before emitting onChange.
+Disconnect removes all active identity jars before emitting
+onChange; remembered wallet row + signer stay inactive.
 Existing FID only, no minting in this path.

@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-pib6iZvkuynGNZXOAyfummMrrhsqXeYdImby79IDL9gY01JXjjKP9QZRcSnKEPM0" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-T4liC0OsKOYbfXUu1/wh1hgGoit+AEw6zXC/GuydcIL1+LsW2fbXhHbMD1qhR99P" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -160,8 +160,10 @@ signer record. The app receives results, not key material. The
 Hyperpass server never sees the signer private key.
 
 `Hyperpass.session()` returns the cached identity synchronously (or
-null) for rendering connected state. `Hyperpass.disconnect()` clears
-the cache and app signer locally. Revocation onchain is KEY_REMOVE by
+null) for rendering connected state. `Hyperpass.disconnect()` ends
+the active session only; a wallet guest pass stays remembered on
+that device for one-tap reconnect. Forget deletes the remembered
+wallet row + local signer; revocation onchain is KEY_REMOVE by
 custody; expiry also ends it.
 
 Scope names map to Hypersnap message types: `cast.publish` 1,
@@ -231,16 +233,23 @@ asks only for the new scope; revoked or expired signers re-ask. If the wallet
 shares several accounts, Hyperpass looks up each FID and asks which
 ID to use before any signing prompt; verified/auth/linked addresses
 are explained and cannot approve. WalletConnect shows a QR code,
-open-wallet link and copy link on mobile. Switching wallet/account
-bypasses silent reuse and deletes the old local signer/session after
-the new grant lands; signing in with a passkey likewise deletes the
-wallet guest signer/session for that app, so stale signers/grants
-cannot resurrect. There is one active identity per app origin:
+open-wallet link and copy link on mobile. Disconnect keeps the remembered wallet account in the chooser as
+**Continue as <name> via wallet** (Guest pass via wallet); tapping
+it reconnects silently while its KEY_ADD signer is live, with no
+wallet prompt and no passkey creation before or after. Wallet
+re-approval happens only when that signer was deleted, expired, or
+revoked. Switching wallet/account bypasses silent reuse for the
+new choice and makes it the one active identity; the previous
+guest pass stays remembered inactive for explicit switch-back, and
+signing in with a passkey likewise ends the active wallet session
+without deleting its remembered row. `Hyperpass.forgetWallet(app)`
+is the explicit local delete. There is one active identity per app origin:
 session, button, comments, onChange and Settings all read it, a
 wallet guest pass supersedes a stale passkey/guest app session, and
 Settings for a wallet identity shows that wallet guest pass (never
-whichever passkey account the auth origin remembers). Disconnect
-clears every surface. Revoke confirms first, then signs KeyRemove and
+whichever passkey account the auth origin remembers) and separates
+Disconnect / Forget / Revoke. Disconnect clears every active
+surface. Revoke confirms first, then signs KeyRemove and
 verifies removal on the node. WalletConnect needs your own projectId. By default the SDK loads
 the WalletConnect Ethereum provider from a pinned CDN ESM build;
 apps with a strict CSP should bundle it and pass
@@ -576,7 +585,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-pib6iZvkuynGNZXOAyfummMrrhsqXeYdImby79IDL9gY01JXjjKP9QZRcSnKEPM0" crossorigin="anonymous"></script>
+            integrity="sha384-T4liC0OsKOYbfXUu1/wh1hgGoit+AEw6zXC/GuydcIL1+LsW2fbXhHbMD1qhR99P" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

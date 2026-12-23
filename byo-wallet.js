@@ -33,6 +33,7 @@
   const shortAddr = a => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
   const sessionKey = app => "hyperpass-byo-session:" + app;
   const pendingKey = app => "hyperpass-byo-pending:" + app;
+  const rememberedKey = app => "hyperpass-byo-remembered:" + app;
 
   function plainError(e, fallback) {
     const code = e && e.code, msg = String((e && e.message) || e || "");
@@ -90,6 +91,44 @@
       if (sess) localStorage.setItem(sessionKey(app), JSON.stringify(sess));
       else localStorage.removeItem(sessionKey(app));
     } catch (e) {}
+  }
+  // Remembered wallet identity is separate from the active session.
+  // Disconnect ends the session but keeps this row (and the scoped
+  // signer) so the chooser can offer Continue as <name> via wallet
+  // and reconnect silently while the KEY_ADD signer is live. Forget
+  // deletes row + signer; Revoke deletes signer + permission on the
+  // network but keeps the row, so reconnect asks the wallet again.
+  // No passkey is created at any point in the wallet flow.
+  function readRemembered(app) {
+    try {
+      const list = JSON.parse(localStorage.getItem(
+        rememberedKey(app)) || "[]");
+      return Array.isArray(list) ? list.filter(x => x && x.fid &&
+        x.custody) : [];
+    } catch (e) { return []; }
+  }
+  function writeRemembered(app, list) {
+    try {
+      if (list && list.length) localStorage.setItem(
+        rememberedKey(app), JSON.stringify(list.slice(0, 8)));
+      else localStorage.removeItem(rememberedKey(app));
+    } catch (e) {}
+  }
+  function rememberWallet(sess, patch) {
+    if (!sess || !sess.app || !sess.fid || !sess.custody) return;
+    const list = readRemembered(sess.app).filter(x =>
+      !(String(x.fid) === String(sess.fid) &&
+        String(x.custody).toLowerCase() ===
+          String(sess.custody).toLowerCase()));
+    list.unshift({ app: sess.app, fid: String(sess.fid),
+      custody: String(sess.custody).toLowerCase(),
+      name: sess.displayName || sess.name || null,
+      displayName: sess.displayName || sess.name || null,
+      handle: sess.handle || null, pfp: sess.pfp || null,
+      scopes: sess.scopes || [], expiresAt: sess.expiresAt || 0,
+      signerPub: sess.signerPub || null, wallet: sess.wallet || null,
+      lastUsedAt: Date.now(), ...(patch || {}) });
+    writeRemembered(sess.app, list);
   }
   function readPending(app) {
     try { return JSON.parse(sessionStorage.getItem(pendingKey(app)) || "null"); }
@@ -542,7 +581,21 @@
       catch (e) { candidates.push({ address, error: e }); }
     }
     let chosen = candidates.find(c => c.found && c.found.fid);
-    if (candidates.length > 1)
+    if (opts.expectedCustody) {
+      // Chooser row tap already selected the account. Never prompt
+      // signing for a different shared account behind that choice.
+      chosen = candidates.find(c =>
+        c.address === String(opts.expectedCustody).toLowerCase() &&
+        c.found && c.found.fid &&
+        (!opts.expectedFid ||
+          String(c.found.fid) === String(opts.expectedFid)));
+      if (!chosen)
+        throw new Error("Connect the custody wallet (" +
+          shortAddr(String(opts.expectedCustody).toLowerCase()) +
+          ") for FID " + (opts.expectedFid || "?") +
+          ", or go back and tap Use my wallet to choose another " +
+          "account. Nothing was approved.");
+    } else if (candidates.length > 1)
       chosen = await ui.pickAccount(candidates, opts.appName || app);
     if (!chosen) {
       const first = candidates[0] || {};
@@ -683,10 +736,14 @@
     const previous = readSession(app);
     writeSession(app, sess);
     writePending(app, null);
-    // Account/wallet switch or wider-scope re-grant: the old local
-    // signer must never sign again for this app. Renew keeps it
-    // only long enough to revoke it onchain with the wallet.
+    rememberWallet(sess);
+    // Wider-scope re-grant for the same ID replaces its signer.
+    // Switching to a different wallet ID keeps the previous guest
+    // pass remembered (inactive) so switch-back can reconnect
+    // silently; only Forget/Revoke deletes that signer. Renew
+    // keeps the old signer only long enough to revoke it onchain.
     if (previous && previous.signerPub !== sess.signerPub &&
+        String(previous.fid) === String(sess.fid) &&
         !opts.keepOldSigner)
       await deleteSigner(app, previous.fid, previous.signerPub);
     return sess;
@@ -724,6 +781,11 @@
           (!hit || (hit.expiresAt &&
             hit.expiresAt * 1000 <= Date.now()))) {
         await deleteSigner(app, rec.fid, rec.pub);
+        const rem = readRemembered(app).find(x =>
+          String(x.fid) === String(rec.fid));
+        if (rem && rem.signerPub === rec.pub)
+          rememberWallet({ ...rem, app }, { signerPub: null,
+            expiresAt: 0, lastUsedAt: rem.lastUsedAt || Date.now() });
         continue;
       }
       const effective = scopes.filter(scope =>
@@ -754,6 +816,7 @@
           handle: profile.username || null,
           pfp: profile.pfp || null, profile };
         writeSession(app, covering);
+        rememberWallet(covering);
       }
     }
     return { covering, existingScopes: [...existingScopes] };
@@ -962,7 +1025,10 @@
     if (!opts.forceRenew && !opts.forceSwitch) {
       const sess = initialSess;
       let state = null;
-      if (sess && sess.expiresAt > Date.now() &&
+      if (opts.expectedFid && opts.expectedCustody)
+        state = await existingSignerState(opts.app, opts.expectedFid,
+          opts.expectedCustody, scopes, cfg);
+      else if (sess && sess.expiresAt > Date.now() &&
           scopesCovered(sess.scopes, scopes))
         state = await existingSignerState(opts.app, sess.fid,
           sess.custody, scopes, cfg);
@@ -1068,6 +1134,8 @@
       await deleteSigner(opts.app, sess.fid, sess.signerPub);
       writeSession(opts.app, null);
       writePending(opts.app, null);
+      rememberWallet(sess, { signerPub: null, expiresAt: 0,
+        lastUsedAt: Date.now() });
       ui.close();
       return { revoked: true, fid: sess.fid };
     } catch (e) { ui.close(); throw plainError(e, "Revoke failed."); }
@@ -1150,15 +1218,38 @@
   window.HyperpassBYO = { connectWallet, revokeWalletSigner,
     renewWalletSigner, walletRequest,
     walletSession: app => readSession(app || location.hostname),
+    rememberedWalletAccounts: app =>
+      readRemembered(app || location.hostname),
+    // Disconnect = end active session only. Remembered identity +
+    // scoped signer stay for one-tap silent reconnect from the
+    // chooser. Forget (below) and Revoke are the explicit deletes.
     disconnectWallet: async (app, knownSess) => {
       app = app || location.hostname;
       const sess = readSession(app) || knownSess;
       const pending = readPending(app);
-      if (sess) await deleteSigner(app, sess.fid, sess.signerPub);
+      if (sess) rememberWallet({ ...sess, app });
       if (pending) await deleteSigner(app, "pending",
         pending.signerPub);
       writeSession(app, null);
       writePending(app, null);
+    },
+    forgetWallet: async (app, knownSess) => {
+      app = app || location.hostname;
+      const sess = readSession(app) || knownSess;
+      const fid = sess && sess.fid;
+      const records = (await listSigners()).filter(rec => rec &&
+        rec.app === app && fid && String(rec.fid) === String(fid));
+      for (const rec of records)
+        await deleteSigner(app, rec.fid, rec.pub);
+      if (sess && sess.signerPub)
+        await deleteSigner(app, sess.fid, sess.signerPub);
+      writeRemembered(app, readRemembered(app).filter(x =>
+        !fid || String(x.fid) !== String(fid)));
+      if (!sess || !readSession(app) ||
+          String(readSession(app).fid) === String(fid))
+        writeSession(app, null);
+      writePending(app, null);
+      return { forgotten: true, fid: fid || null };
     },
     discoverInjected, _internals: { readPending, loadSigner, listSigners, makeNode } };
 })();

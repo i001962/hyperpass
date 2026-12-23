@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "453f010ea916f7021851cd5500e558f4cbf9530595e290fcecce105a21d32f24";
+  let authHash = "b019bf12ef1cee5ecaa008720eaade6048cf2198e145e9914020d4a5f88b5040";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -614,6 +614,41 @@
     const after = reconcileIdentity();
     if (before !== (after && String(after.fid))) emitChange();
   });
+  // Remembered wallet accounts live in the app origin (signer +
+  // identity), while the chooser lives on the Hyperpass origin and
+  // cannot read app storage. The SDK passes display metadata with
+  // the sign-in request; the auth page renders Continue rows and
+  // hands the chosen FID/custody back. Silent reuse still verifies
+  // the local signer + node KEY_ADD before trusting the row.
+  function rememberedWalletAccounts(app) {
+    const out = [], seen = new Set();
+    const add = x => {
+      if (!x || !x.fid || !x.custody) return;
+      const key = String(x.fid) + "|" +
+        String(x.custody).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ fid: String(x.fid),
+        custody: String(x.custody).toLowerCase(),
+        name: x.displayName || x.name || null,
+        handle: x.handle || null, pfp: x.pfp || null,
+        scopes: Array.isArray(x.scopes) ? x.scopes : [],
+        expiresAt: x.expiresAt || 0,
+        lastUsedAt: x.lastUsedAt || x.connectedAt || 0,
+        walletName: (x.wallet && x.wallet.name) || null });
+    };
+    try {
+      const list = JSON.parse(localStorage.getItem(
+        "hyperpass-byo-remembered:" + app) || "[]");
+      if (Array.isArray(list)) list.forEach(add);
+    } catch (e) {}
+    // Migration: a live wallet session from before remembered rows
+    // existed still becomes a chooser row after disconnect.
+    try { add(JSON.parse(localStorage.getItem(
+      "hyperpass-byo-session:" + app) || "null")); } catch (e) {}
+    return out.sort((a, b) =>
+      (b.lastUsedAt || 0) - (a.lastUsedAt || 0)).slice(0, 8);
+  }
   // Settings for a wallet guest pass lives in the app origin, where
   // the signer and wallet session are. Opening the auth-origin
   // account panel instead showed whichever passkey account that
@@ -669,9 +704,14 @@
         "until " + esc(until) + ". This browser holds a scoped " +
         "signer only: no passkey, no encrypted backup, no custody " +
         "key.</p>" : "") +
-      "<p style=\"margin:0 0 16px;opacity:.8\">Profile, backup, " +
+      "<p style=\"margin:0 0 8px;opacity:.8\">Profile, backup, " +
         "and recovery settings need full access for this same ID. " +
-        "Switch account to use a passkey instead.</p>" +
+        "Switch account to use a passkey instead. No passkey is " +
+        "needed for this wallet guest pass.</p>" +
+      "<p style=\"margin:0 0 16px;opacity:.8\">Disconnect keeps " +
+        "this guest pass on this device for one-tap reconnect. " +
+        "Forget removes it here. Revoke removes the permission " +
+        "on the network.</p>" +
       "<p id=\"hp-wallet-settings-status\" role=\"status\" " +
         "style=\"margin:0 0 8px\"></p>";
     const mk = (id, label, primary) => {
@@ -720,6 +760,12 @@
       busy(async () => {
         close();
         await window.Hyperpass.disconnect(sess.app);
+      });
+    mk("hp-wallet-forget", "Forget this account on this device")
+      .onclick = () => busy(async () => {
+        await window.Hyperpass.forgetWallet(sess.app,
+          { session: sess });
+        close();
       });
     mk("hp-wallet-close", "Close").onclick = close;
     overlay.onclick = e => { if (e.target === overlay) close(); };
@@ -1053,9 +1099,12 @@
       const wallets = walletCandidates(null);
       const walletApps = [...new Set(wallets.map(w => w.app)
         .concat(app || (sess && sess.app) || []))];
-      // Remove every identity jar before emitting: emitChange reads
-      // session(), and arbitration would resurrect a wallet session
-      // that cleanup had not reached yet.
+      // Remove every active identity jar before emitting:
+      // emitChange reads session(), and arbitration would resurrect
+      // a wallet session that cleanup had not reached yet.
+      // Remembered wallet identity + scoped signer intentionally
+      // stay: disconnect is not forget/revoke, and the chooser
+      // offers Continue via wallet with silent reconnect.
       memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
       try {
         localStorage.removeItem(SESSION_KEY);
@@ -1123,6 +1172,27 @@
           "hyperpass-byo-session:" + app); } catch (err) {}
       }
       clearWalletIdentity(app, opts && opts.silent);
+    },
+    rememberedWalletAccounts(app) {
+      return rememberedWalletAccounts(app || location.hostname);
+    },
+    // Explicit delete: remembered row + local signer + session.
+    // Distinct from Disconnect (session only) and Revoke (wallet
+    // signs KeyRemove, row stays for re-approval).
+    async forgetWallet(app, opts) {
+      app = app || location.hostname;
+      const sess = (opts && opts.session) ||
+        window.Hyperpass.walletSession(app);
+      const byo = await loadByo();
+      const out = await byo.forgetWallet(app, sess);
+      clearWalletIdentity(app, opts && opts.silent);
+      if (!sess || (memoryIdentity &&
+          String(memoryIdentity.fid) === String(sess.fid))) {
+        memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
+        try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+        if (!(opts && opts.silent)) emitChange();
+      }
+      return out;
     },
     // opts.prompt: "select_account" existing sign-in,
     // "switch_account" chooser (existing accounts + create
@@ -1242,14 +1312,25 @@
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
         placement: (opts && opts.placement) || null,
+        rememberedWalletAccounts: rememberedWalletAccounts(app0),
+        activeIdentity: (() => { const a = reconcileIdentity(app0);
+          return a ? { fid: String(a.fid), byo: !!a.byo,
+            connectedAt: a.connectedAt || 0 } : null; })(),
         prompt: (opts && opts.prompt) || null });
       if (identity && identity.byoWallet) {
+        const remembered = identity.rememberedWallet || null;
         const walletIdentity = await window.Hyperpass.connectWallet({
           app: app0, appName: callerDisplayName(opts),
           icon: (opts && (opts.icon || opts.logo)) || null,
           scopes: scopes0.length ? scopes0 : undefined,
           durationDays: opts.durationDays,
-          forceSwitch: opts.prompt === "switch_account",
+          // A remembered-row tap already selected the account:
+          // silent reuse if its signer is live, wallet re-approval
+          // only if deleted/expired/revoked. The generic wallet
+          // door in a switch chooser still forces account choice.
+          expectedFid: remembered && remembered.fid,
+          expectedCustody: remembered && remembered.custody,
+          forceSwitch: opts.prompt === "switch_account" && !remembered,
           walletConnect: opts.walletConnect });
         if (opts.pendingAction) {
           const result = await window.Hyperpass.walletRequest(
@@ -1258,9 +1339,10 @@
         }
         return walletIdentity;
       }
-      // Passkey/full-access or another passkey account supersedes a
-      // wallet guest pass for this app: delete its local signer and
-      // session so silent reuse can never resurrect the old account.
+      // Passkey/full-access supersedes the active wallet session
+      // for this app. Remembered wallet identity + signer stay
+      // inactive for explicit switch-back; arbitration by connect
+      // time prevents stale resurrection.
       if (window.Hyperpass.walletSession(app0))
         await window.Hyperpass.disconnectWallet(app0, { silent: true });
       memoryIdentity = identity; memoryOrigin = origin;

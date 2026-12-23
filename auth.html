@@ -187,7 +187,7 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <button id="seedPhraseDoor" class="quiet">I have a seed phrase</button>
 <p id="seedPhraseDoorNote">Bring an existing FID into Hyperpass. We check it first and show the account before anything is saved.</p>
 <button id="walletDoor" class="quiet">Use my wallet</button>
-<p id="walletDoorNote">Existing ID in MetaMask or WalletConnect. No seed phrase here; your wallet approves a scoped guest pass for this app.</p>
+<p id="walletDoorNote">No passkey needed. Existing ID in MetaMask or WalletConnect; your wallet approves a scoped guest pass for this app.</p>
 <p id="startHint"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -602,7 +602,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-2113";
+const APP_VERSION = "v2026.12.23-0829";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -656,13 +656,47 @@ try { $("version").textContent = APP_VERSION; } catch (e) {}
 const log = m => { $("log").textContent += m + "\n"; };
 const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
 function knownAccounts() { try { return JSON.parse(localStorage.getItem("hp-accounts") || "[]"); } catch (e) { return []; } }
-function rememberAccount(r) {
+function rememberAccount(r, touch) {
   if (!r || !r.custody || (!r.credentialId && !r.guest)) return;
-  const list = knownAccounts().filter(a => a.custody !== r.custody);
+  const before = knownAccounts();
+  const existing = before.find(a => a.custody === r.custody);
+  const list = before.filter(a => a.custody !== r.custody);
+  // Recency orders the chooser against remembered wallet rows.
+  // Re-rendering the same top account must not fake fresh use.
+  const at = touch || !existing || before[0].custody !== r.custody
+    ? Date.now() : (existing.at || 0);
   list.unshift({ fid: r.fid || null, custody: r.custody,
     credentialId: r.credentialId || null, guest: !!r.guest && !r.credentialId,
-    siteName: r.siteName || null, siteDerivation: r.siteDerivation || null });
+    siteName: r.siteName || null, siteDerivation: r.siteDerivation || null,
+    at });
   try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
+}
+// Remembered wallet rows arrive from the SDK (app origin owns the
+// signer + identity; this origin cannot read that storage). Display
+// metadata only: tapping a row hands FID/custody back to the SDK,
+// which verifies the local signer + node KEY_ADD before silent
+// reuse, or asks that custody wallet to re-approve. No passkey is
+// created before or after wallet permission.
+function rememberedWalletAccounts() {
+  const raw = sdkReq && Array.isArray(sdkReq.rememberedWalletAccounts)
+    ? sdkReq.rememberedWalletAccounts : [];
+  const seen = new Set(), out = [];
+  for (const x of raw.slice(0, 8)) {
+    if (!x || !/^\d+$/.test(String(x.fid || "")) ||
+        !/^0x[0-9a-fA-F]{40}$/.test(String(x.custody || ""))) continue;
+    const key = String(x.fid) + "|" + String(x.custody).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ fid: String(x.fid),
+      custody: String(x.custody).toLowerCase(),
+      name: typeof x.name === "string" ? x.name.slice(0, 80) : null,
+      handle: typeof x.handle === "string" ? x.handle.slice(0, 80) : null,
+      pfp: typeof x.pfp === "string" && /^https:\/\//.test(x.pfp)
+        ? x.pfp.slice(0, 512) : null,
+      expiresAt: Number(x.expiresAt) || 0,
+      lastUsedAt: Number(x.lastUsedAt) || 0 });
+  }
+  return out.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
 const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
 // WebAuthn Signal API, narrow slice only. The user handle is the
@@ -2405,6 +2439,19 @@ async function handleSdkReqInner() {
     showPanel("stepStart"); showStep(); sdkReady();
     return;
   }
+  if (sdkReq.type === "identity.read" && !sdkReq.prompt &&
+      (!session || !session.fid) && rememberedWalletAccounts().length &&
+      !(Array.isArray(sdkReq.scopes) &&
+        sdkReq.scopes.includes("site.publish"))) {
+    // Disconnected wallet guest pass: show the chooser with its
+    // Continue row instead of resurrecting it silently or hiding
+    // it behind Use my wallet. Explicit tap reconnects.
+    if (SDK_SILENT) return sdkReply(null, "consent-required");
+    selectChooser = true;
+    sdkStage = "account-options";
+    showPanel("stepStart"); showStep(); sdkReady();
+    return;
+  }
   if ((!session || !session.fid) &&
       !(SDK_IFRAME && (sdkReq.sealedAppSigner || sdkReq.sealedSiteLeaf))) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
@@ -3125,7 +3172,8 @@ function showStep() {
   // a separate Pick passkey button would duplicate them. With no
   // known account, Use existing opens the passkey picker.
   $("unlock").style.display =
-    choosingAny && accounts.length ? "none" : "block";
+    choosingAny && (accounts.length ||
+      rememberedWalletAccounts().length) ? "none" : "block";
   $("unlock").textContent = pairingRecovery ? "Try synced passkey again"
     : choosing ? "This is my device"
     : creating || !known || otherKnown
@@ -3162,6 +3210,8 @@ function showStep() {
     !$("otherWays").open;
   $("walletDoor").style.display = walletDoor ? "" : "none";
   $("walletDoorNote").style.display = walletDoor ? "" : "none";
+  $("walletDoor").textContent = rememberedWalletAccounts().length
+    ? "Use a different wallet" : "Use my wallet";
   // Bring-my-ID is one guest-pass state with two approvers: another
   // device, or the custody wallet. Wallet option lives inside
   // Can't-use-passkey and on the waiting receiver panel, so a user
@@ -5122,37 +5172,57 @@ function renderAccountSwitch() {
   const choosingAny = switchChooser || selectChooser;
   box.innerHTML = "";
   if (!choosingAny || (wantsCreate() && !createdInFlow)) return;
-  // Signed-in account first and primary: Continue as <name>.
-  // Other known accounts are selectable rows. Create is the only
-  // other door; recovery and another device live in Other ways.
-  const accounts = knownAccounts().slice().sort((x, y) =>
-    ((session && y.custody === session.custody) ? 1 : 0) -
-    ((session && x.custody === session.custody) ? 1 : 0));
-  fetchAccountProfiles(accounts);
-  accounts.forEach((a, i) => {
-    const name = accountName(a);
+  // One chooser, every remembered way back in: passkey/full-access
+  // accounts and wallet guest passes, active identity first, then
+  // most recently used. Wallet rows are Guest pass via wallet; no
+  // passkey creation is needed before or after wallet permission.
+  const passkeys = knownAccounts().map(a => ({ kind: "passkey", a,
+    at: a.at || 0,
+    active: !!(session && a.custody === session.custody) }));
+  const wallets = rememberedWalletAccounts().map(w => ({
+    kind: "wallet", w, at: w.lastUsedAt || 0,
+    active: !!(sdkReq && sdkReq.activeIdentity &&
+      sdkReq.activeIdentity.byo &&
+      String(sdkReq.activeIdentity.fid) === String(w.fid)) }));
+  const entries = [...passkeys, ...wallets].sort((x, y) =>
+    (y.active ? 1 : 0) - (x.active ? 1 : 0) || y.at - x.at);
+  fetchAccountProfiles(passkeys.map(x => x.a));
+  entries.forEach((entry, i) => {
+    const isWallet = entry.kind === "wallet";
+    const a = isWallet ? entry.w : entry.a;
     const pr = a.fid ? cachedProfile(a.fid) : null;
+    const name = isWallet
+      ? (a.name || (pr && (pr.display || pr.username)) || "Hypersnap ID")
+      : accountName(a);
+    const pfp = isWallet ? (a.pfp || (pr && pr.pfp)) : (pr && pr.pfp);
     const b = document.createElement("button");
     b.className = "acctRow" + (i === 0 ? "" : " secondary");
+    if (isWallet) b.dataset.walletFid = a.fid;
     const av = document.createElement("span"); av.className = "acctAvatar";
-    if (pr && pr.pfp) {
+    if (pfp) {
       const img = document.createElement("img");
-      img.src = pr.pfp; img.alt = "";
+      img.src = pfp; img.alt = "";
       img.onerror = () => { av.textContent = name.slice(0, 1).toUpperCase(); };
       av.appendChild(img);
     } else av.textContent = name.slice(0, 1).toUpperCase();
     const meta = document.createElement("span"); meta.className = "acctMeta";
     const nm = document.createElement("span"); nm.className = "acctName";
-    nm.textContent = (i === 0 ? "Continue as " : "") + name;
+    nm.textContent = (i === 0 ? "Continue as " : "") + name +
+      (isWallet ? " via wallet" : "");
     const fd = document.createElement("span"); fd.className = "acctFid";
     // No profile/site URL in the chooser row: a k51 address is long,
-    // unrecognizable, and overflowed the row. Name + FID identify
-    // the account; the link lives in Settings.
+    // unrecognizable, and overflowed the row. Name + FID + access
+    // level identify the account; the link lives in Settings.
     fd.textContent = (a.fid ? "FID " + a.fid : "Not registered yet") +
-      (a.guest ? " · Guest pass" : "");
+      (isWallet ? " · Guest pass via wallet" +
+        (!a.expiresAt || a.expiresAt <= Date.now()
+          ? " · wallet approval needed" : "")
+        : a.guest ? " · Guest pass" : "");
     meta.append(nm, fd);
     b.append(av, meta);
     b.onclick = async () => {
+      if (isWallet) { startWalletGuestPass(a); return; }
+      rememberAccount(a, true);
       log("switching account to FID " + (a.fid || "?"));
       switchChooser = false;
       if (selectChooser) { selectChooserDone = true; selectChooser = false;
@@ -5385,7 +5455,7 @@ function openSeedImport() {
   setTimeout(() => $("seedPhrase").focus({ preventScroll: true }), 250);
 }
 $("seedPhraseDoor").onclick = openSeedImport;
-function startWalletGuestPass() {
+function startWalletGuestPass(remembered) {
   if (!sdkReq) return;
   // Hand back to the SDK in the app origin: it generates the
   // non-extractable signer there, shows account select before any
@@ -5393,9 +5463,11 @@ function startWalletGuestPass() {
   // with scopes + duration. Custody, seed phrase and encrypted
   // backup never enter Hyperpass or the app.
   sdkReply({ byoWallet: true, app: sdkReq.app,
+    rememberedWallet: remembered ? { fid: remembered.fid,
+      custody: remembered.custody } : null,
     scopes: Array.isArray(sdkReq.scopes) ? sdkReq.scopes : [] });
 }
-$("walletDoor").onclick = startWalletGuestPass;
+$("walletDoor").onclick = () => startWalletGuestPass(null);
 $("haveWallet").onclick = () => {
   $("otherWays").open = false;
   startWalletGuestPass();
