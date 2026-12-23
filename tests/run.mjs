@@ -3092,6 +3092,48 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     state.directSubmits.length === submitsLoop2,
     JSON.stringify(fourth));
   if (!fourth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  // Grants + app leaf lost, but the live app signer record (created
+  // only after consent, bound app+origin+custody) is still in auth
+  // IndexedDB and live on node. That record is the consent proof:
+  // reconnect must heal grants silently, never re-ask permissions
+  // or mint a duplicate KEY_ADD signer.
+  await pL.evaluate(() => {
+    localStorage.removeItem("hp-grants");
+    localStorage.removeItem("hyperpass-session");
+  });
+  // Reload drops the SDK in-memory identity/leaf too, so only the
+  // auth-origin signer record can prove the prior consent.
+  await pL.reload({ waitUntil: "load" });
+  await pL.waitForTimeout(500);
+  await pL.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    localStorage.removeItem("hp-grants");
+    localStorage.removeItem("hyperpass-session");
+  });
+  const submitsLoopHeal = state.directSubmits.length;
+  await startConnect(["cast.publish", "reaction.like"], "select_account");
+  let choseHeal = false;
+  for (let i = 0; i < 75 && !choseHeal; i++) {
+    const f = await loopFrame();
+    if (f) choseHeal = await f.evaluate(() => {
+      const b = [...document.querySelectorAll("#stepStart button")]
+        .find(x => x.offsetParent !== null &&
+          /Continue as/.test(x.textContent.trim()));
+      if (!b) return false;
+      b.click(); return true;
+    }).catch(() => false);
+    if (!choseHeal) await pL.waitForTimeout(200);
+  }
+  const healed = await watchConnect(8000);
+  check("live signer record heals grants, no consent/KEY_ADD re-ask",
+    choseHeal && healed.done && healed.result &&
+    String(healed.result.fid) === "4294967999" &&
+    !healed.rows.length &&
+    state.directSubmits.length === submitsLoopHeal,
+    "chose=" + choseHeal + " " + JSON.stringify(healed) + " submits=" +
+      (state.directSubmits.length - submitsLoopHeal));
+  if (!healed.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
   // Private-window prompt path (FID 459 report): chooser first,
   // passkey unlock with no grants/session/device signer in the
   // partitioned jar. Existing sealed permission must then finish
@@ -3904,6 +3946,53 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.screenshot({ path: process.env.HOME +
     "/workspace/your_files/croptop-extensions/hyperpass-prf-recovery-mobile.png" });
   await ctxP.close();
+}
+
+{ // Video flow: passkey prompt fired before account select. Cold
+  // select_account connect must render the account chooser first
+  // with zero WebAuthn calls; passkey only after the explicit tap.
+  const ctxV = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const pV = await ctxV.newPage();
+  pV.on("pageerror", e => { console.log("PAGEERROR video", e.message); failures++; });
+  await pV.addInitScript(() => {
+    window.__credGetCalls = 0;
+    const orig = navigator.credentials.get.bind(navigator.credentials);
+    Object.defineProperty(navigator.credentials, "get", {
+      configurable: true,
+      value: (...a) => { window.__credGetCalls++; return orig(...a); } });
+    localStorage.setItem("hp-accounts", JSON.stringify([
+      { fid: 4294967451, custody: "0x" + "11".repeat(20),
+        credentialId: "video-cred", guest: false }]));
+    localStorage.setItem("hp-profiles", JSON.stringify({
+      "4294967451": { display: "PublicProof" } }));
+  });
+  const req = Buffer.from(JSON.stringify({
+    type: "identity.read", id: "video1", app: "your-site",
+    appName: "Banny Fan Club", scopes: ["cast.publish", "reaction.like"],
+    prompt: "select_account" })).toString("base64url");
+  await pV.goto(base + "/auth#sdk=" + req, { waitUntil: "load" });
+  await pV.waitForTimeout(1200);
+  const cold = await pV.evaluate(() => ({
+    credGetCalls: window.__credGetCalls,
+    headline: document.getElementById("authHeadline").textContent,
+    rows: [...document.querySelectorAll("#accountSwitch .acctRow")]
+      .filter(b => b.offsetParent !== null)
+      .map(b => b.textContent.replace(/\s+/g, " ").trim()),
+    primary: (() => { const b = document.querySelector(
+      "#accountSwitch .acctRow");
+      return !!b && !b.classList.contains("secondary"); })(),
+    consentVisible: document.getElementById("confirmBox").style.display !== "none" &&
+      document.getElementById("confirmBox").offsetParent !== null,
+  }));
+  check("cold select: account select before any passkey prompt",
+    cold.credGetCalls === 0 && cold.primary &&
+    cold.rows.some(r => r.includes("Continue as PublicProof")) &&
+    cold.headline === "Continue to Banny Fan Club" && !cold.consentVisible,
+    JSON.stringify(cold));
+  await pV.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-video-flow/account-select-mobile.png" });
+  await ctxV.close();
 }
 
 await browser.close();

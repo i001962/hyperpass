@@ -596,7 +596,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1641";
+const APP_VERSION = "v2026.12.22-1655";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -2471,6 +2471,33 @@ async function handleSdkReqInner() {
         signerState = "unknown"; cachedLive = true;
         log("signer liveness check failed, reusing cached signer");
       }
+    }
+    // A live app signer record is itself prior-consent proof: it is
+    // created only after consent, bound to this custody + app +
+    // proven origin + scopes, and just verified live on node (or
+    // trusted unexpired when the node read failed). If the grants
+    // jar was lost (partitioned storage, cleared site data) heal
+    // identity + scope grants from it instead of re-asking
+    // permissions the user already gave and minting a duplicate
+    // KEY_ADD. Revoked signers never reach here: liveness failed
+    // and the record was deleted above.
+    if (cachedLive && cachedSigner && !guestCan &&
+        hsScopesReq.length &&
+        hsScopesReq.every(x => (cachedSigner.scopes || []).includes(x))) {
+      try {
+        const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+        let healed = false;
+        for (const scope of ["identity.read", ...hsScopesReq]) {
+          const k = sdkGrantKey(app, scope);
+          if (!(grants[k] > Date.now())) {
+            grants[k] = cachedSigner.exp; healed = true;
+          }
+        }
+        if (healed) {
+          localStorage.setItem("hp-grants", JSON.stringify(grants));
+          log("healed grants from live app signer for " + app);
+        }
+      } catch (e) {}
     }
     // Consent is owed when sign-in is new here, any requested scope is
     // not already granted, or the signer behind a prior grant was
@@ -7630,12 +7657,13 @@ if (location.hash.startsWith("#pair=") ||
   handleSdkReq();
 })();
 showStep();
-if (sdkReq && sdkReq.type === "identity.read" && !session && !wantsCreate()) {
-  for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display="none"; }
-  setTimeout(() => unlockWithPasskey().catch(() => {
-    for (const id of ["create","otherWays"]) { const el=$(id); if (el) el.style.display=""; }
-  }), 50);
-}
+// Account select before passkey, always. A cold identity request
+// used to auto-fire the passkey picker 50ms after load, before the
+// chooser rendered: the picker could unlock a different account
+// than the one the user meant, then account select and a fresh
+// permissions ask followed for that wrong custody. The chooser is
+// the one primary state; passkey runs only on the explicit tap
+// (Continue as / This is my device / Use my Hypersnap ID).
 log(load() ? "encrypted backup found. Unlock to continue." : "no encrypted backup yet. Create a passkey to start.");
 if (!ORIGIN_OK) originGuard();
 if (location.hash.includes("account=1")) sdkReady();
