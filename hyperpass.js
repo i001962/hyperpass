@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "b019bf12ef1cee5ecaa008720eaade6048cf2198e145e9914020d4a5f88b5040";
+  let authHash = "03b1537dfe72b7e0ecfd128484b735a167a352257bc71dfc239c5bba3c7f817a";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -1330,7 +1330,9 @@
           // door in a switch chooser still forces account choice.
           expectedFid: remembered && remembered.fid,
           expectedCustody: remembered && remembered.custody,
-          forceSwitch: opts.prompt === "switch_account" && !remembered,
+          forceSwitch: !remembered &&
+            (opts.prompt === "switch_account" ||
+              identity.walletIntent === "different"),
           walletConnect: opts.walletConnect });
         if (opts.pendingAction) {
           const result = await window.Hyperpass.walletRequest(

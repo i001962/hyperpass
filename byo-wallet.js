@@ -269,6 +269,14 @@
             scopes: (x.scopes || []).map(sc =>
               typeof sc === "number" ? sc : TYPE_NUM[sc]).filter(Boolean) })) };
       },
+      async custodyForFid(fid) {
+        try {
+          const j = await json("/v2/farcaster/user?fid=" +
+            encodeURIComponent(fid));
+          const c = j && j.user && j.user.custody_address;
+          return c ? String(c).toLowerCase() : null;
+        } catch (e) { return null; }
+      },
       async profile(fid) {
         const j = await json("/v1/userDataByFid?fid=" + encodeURIComponent(fid));
         const names = { USER_DATA_TYPE_PFP: "pfp",
@@ -580,6 +588,15 @@
         found: await node.fidForCustody(address) }); }
       catch (e) { candidates.push({ address, error: e }); }
     }
+    // Label accounts whose guest pass already lives in this
+    // browser for this app: picking one needs no approval at all.
+    const localRecs = await listSigners();
+    for (const c of candidates) {
+      c.reusable = !!(c.found && c.found.fid && localRecs.some(rec =>
+        rec && rec.app === app &&
+        String(rec.fid) === String(c.found.fid) && rec.privateKey &&
+        rec.exp > Date.now() && scopesCovered(rec.scopes, scopes)));
+    }
     let chosen = candidates.find(c => c.found && c.found.fid);
     if (opts.expectedCustody) {
       // Chooser row tap already selected the account. Never prompt
@@ -595,8 +612,14 @@
           ") for FID " + (opts.expectedFid || "?") +
           ", or go back and tap Use my wallet to choose another " +
           "account. Nothing was approved.");
-    } else if (candidates.length > 1)
-      chosen = await ui.pickAccount(candidates, opts.appName || app);
+    } else if (candidates.length > 1) {
+      const reusable = candidates.filter(c => c.reusable);
+      // Generic wallet door + exactly one reusable guest pass:
+      // no account picker, no consent, no wallet signing.
+      if (reusable.length === 1 && !opts.forceSwitch)
+        chosen = reusable[0];
+      else chosen = await ui.pickAccount(candidates, opts.appName || app);
+    }
     if (!chosen) {
       const first = candidates[0] || {};
       if (first.error) throw first.error;
@@ -627,8 +650,12 @@
 
     const existingState = await existingSignerState(app, found.fid,
       custody, scopes, cfg);
-    if (existingState.covering && !opts.forceRenew &&
-        !opts.forceSwitch) {
+    // forceSwitch means "let me choose the account", never "mint a
+    // new signer". A chosen account with a live covering guest
+    // pass for this app/browser reconnects silently: no consent,
+    // no wallet signing, no duplicate KEY_ADD. Only forceRenew
+    // (explicit renew) mints fresh.
+    if (existingState.covering && !opts.forceRenew) {
       await deleteSigner(app, "pending", pending.signerPub);
       writePending(app, null);
       return existingState.covering;
@@ -636,7 +663,9 @@
     const consent = await ui.consent({ ...pending, scopes, ttl,
       appName: opts.appName || app, legacy: found.legacy,
       displayName: found.displayName, username: found.username,
-      existingScopes: existingState.existingScopes });
+      existingScopes: existingState.existingScopes,
+      reason: consentReason(app, found.fid, existingState,
+        opts.appName || app) });
     if (!consent) throw new Error("cancelled");
     ui.check();
     if (consent.days) {
@@ -799,8 +828,10 @@
         let profile = {};
         try { profile = await node.profile(fid); } catch (e) {}
         const previous = readSession(app);
+        const resolvedCustody = custody || rec.custody ||
+          await node.custodyForFid(fid);
         covering = { app, fid: String(fid),
-          custody: custody || rec.custody ||
+          custody: resolvedCustody ||
             (previous && String(previous.fid) === String(fid)
               ? previous.custody : null),
           signerPub: rec.pub,
@@ -817,9 +848,37 @@
           pfp: profile.pfp || null, profile };
         writeSession(app, covering);
         rememberWallet(covering);
+        // Heal older signer records that predate custody/scopes
+        // metadata so future silent reuse finds them directly.
+        if (!rec.custody || rec.exp !== expiresAt)
+          await saveSigner({ ...rec, custody: covering.custody,
+            scopes: covering.scopes, exp: expiresAt });
       }
     }
     return { covering, existingScopes: [...existingScopes] };
+  }
+
+  // Why approval is being asked again, in plain words. A guest
+  // pass is bound to one app id in one browser origin: the signer
+  // private key lives in that origin's IndexedDB, so a permission
+  // approved in another app/browser cannot be reused here, and an
+  // older disconnect (before remembered rows) deleted the signer.
+  function consentReason(app, fid, existingState, appName) {
+    if (existingState.existingScopes.length)
+      return "Some of these are already allowed in this browser. " +
+        "Only the new permission needs approval.";
+    const rem = readRemembered(app).find(x =>
+      String(x.fid) === String(fid));
+    if (rem && (!rem.signerPub || !rem.expiresAt ||
+        rem.expiresAt <= Date.now()))
+      return "Your saved guest pass for " + appName + " in this " +
+        "browser is no longer reusable (it expired, was revoked, " +
+        "or an older disconnect removed it). Approve once and " +
+        "reconnects here stay silent.";
+    return "This browser has no reusable guest pass for " + appName +
+      " yet. Permissions are per app and per browser, so one you " +
+      "approved in another app or browser cannot be reused here. " +
+      "Approve once and reconnects here stay silent.";
   }
 
   function makeUi(opts, cfg) {
@@ -912,7 +971,9 @@
             const f = c.found || {};
             const label = f.fid
               ? (f.displayName || f.username || "Hypersnap ID") +
-                " · FID " + f.fid + " · " + shortAddr(c.address)
+                " · FID " + f.fid + " · " + shortAddr(c.address) +
+                (c.reusable
+                  ? " · already allowed here, no approval needed" : "")
               : f.associatedFid
               ? shortAddr(c.address) + " · linked to FID " +
                 f.associatedFid + ", not its custody wallet"
@@ -969,6 +1030,8 @@
                 ? "Signed in as " + (p.displayName || p.username) + " · "
                 : "") + "FID " + p.fid + " · wallet " +
               shortAddr(p.custody)) +
+              (p.reason ? `<p style="opacity:.8;margin:0 0 10px">` +
+                escHtml(p.reason) + `</p>` : "") +
               `<p style="margin:0 0 8px">` + escHtml(p.appName) +
               ` is asking for a guest pass to:</p>` +
               `<ul style="margin:0 0 12px;padding-left:20px">` +
@@ -1032,16 +1095,33 @@
           scopesCovered(sess.scopes, scopes))
         state = await existingSignerState(opts.app, sess.fid,
           sess.custody, scopes, cfg);
-      else if (!sess) {
-        const records = (await listSigners()).filter(rec =>
-          rec && rec.app === opts.app && rec.custody &&
-          String(rec.fid) !== "pending" && rec.privateKey &&
-          rec.exp > Date.now() && scopesCovered(rec.scopes, scopes));
-        const fids = [...new Set(records.map(rec => String(rec.fid)))];
-        if (fids.length === 1) {
-          const rec = records[0];
-          state = await existingSignerState(opts.app, rec.fid,
-            rec.custody, scopes, cfg);
+      else {
+        // Remembered wallet rows for this app, most recent first,
+        // then any covering signer record in this origin. A live
+        // covering guest pass reconnects silently even when a
+        // different identity is active or several FIDs have signer
+        // records here; account choice was already made when the
+        // row was remembered, and Switch remains explicit.
+        const remembered = readRemembered(opts.app).filter(x =>
+          scopesCovered(x.scopes, scopes) &&
+          (!x.expiresAt || x.expiresAt > Date.now()));
+        for (const rem of remembered) {
+          state = await existingSignerState(opts.app, rem.fid,
+            rem.custody, scopes, cfg);
+          if (state.covering) break;
+        }
+        if (!state || !state.covering) {
+          const records = (await listSigners()).filter(rec =>
+            rec && rec.app === opts.app &&
+            String(rec.fid) !== "pending" && rec.privateKey &&
+            rec.exp > Date.now() && scopesCovered(rec.scopes, scopes))
+            .sort((a, b) => (b.issuedAt || b.createdAt || 0) -
+              (a.issuedAt || a.createdAt || 0));
+          for (const rec of records) {
+            state = await existingSignerState(opts.app, rec.fid,
+              rec.custody, scopes, cfg);
+            if (state.covering) break;
+          }
         }
       }
       if (state && state.covering) {

@@ -693,6 +693,66 @@ fs.mkdirSync(shotDir, { recursive: true });
     type: "cast.publish", app: "byo-chooser", text: "switched" }));
   check("switched signer signs silently", !!cast2.hash &&
     cast2.fid === "4294968000");
+  // Kevin Dec 23: generic/different-wallet door + account picker
+  // choosing an account that already has a covering guest pass
+  // must not re-ask consent or mint a duplicate KEY_ADD.
+  // forceSwitch means account choice, never a fresh signer.
+  const submitsBeforeSwitchBack = state.submits.length;
+  await page.evaluate(async origin => {
+    const first = HSAuth.custodyAddress(
+      HSAuth.unhex(window.__mockCustodyPriv === "22".repeat(32)
+        ? "11".repeat(32) : window.__mockCustodyPriv));
+    const secondCustody = HSAuth.custodyAddress(
+      HSAuth.unhex("22".repeat(32)));
+    window.__mockAccounts = [
+      "0x0000000000000000000000000000000000000000",
+      first, secondCustody];
+    window.__firstCustody = first;
+  }, base);
+  const bp = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-chooser", appName: "BYO Chooser",
+    scopes: ["cast.publish"], forceSwitch: true })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-acct1", { timeout: 10000 });
+  const pickerText = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("picker labels already-allowed guest passes",
+    /already allowed here, no approval needed/.test(pickerText),
+    pickerText);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-picker-already-allowed.png") });
+  await page.click("#hp-byo-acct1");
+  const back = await bp;
+  check("switch-back to covering signer: no consent, no KEY_ADD",
+    back.ok && back.s.fid === FID &&
+    state.submits.length === submitsBeforeSwitchBack,
+    back.err || JSON.stringify(back.s));
+  // Different app, same origin: consent explains per-app binding
+  // instead of looking like a repeat ask. Cancel mints nothing.
+  const dp = page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-other-app", appName: "Other App",
+    scopes: ["cast.publish"], forceSwitch: true })
+    .then(s => ({ ok: true, s }), e => ({ ok: false, err: e.message })));
+  await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
+  await page.click("#hp-byo-w0");
+  await page.waitForSelector("#hp-byo-acct1", { timeout: 10000 });
+  await page.click("#hp-byo-acct1");
+  await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
+  const otherConsent = await page.evaluate(() =>
+    document.querySelector("[role=dialog]").textContent);
+  check("different app consent explains per-app/browser binding",
+    /no reusable guest pass for Other App/.test(otherConsent) &&
+    /per app and per browser/.test(otherConsent) &&
+    /cannot be reused here/.test(otherConsent), otherConsent);
+  await page.screenshot({ path: path.join(shotDir,
+    "byo-consent-different-app.png") });
+  await page.click("#hp-byo-cancel");
+  const cancelledOther = await dp;
+  check("different app cancel mints nothing",
+    !cancelledOther.ok &&
+    state.submits.length === submitsBeforeSwitchBack);
   await ctx.close();
 }
 

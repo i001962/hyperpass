@@ -602,7 +602,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-0829";
+const APP_VERSION = "v2026.12.23-0855";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -5455,7 +5455,7 @@ function openSeedImport() {
   setTimeout(() => $("seedPhrase").focus({ preventScroll: true }), 250);
 }
 $("seedPhraseDoor").onclick = openSeedImport;
-function startWalletGuestPass(remembered) {
+function startWalletGuestPass(remembered, intent) {
   if (!sdkReq) return;
   // Hand back to the SDK in the app origin: it generates the
   // non-extractable signer there, shows account select before any
@@ -5465,6 +5465,12 @@ function startWalletGuestPass(remembered) {
   sdkReply({ byoWallet: true, app: sdkReq.app,
     rememberedWallet: remembered ? { fid: remembered.fid,
       custody: remembered.custody } : null,
+    // Generic door beside a remembered row reads "Use a different
+    // wallet": that tap means account choice, not silent reuse of
+    // the row. It still must not re-consent a covering signer.
+    walletIntent: remembered ? "remembered"
+      : intent || (rememberedWalletAccounts().length
+          ? "different" : "generic"),
     scopes: Array.isArray(sdkReq.scopes) ? sdkReq.scopes : [] });
 }
 $("walletDoor").onclick = () => startWalletGuestPass(null);
