@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-DVMVjh7IwTZ6EdKrtaSBAlv/oable8Zpiz+sSWBcnl3NXwt1nVa0Mkg6rqzx8LaU" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-hVEkxKN9SaqN6nN8svhvdlQPu4/KT8S2fFNsaJ11T/ha7X1FLn1qTLdFYu/WEpmg" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -542,7 +542,7 @@ existing-FID flow, signer-origin separation, code pinning + CSP.
 ### Standard sign-in affordance
 
 `Hyperpass.button({ el, app, scopes })` renders the standard
-"Use my Hypersnap ID" pill: label signed out, pfp and
+"Connect with Hypersnap" pill: label signed out, pfp and
 name signed in, with Switch account, Settings, and Disconnect in its
 menu. `Hyperpass.bar(...)` is the same affordance inline, kept for
 compatibility. Theme it with `--hyperpass-surface`, `--hyperpass-fg`,
@@ -569,7 +569,7 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
      Hyperpass.button({ el: document.getElementById("hyperpass"),
        app: "my-app-name", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Use my Hypersnap ID". Signed in it renders pfp and name only, no Hyperpass word in the chip. It renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
+   Signed out it renders "Connect with Hypersnap". Signed in it renders pfp and name only, no Hyperpass word in the chip. It renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
 3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update, site.publish (with sitePublish.incrementorPub). The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
@@ -592,7 +592,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-DVMVjh7IwTZ6EdKrtaSBAlv/oable8Zpiz+sSWBcnl3NXwt1nVa0Mkg6rqzx8LaU" crossorigin="anonymous"></script>
+            integrity="sha384-hVEkxKN9SaqN6nN8svhvdlQPu4/KT8S2fFNsaJ11T/ha7X1FLn1qTLdFYu/WEpmg" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

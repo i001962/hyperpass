@@ -983,10 +983,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const sdkBtn = await p4.evaluate(() => {
     const b = document.querySelector("#hp-mount button");
     const c = getComputedStyle(b);
-    return { bg: c.backgroundColor, color: c.color };
+    return { bg: c.backgroundColor, color: c.color,
+      text: b.textContent.trim() };
   });
   check("SDK button unreadable fg overridden",
     sdkBtn.color === "rgb(20, 20, 20)", JSON.stringify(sdkBtn));
+  check("SDK button default label Connect with Hypersnap",
+    sdkBtn.text === "Connect with Hypersnap", JSON.stringify(sdkBtn));
   await ctx4.close();
 }
 

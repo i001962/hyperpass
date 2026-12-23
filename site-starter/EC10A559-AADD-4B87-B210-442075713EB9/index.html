@@ -349,7 +349,7 @@
     if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
     return;
   }
-  try{ Hyperpass.configure({ui:{placement:"modal",label:"Use my Hypersnap ID",chipFormat:"name"}}); }
+  try{ Hyperpass.configure({ui:{placement:"modal",label:"Connect with Hypersnap",chipFormat:"name"}}); }
   catch(err){
     if(bar){ bar.innerHTML='<button type="button" class="square-button" disabled title="Hyperpass unavailable">Sign in unavailable</button>'; }
     return;
@@ -515,7 +515,7 @@
     if(!sess){
       scopesReadyFor = null;
       var b=document.createElement("button");
-      b.type="button"; b.className="ftue-pill"; b.textContent="Use my Hypersnap ID";
+      b.type="button"; b.className="ftue-pill"; b.textContent="Connect with Hypersnap";
       b.onclick=openFtue;
       bar.appendChild(b);
       return;
@@ -565,7 +565,23 @@
     var focus=dialog.querySelector('[data-step="'+name+'"] input, [data-step="'+name+'"] button');
     if(focus) focus.focus();
   }
-  function openFtue(){ if(providerPending) return; step("choice"); if(!dialog.open) dialog.showModal(); }
+  function openFtue(){
+    // A provider flow that died without providerEnd (blocked frame,
+    // killed popup) must not swallow every later pill tap: if no
+    // auth overlay is actually visible, the pending count is stale.
+    if(providerPending){
+      var overlayVisible=[...document.querySelectorAll("[data-hyperpass-overlay]")]
+        .some(function(o){ return o.offsetParent!==null &&
+          getComputedStyle(o).visibility!=="hidden"; });
+      if(overlayVisible) return;
+      providerPending=0;
+    }
+    step("choice");
+    try{
+      if(dialog.open) dialog.close();
+      dialog.showModal();
+    }catch(e){ dialog.setAttribute("open",""); }
+  }
   dialog.querySelector(".ftue-close").onclick=function(){ dialog.close(); };
   dialog.addEventListener("click",function(e){ if(e.target===dialog) dialog.close(); });
   dialog.querySelector('[data-ftue="get"]').onclick=function(){ step("name"); };

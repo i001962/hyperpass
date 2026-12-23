@@ -1,6 +1,6 @@
 Your site is live
 
-This is your site. Tap Use my Hypersnap ID above, follow the author, leave a comment. It all runs on Hypersnap, no backend.
+This is your site. Tap Connect with Hypersnap above, follow the author, leave a comment. It all runs on Hypersnap, no backend.
 
 Make it yours:
 

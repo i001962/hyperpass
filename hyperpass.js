@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "7b08424fcd909d01453e5527a7913a713167f77d4a2ed82bf7568daa16dfed7b";
+  let authHash = "70ee16a3b2523cd699ab815ad70061567c99692cb6594bb5f67393043205542d";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -47,9 +47,22 @@
     if (!authHash) return true;
     if (authVerified === origin) return true;
     let expected = authHash;
+    // A hung auth fetch must never strand the pill tap in silence:
+    // every verification fetch times out and surfaces as an error
+    // the button/banner can name, with retry on the next tap.
+    const timedFetch = async (url) => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      try { return await fetch(url,
+        { cache: "no-store", signal: ctl.signal }); }
+      catch (e) { throw new Error("signer page unreachable (" +
+        (e && e.name === "AbortError" ? "timed out" :
+          String(e && e.message || e).slice(0, 120)) + ")"); }
+      finally { clearTimeout(timer); }
+    };
     if (manifestKey) {
-      const mr = await fetch(origin + "/.well-known/hyperpass-manifest.json",
-        { cache: "no-store" });
+      const mr = await timedFetch(origin +
+        "/.well-known/hyperpass-manifest.json");
       if (!mr.ok) throw new Error("release manifest unreachable");
       const m = await mr.json();
       if (!m.sig) throw new Error("release manifest unsigned");
@@ -72,8 +85,8 @@
     // fails both fetches and refuses.
     let hex = "";
     for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await fetch(origin + "/auth" +
-        (attempt ? "?v=" + Date.now() : ""), { cache: "no-store" });
+      const r = await timedFetch(origin + "/auth" +
+        (attempt ? "?v=" + Date.now() : ""));
       if (!r.ok) throw new Error("signer page unreachable");
       const buf = await r.arrayBuffer();
       const digest = await crypto.subtle.digest("SHA-256", buf);
@@ -1005,6 +1018,7 @@
         if (opts.style) b.style.cssText += opts.style;
         const connect = async () => {
           b.disabled = true;
+          b.textContent = "Connecting\u2026";
           try { const idn = await window.Hyperpass.connect({ app: opts.app,
             appName: opts.appName || null, icon: opts.icon || null,
             scopes: opts.scopes || [],
@@ -1013,14 +1027,24 @@
             sitePublish: opts.sitePublish || null,
             prompt: "select_account" });
             (opts.onConnect || ui.onConnect)?.(idn);
-          } catch (e) { (opts.onError || ui.onError)?.(e); }
+          } catch (e) { (opts.onError || ui.onError)?.(e);
+            // A tap must never look like nothing happened: a
+            // non-cancel failure (signer page unreachable, hash
+            // mismatch, blocked frame) names itself on the pill.
+            if (!/cancel/i.test(String(e && e.message || e))) {
+              b.disabled = false;
+              b.textContent = "Try again";
+              b.title = String(e && e.message || e).slice(0, 200);
+              setTimeout(() => render(window.Hyperpass.session()), 4000);
+              return;
+            } }
           b.disabled = false; render(window.Hyperpass.session());
         };
         const render = sess => {
           b.innerHTML = ""; menu.innerHTML = "";
           if (!sess) {
-            b.append(mark(), document.createTextNode(opts.label || ui.label || "Use my Hypersnap ID"));
-            b.title = "Sign in with your Hypersnap ID";
+            b.append(mark(), document.createTextNode(opts.label || ui.label || "Connect with Hypersnap"));
+            b.title = "Connect with Hypersnap";
             menu.style.display = "none";
             return;
           }
@@ -1162,7 +1186,7 @@
     },
     bar(opts) {
       // Standard affordance, inline. Kept for compatibility: one
-      // Use my Hypersnap ID button, account menu when connected.
+      // Connect with Hypersnap button, account menu when connected.
       return window.Hyperpass.button(opts || {});
     },
     async account(opts) {

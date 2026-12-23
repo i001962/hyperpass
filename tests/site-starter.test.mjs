@@ -53,6 +53,12 @@ for (const page of ["index.html", "page1.html",
     html.indexOf('class="ftue-primary" data-ftue="have">Use my existing ID') <
       html.indexOf('class="ftue-secondary" data-ftue="get">Get a new ID'),
     page + " FTUE existing primary before new secondary");
+  assert.ok(html.includes('label:"Connect with Hypersnap"') &&
+    html.includes('b.textContent="Connect with Hypersnap"'),
+    page + " pill + configure label Connect with Hypersnap");
+  assert.ok(html.includes("providerPending=0") &&
+    html.includes("dialog.showModal()"),
+    page + " openFtue heals stale providerPending");
 }
 const welcome = planet.articles[0];
 assert.ok(welcome.content.includes(
