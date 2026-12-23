@@ -37,12 +37,23 @@ assert.equal(settings.hyperpassComments, true);
 const index = dec.decode(a.files.get("index.html"));
 assert.ok(index.includes(key.ipnsName), "index carries k51");
 assert.ok(!index.includes("__HP_"), "no tokens left in index");
-// Template FTUE modal: I have an ID primary, Get an ID secondary
-// (copy unchanged pending Kevin brainstorm).
-assert.ok(index.indexOf('class="ftue-primary" data-ftue="have"') > -1 &&
-  index.indexOf('class="ftue-primary" data-ftue="have"') <
-    index.indexOf('class="ftue-secondary" data-ftue="get"'),
-  "FTUE I have an ID primary before Get an ID secondary");
+// Template FTUE modal copy option 2: existing Farcaster ID counts,
+// Use my existing ID primary, Get a new ID secondary, intent routing
+// preserved via data-ftue have/get on every rendered template page.
+for (const page of ["index.html", "page1.html",
+    "EC10A559-AADD-4B87-B210-442075713EB9/index.html"]) {
+  const html = dec.decode(a.files.get(page));
+  assert.ok(html.includes("<h2 id=\"ftue-title\">Your ID for Publisher-1</h2>"),
+    page + " FTUE headline");
+  assert.ok(html.includes(
+    "One ID works across Hypersnap sites. Your existing Farcaster ID counts."),
+    page + " FTUE body");
+  assert.ok(html.indexOf(
+      'class="ftue-primary" data-ftue="have">Use my existing ID') > -1 &&
+    html.indexOf('class="ftue-primary" data-ftue="have">Use my existing ID') <
+      html.indexOf('class="ftue-secondary" data-ftue="get">Get a new ID'),
+    page + " FTUE existing primary before new secondary");
+}
 const welcome = planet.articles[0];
 assert.ok(welcome.content.includes(
   "https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/"),
