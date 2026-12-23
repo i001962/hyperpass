@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "7b6e3ff4634ed7cff01389c7c5246aea291adc420101f1e4b41e5d68647f73b5";
+  let authHash = "4c1c810aec9ec62ed765092153c7c7de64a8998728e4ebb3fd180b5c36117c32";
   let authVerified = null;
   // Sandboxed embed (e.g. Croptop console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -291,8 +291,35 @@
     window.dispatchEvent(new CustomEvent("hyperpass-change",
       { detail: { session: window.Hyperpass.session() } }));
   }
+  // Published-site escape for a sandboxed preview popup: explicit
+  // opts win, else canonical/og:url, else the Croptop site address
+  // (k51...) the template renders in its follow dialog. Display /
+  // escape only; never an origin or grant input.
+  function publishedUrlFor(req) {
+    const candidates = [req && (req.publishedUrl || req.siteUrl)];
+    try {
+      const canon = document.querySelector('link[rel="canonical"]');
+      if (canon) candidates.push(canon.href);
+      const og = document.querySelector('meta[property="og:url"]');
+      if (og) candidates.push(og.getAttribute("content"));
+      for (const input of document.querySelectorAll("input[readonly]")) {
+        const v = String(input.value || "").trim();
+        if (/^k51[a-z0-9]{59}$/.test(v))
+          candidates.push("https://" + v + ".crop.top/");
+      }
+    } catch (e) {}
+    for (const raw of candidates) {
+      try {
+        const u = new URL(raw, location.href);
+        if (u.protocol === "https:" &&
+            !/^(localhost|127\.|0\.0\.0\.0)/.test(u.hostname))
+          return u.href;
+      } catch (e) {}
+    }
+    return null;
+  }
   function payloadFor(req, id) {
-    req = { ...req, node: nodes[0], nodes, network, relayFallback, appUrl: location.href, theme: req.theme || hostTheme() };
+    req = { ...req, node: nodes[0], nodes, network, relayFallback, appUrl: location.href, publishedUrl: publishedUrlFor(req), theme: req.theme || hostTheme() };
     // UTF-8 safe: app display names may carry em dashes/accents
     // (page-title fallback); plain btoa throws outside Latin1.
     const bytes = new TextEncoder().encode(JSON.stringify({ ...req, id }));

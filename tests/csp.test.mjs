@@ -30,7 +30,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/html",
       "Content-Security-Policy":
         "sandbox allow-scripts allow-forms allow-popups allow-downloads" });
-    return res.end(`<!doctype html><button id="go">Connect</button>
+    return res.end(`<!doctype html><button id="go">Connect with Hypersnap</button>
+      <input readonly value="k51qzi5uqu5dhf56bd3487g54nor3fucrvlt0ollx4vicffzzikztkphld7bjm">
       <script src="/hyperpass.js"></script><script>
       Hyperpass.configure({ origin: location.origin,
         ui: { placement: "modal" } });
@@ -113,9 +114,51 @@ try {
   const notice = await popup.evaluate(() => document.body.textContent);
   assert(notice.includes("blocked by this preview's sandbox"),
     "sandbox notice in popup");
+  const escape = await popup.evaluate(() => {
+    const a = document.querySelector("#sandboxBlock a");
+    const start = document.getElementById("stepStart");
+    return { href: a && a.href, text: a && a.textContent,
+      startHidden: !start || getComputedStyle(start).display === "none",
+      deadButtons: [...document.querySelectorAll("button")]
+        .filter(b => b.offsetParent !== null &&
+          /Create my Hypersnap ID|Use my Hypersnap ID|Use my wallet/
+            .test(b.textContent)).length,
+      cap: window.__hpCapability };
+  });
+  assert.equal(escape.href,
+    "https://k51qzi5uqu5dhf56bd3487g54nor3fucrvlt0ollx4vicffzzikztkphld7bjm.crop.top/",
+    "published escape link");
+  assert.equal(escape.text, "Open published site", "escape label");
+  assert(escape.startHidden, "no dead sign-in actions under banner");
+  assert.equal(escape.deadButtons, 0, "no visible dead buttons");
+  assert(escape.cap && escape.cap.usable === false,
+    "capability probe reports blocked");
   assert.deepEqual(framing, [], "no framing errors");
   await popup.close();
   await consolePage.close();
+  // Usable popup (escaped sandbox / published site): same auth
+  // page, real origin + storage, must show NO sandbox banner.
+  const usablePage = await browser.newPage();
+  await usablePage.goto(base + "/sdk-demo.html", { waitUntil: "load" });
+  const usablePopupP = usablePage.waitForEvent("popup", { timeout: 8000 });
+  await usablePage.evaluate(() => {
+    window.__hp = Hyperpass.connect({ app: "usable-test",
+      scopes: ["cast.publish"], placement: "popup" })
+      .catch(e => String(e.message || e));
+  });
+  const usablePopup = await usablePopupP;
+  await usablePopup.waitForLoadState("load");
+  await usablePopup.waitForTimeout(900);
+  const usable = await usablePopup.evaluate(() => ({
+    banner: !!document.getElementById("sandboxBlock"),
+    cap: window.__hpCapability,
+    text: document.body.textContent.includes("sandbox"),
+  }));
+  assert.equal(usable.banner, false, "usable popup has no sandbox banner");
+  assert(usable.cap && usable.cap.usable === true,
+    "capability probe reports usable: " + JSON.stringify(usable.cap));
+  await usablePopup.close();
+  await usablePage.close();
   console.log("csp.test.mjs: all pass");
 } finally {
   await browser.close();

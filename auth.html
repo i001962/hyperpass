@@ -602,21 +602,101 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1234";
-// Sandboxed popup/iframe (opaque origin): the host preview's
-// sandbox was inherited, so storage and passkeys cannot work
-// here. Name it plainly instead of failing silently downstream.
-if (window.origin === "null") {
+const APP_VERSION = "v2026.12.23-1255";
+// Capability probe, not a guess from the opener: a popup that
+// escaped the preview sandbox is fully usable and gets no banner.
+// Only a popup/frame that actually cannot use this origin's
+// storage (opaque origin, sandbox without allow-same-origin,
+// storage denied) is blocked, because saved IDs, signer keys and
+// passkeys all depend on it. Passkey API absence alone is not a
+// block: wallet and seed paths still work.
+async function authCapability() {
+  const blocked = [];
+  if (window.origin === "null" || location.origin === "null")
+    blocked.push("opaque-origin");
+  if (!window.isSecureContext) blocked.push("insecure-context");
+  try {
+    const k = "hp-capability-probe";
+    localStorage.setItem(k, "1");
+    if (localStorage.getItem(k) !== "1") throw new Error("storage");
+    localStorage.removeItem(k);
+  } catch (e) { blocked.push("storage"); }
+  const idbOk = await new Promise(resolve => {
+    let done = false;
+    const finish = ok => { if (!done) { done = true; resolve(ok); } };
+    try {
+      const req = indexedDB.open("hyperpass-capability-probe", 1);
+      req.onsuccess = () => { try { req.result.close(); } catch (e) {}
+        try { indexedDB.deleteDatabase("hyperpass-capability-probe"); }
+        catch (e) {}
+        finish(true); };
+      req.onerror = () => finish(false);
+      req.onblocked = () => finish(false);
+      setTimeout(() => finish(false), 1500);
+    } catch (e) { finish(false); }
+  });
+  if (!idbOk) blocked.push("indexeddb");
+  const passkey = !!(window.PublicKeyCredential &&
+    navigator.credentials && navigator.credentials.get);
+  return { usable: blocked.length === 0, blocked, passkey };
+}
+function publishedEscapeUrl() {
+  const raw = sdkReq && (sdkReq.publishedUrl || sdkReq.siteUrl);
+  try {
+    const u = new URL(raw);
+    if (u.protocol === "https:" &&
+        !/^(localhost|127\.|0\.0\.0\.0)/.test(u.hostname))
+      return u.href;
+  } catch (e) {}
+  return null;
+}
+async function showSandboxBlockIfNeeded() {
+  const cap = await authCapability();
+  window.__hpCapability = cap;
+  if (cap.usable) return;
   const note = document.createElement("div");
+  note.id = "sandboxBlock";
   note.setAttribute("role", "alert");
   note.style.cssText = "background:var(--hp-warn-bg,#fff4d6);" +
     "border:1px dashed var(--hp-warn-fg,#8a6d00);border-radius:12px;" +
     "padding:14px;margin:12px auto;max-width:440px;font:15px system-ui";
-  note.innerHTML = "<b>Sign-in is blocked by this preview's sandbox.</b>" +
-    "<br>Open the published site to sign in. If you run this app, " +
-    "its sandbox needs <code>allow-popups-to-escape-sandbox</code> " +
-    "so the sign-in window can use your passkey and saved ID.";
+  const title = document.createElement("b");
+  title.textContent = "Sign-in is blocked by this preview's sandbox.";
+  note.appendChild(title);
+  note.appendChild(document.createElement("br"));
+  note.appendChild(document.createTextNode(
+    "This window cannot use your passkey or saved ID. " +
+    "Open the published site to sign in."));
+  const url = publishedEscapeUrl();
+  if (url) {
+    const row = document.createElement("p");
+    row.style.cssText = "display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0";
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = "Open published site";
+    a.style.cssText = "font-weight:600";
+    const copy = document.createElement("button");
+    copy.type = "button"; copy.className = "secondary";
+    copy.textContent = "Copy published link";
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(url);
+        copy.textContent = "Copied"; }
+      catch (e) { copy.textContent = url; }
+    };
+    row.append(a, copy);
+    note.appendChild(row);
+  }
+  const dev = document.createElement("p");
+  dev.style.cssText = "margin:10px 0 0;font-size:13px";
+  dev.innerHTML = "If you run this app, its sandbox needs " +
+    "<code>allow-popups-to-escape-sandbox</code>.";
+  note.appendChild(dev);
   document.body.prepend(note);
+  // No dead actions under a blocked banner: every sign-in path
+  // here needs the storage this sandbox denies.
+  document.body.classList.add("hp-sandbox-blocked");
+  for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
+    el.style.display = "none";
 }
 const A = window.HSAuth;
 const H = window.HSHypersnap;
@@ -1098,6 +1178,7 @@ function readSdkReq() {
 // computed with sdkReq still null and every framed request, modal
 // included, was treated as a silent vault frame.
 readSdkReq();
+showSandboxBlockIfNeeded();
 const SDK_IFRAME = window.parent !== window;
 // Interactive framed request (modal/drawer placement): visible UI,
 // same consent/passkey checks as popup. Silent frame: vault only,
@@ -3187,6 +3268,11 @@ async function handleSdkReqInner() {
   return sdkReply(null, "unknown request type");
 }
 function showStep() {
+  if (document.body.classList.contains("hp-sandbox-blocked")) {
+    for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
+      el.style.display = "none";
+    return;
+  }
   const accountMode = location.hash.includes("account=1");
   const stage = currentPanel === "stepPairDone" ? "stepPairDone"
     : currentPanel === "stepFullAccess" ? "stepFullAccess"
@@ -6731,6 +6817,11 @@ if (location.hash.includes("view=profile")) {
 }
 function showPanel(id) {
   currentPanel = id;
+  if (document.body.classList.contains("hp-sandbox-blocked")) {
+    for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
+      el.style.display = "none";
+    return;
+  }
   // Entering a success state starts with a clean status line; an
   // error from an earlier attempt never rides along underneath it.
   if (id === "stepPairDone") $("pairBackupNote").textContent = "";
