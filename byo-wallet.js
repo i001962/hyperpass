@@ -71,6 +71,15 @@
     s => s.get(signerRef(app, fid, pub))).catch(() => null);
   const deleteSigner = (app, fid, pub) => idbOp("readwrite",
     s => s.delete(signerRef(app, fid, pub))).catch(() => {});
+  const listSigners = () => idbOp("readonly",
+    s => s.getAll()).catch(() => []);
+  // reaction.like and cast.recast share onchain type 3.
+  const scopeCovered = (granted, scope) =>
+    (granted || []).includes(scope) ||
+    (!!SCOPE_NUM[scope] && (granted || []).some(x =>
+      SCOPE_NUM[x] === SCOPE_NUM[scope]));
+  const scopesCovered = (granted, scopes) =>
+    scopes.every(scope => scopeCovered(granted, scope));
 
   function readSession(app) {
     try { return JSON.parse(localStorage.getItem(sessionKey(app)) || "null"); }
@@ -563,12 +572,18 @@
     pending.fid = found.fid;
     writePending(app, pending);
 
-    const existing = readSession(app);
+    const existingState = await existingSignerState(app, found.fid,
+      custody, scopes, cfg);
+    if (existingState.covering && !opts.forceRenew &&
+        !opts.forceSwitch) {
+      await deleteSigner(app, "pending", pending.signerPub);
+      writePending(app, null);
+      return existingState.covering;
+    }
     const consent = await ui.consent({ ...pending, scopes, ttl,
       appName: opts.appName || app, legacy: found.legacy,
       displayName: found.displayName, username: found.username,
-      existingScopes: existing && String(existing.fid) ===
-        String(found.fid) ? existing.scopes || [] : [] });
+      existingScopes: existingState.existingScopes });
     if (!consent) throw new Error("cancelled");
     ui.check();
     if (consent.days) {
@@ -649,9 +664,10 @@
     const app = opts.app, node = makeNode(cfg);
     const expiresAt = hit.expiresAt ? hit.expiresAt * 1000
       : Date.now() + pending.ttl * 1000;
-    await saveSigner({ app, fid: pending.fid,
+    await saveSigner({ app, fid: pending.fid, custody: pending.custody,
       privateKey: signerRec.privateKey, pub: pending.signerPub,
-      scopes: pending.scopes, exp: expiresAt, createdAt: Date.now() });
+      scopes: pending.scopes, exp: expiresAt, createdAt: Date.now(),
+      issuedAt: Date.now() });
     await deleteSigner(app, "pending", pending.signerPub);
     let profile = {};
     try { profile = await node.profile(pending.fid); } catch (e) {}
@@ -674,6 +690,73 @@
         !opts.keepOldSigner)
       await deleteSigner(app, previous.fid, previous.signerPub);
     return sess;
+  }
+
+  // Existing KEY_ADD proof lives in the app-local signer record +
+  // node signer list, not only in the session row. If session
+  // storage was cleared, recover the live signer silently when it
+  // covers the request; when it covers only some scopes, those
+  // scopes are Already allowed and only the new scope is asked.
+  // Revoked/expired signers prove nothing and are removed locally.
+  async function existingSignerState(app, fid, custody, scopes, cfg) {
+    const node = makeNode(cfg);
+    const candidates = (await listSigners()).filter(rec =>
+      rec && rec.app === app && String(rec.fid) === String(fid) &&
+      rec.privateKey && rec.exp > Date.now() &&
+      (!scopes.length ||
+        scopes.some(scope => scopeCovered(rec.scopes, scope))))
+      .sort((a, b) => {
+        const cover = rec => scopes.filter(scope =>
+          scopeCovered(rec.scopes, scope)).length;
+        return cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
+      });
+    let onchain = null;
+    try { onchain = (await node.signers(fid)).signers; }
+    catch (e) { onchain = null; } // node hiccup: local proof stands
+    const existingScopes = new Set();
+    let covering = null;
+    for (const rec of candidates) {
+      const hit = onchain && onchain.find(x =>
+        x.key === String(rec.pub).toLowerCase());
+      const fresh = rec.issuedAt &&
+        Date.now() - rec.issuedAt < 300000;
+      if (onchain && !fresh &&
+          (!hit || (hit.expiresAt &&
+            hit.expiresAt * 1000 <= Date.now()))) {
+        await deleteSigner(app, rec.fid, rec.pub);
+        continue;
+      }
+      const effective = scopes.filter(scope =>
+        hit && Array.isArray(hit.scopes) && hit.scopes.length
+          ? hit.scopes.includes(SCOPE_NUM[scope])
+          : scopeCovered(rec.scopes, scope));
+      effective.forEach(scope => existingScopes.add(scope));
+      if (!covering && scopesCovered(effective, scopes)) {
+        const expiresAt = hit && hit.expiresAt
+          ? hit.expiresAt * 1000 : rec.exp;
+        let profile = {};
+        try { profile = await node.profile(fid); } catch (e) {}
+        const previous = readSession(app);
+        covering = { app, fid: String(fid),
+          custody: custody || rec.custody ||
+            (previous && String(previous.fid) === String(fid)
+              ? previous.custody : null),
+          signerPub: rec.pub,
+          scopes: [...new Set([...(rec.scopes || []), ...scopes])],
+          expiresAt,
+          connectedAt: previous && previous.signerPub === rec.pub
+            ? previous.connectedAt || Date.now() : Date.now(),
+          wallet: previous && previous.signerPub === rec.pub
+            ? previous.wallet || null : null,
+          byo: true, access: "guest", guestPass: true,
+          name: profile.display || profile.username || null,
+          displayName: profile.display || profile.username || null,
+          handle: profile.username || null,
+          pfp: profile.pfp || null, profile };
+        writeSession(app, covering);
+      }
+    }
+    return { covering, existingScopes: [...existingScopes] };
   }
 
   function makeUi(opts, cfg) {
@@ -867,26 +950,43 @@
 
   async function connectWallet(opts, cfg) {
     opts = { ...opts, app: opts.app || location.hostname };
-    const node = makeNode(cfg);
-    const scopes = opts.scopes && opts.scopes.length
-      ? opts.scopes : DEFAULT_SCOPES;
-    // Silent reuse: live signer, covered scopes, not near expiry.
-    const sess = readSession(opts.app);
-    const pending = readPending(opts.app);
-    if (sess && !pending && !opts.forceRenew && !opts.forceSwitch) {
-      const rec = await loadSigner(opts.app, sess.fid, sess.signerPub);
-      if (rec && rec.privateKey && sess.signerPub === rec.pub &&
-          scopes.every(s => sess.scopes.includes(s)) &&
-          sess.expiresAt - Date.now() > 86400000) {
-        try {
-          const { signers } = await node.signers(sess.fid);
-          const hit = signers.find(x =>
-            x.key === sess.signerPub.toLowerCase());
-          if (hit && (!hit.expiresAt || hit.expiresAt * 1000 > Date.now()))
-            return sess;
-        } catch (e) { return sess; } // node hiccup: session stands
+    const initialSess = readSession(opts.app);
+    const scopes = opts.scopes && opts.scopes.length ? opts.scopes
+      : Array.isArray(opts.scopes) && initialSess &&
+          (initialSess.scopes || []).length ? initialSess.scopes
+      : DEFAULT_SCOPES;
+    // Silent reuse: a live KEY_ADD signer covering the scopes is
+    // enough, even near expiry and even if session storage was
+    // cleared. No consent sheet, no wallet prompt, no second
+    // KEY_ADD. A stale pending attempt never blocks reuse.
+    if (!opts.forceRenew && !opts.forceSwitch) {
+      const sess = initialSess;
+      let state = null;
+      if (sess && sess.expiresAt > Date.now() &&
+          scopesCovered(sess.scopes, scopes))
+        state = await existingSignerState(opts.app, sess.fid,
+          sess.custody, scopes, cfg);
+      else if (!sess) {
+        const records = (await listSigners()).filter(rec =>
+          rec && rec.app === opts.app && rec.custody &&
+          String(rec.fid) !== "pending" && rec.privateKey &&
+          rec.exp > Date.now() && scopesCovered(rec.scopes, scopes));
+        const fids = [...new Set(records.map(rec => String(rec.fid)))];
+        if (fids.length === 1) {
+          const rec = records[0];
+          state = await existingSignerState(opts.app, rec.fid,
+            rec.custody, scopes, cfg);
+        }
       }
-    }
+      if (state && state.covering) {
+        const pending = readPending(opts.app);
+        if (pending && pending.signerPub !== state.covering.signerPub)
+          await deleteSigner(opts.app, "pending", pending.signerPub);
+        writePending(opts.app, null);
+        return state.covering;
+      }
+      if (opts.silentOnly) return null;
+    } else if (opts.silentOnly) return null;
     const ui = makeUi(opts, cfg);
     try {
       const out = await grant(opts, cfg, ui);
@@ -1005,9 +1105,7 @@
     const sess = readSession(app);
     if (!sess) throw new Error("Not connected with a wallet. " +
       "Call Hyperpass.connectWallet first.");
-    if (!sess.scopes.includes(req.type) &&
-        !(req.type === "reaction.recast" &&
-          sess.scopes.includes("reaction.like")))
+    if (!scopeCovered(sess.scopes, req.type))
       throw new Error("This permission does not cover " + req.type + ".");
     if (sess.expiresAt <= Date.now())
       throw new Error("This permission expired. Reconnect your wallet.");
@@ -1062,5 +1160,5 @@
       writeSession(app, null);
       writePending(app, null);
     },
-    discoverInjected, _internals: { readPending, loadSigner, makeNode } };
+    discoverInjected, _internals: { readPending, loadSigner, listSigners, makeNode } };
 })();

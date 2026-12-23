@@ -325,6 +325,24 @@ fs.mkdirSync(shotDir, { recursive: true });
     type: "cast.publish", app: "byo-test", text: "unified silent" }));
   check("unified request signs silently with wallet signer",
     !!unifiedCast.hash);
+  // Session row lost + stale pending attempt: live signer record
+  // recovers silently, no wallet prompt, no consent, no KEY_ADD.
+  const submitsBeforeRecover = state.submits.length;
+  await page.evaluate(() => {
+    localStorage.removeItem("hyperpass-byo-session:byo-test");
+    sessionStorage.setItem("hyperpass-byo-pending:byo-test",
+      JSON.stringify({ app: "byo-test", scopes: ["link.follow"],
+        signerPub: "00".repeat(32), at: Date.now(), step: "sign" }));
+  });
+  const recovered = await page.evaluate(() => Hyperpass.connectWallet({
+    app: "byo-test", scopes: ["cast.publish"] }));
+  const afterRecover = (await page.evaluate(() =>
+    window.__walletCalls)).length;
+  check("wallet session lost: live signer recovers silent, pending cleared",
+    recovered.fid === FID && afterRecover === after &&
+    state.submits.length === submitsBeforeRecover &&
+    await page.evaluate(() =>
+      !sessionStorage.getItem("hyperpass-byo-pending:byo-test")));
   // Wider scope: consent marks existing scopes Already allowed.
   const wp = page.evaluate(() => Hyperpass.connectWallet({
     app: "byo-test", appName: "BYO Test",
@@ -346,6 +364,41 @@ fs.mkdirSync(shotDir, { recursive: true });
     type: "profile.update", app: "byo-test", field: "display", value: "Nope" })
     .then(() => "", e => e.message));
   check("ungranted scope refused locally", /does not cover/.test(scopeErr));
+  // Near expiry is still covered: silent reuse, no pre-emptive
+  // renewal consent or KEY_ADD while the signer is live.
+  const callsBeforeNear = (await page.evaluate(() =>
+    window.__walletCalls)).length;
+  const submitsBeforeNear = state.submits.length;
+  await page.evaluate(async () => {
+    const sess = JSON.parse(localStorage.getItem(
+      "hyperpass-byo-session:byo-test"));
+    sess.expiresAt = Date.now() + 3600000;
+    localStorage.setItem("hyperpass-byo-session:byo-test",
+      JSON.stringify(sess));
+    const rec = await HyperpassBYO._internals.loadSigner(
+      "byo-test", sess.fid, sess.signerPub);
+    rec.exp = sess.expiresAt;
+    const db = await new Promise((resolve, reject) => {
+      const r = indexedDB.open("hyperpass-byo", 1);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    await new Promise((resolve, reject) => {
+      const r = db.transaction("signers", "readwrite")
+        .objectStore("signers")
+        .put(rec, "byo-test|" + sess.fid + "|" + sess.signerPub);
+      r.onsuccess = resolve; r.onerror = () => reject(r.error);
+    });
+  });
+  state.signers = state.signers.map(x => ({ ...x,
+    expiresAt: Math.floor(Date.now() / 1000) + 3600 }));
+  const near = await page.evaluate(() => Hyperpass.connect({
+    app: "byo-test", scopes: ["cast.publish"] }));
+  check("wallet near expiry covered: silent, no renewal KEY_ADD",
+    near.fid === FID &&
+    (await page.evaluate(() => window.__walletCalls)).length ===
+      callsBeforeNear &&
+    state.submits.length === submitsBeforeNear);
   // Revoke: KeyRemove typed data, node verified gone.
   const rp = page.evaluate(() => Hyperpass.revokeWalletSigner({
     app: "byo-test" }).then(s => ({ ok: true, s }),

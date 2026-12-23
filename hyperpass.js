@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "bb2fcfe6dc3c5b40cf919d8b7f8f67eeebcda81a1bff65e4150184529eee9bdb";
+  let authHash = "453f010ea916f7021851cd5500e558f4cbf9530595e290fcecce105a21d32f24";
   let authVerified = null;
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed Croptop site
@@ -1182,15 +1182,28 @@
       // still show the unified chooser.
       if (!opts.prompt && !scopes0.includes("site.publish")) {
         const w = window.Hyperpass.walletSession(app0);
-        if (w && w.expiresAt - Date.now() > 86400000 &&
-            scopes0.every(x => (w.scopes || []).includes(x))) {
-          const identity = storeWalletIdentity(w);
-          if (opts.pendingAction) {
-            const result = await window.Hyperpass.walletRequest(
-              { ...opts.pendingAction, app: app0 });
-            return { ...identity, pendingResult: result };
+        const covered = scopes0.every(x =>
+          (w && w.scopes || []).includes(x) ||
+          ((x === "cast.recast" || x === "reaction.like") &&
+            ((w && w.scopes) || []).some(y =>
+              y === "cast.recast" || y === "reaction.like")));
+        if (w && w.expiresAt > Date.now() && covered) {
+          // Verify the KEY_ADD signer is still live before silent
+          // reuse. Revoked/expired falls through to the chooser
+          // instead of resurrecting a stale wallet session.
+          const live = await window.Hyperpass.connectWallet({
+            app: app0, scopes: scopes0,
+            silentOnly: true, walletConnect: opts.walletConnect })
+            .catch(() => null);
+          if (live) {
+            const identity = storeWalletIdentity(live);
+            if (opts.pendingAction) {
+              const result = await window.Hyperpass.walletRequest(
+                { ...opts.pendingAction, app: app0 });
+              return { ...identity, pendingResult: result };
+            }
+            return identity;
           }
-          return identity;
         }
       }
       // Vault keypair lives in the iframe partitioned jar. The popup
@@ -1320,9 +1333,13 @@
           ? req.scopes : [req.type];
         const covered = needed.every(x =>
           (sess.scopes || []).includes(x) ||
-          (x === "reaction.recast" &&
-            (sess.scopes || []).includes("reaction.like")));
-        if (!covered || sess.expiresAt - Date.now() <= 86400000) {
+          ((x === "cast.recast" || x === "reaction.like") &&
+            (sess.scopes || []).some(y =>
+              y === "cast.recast" || y === "reaction.like")));
+        // Covered + unexpired signs silently, even near expiry.
+        // Renewal is for expired/revoked or genuinely new scopes,
+        // never a pre-emptive consent + KEY_ADD re-ask.
+        if (!covered || sess.expiresAt <= Date.now()) {
           const renewOpts = { app,
             scopes: [...new Set([...(sess.scopes || []), ...needed])],
             durationDays: req.durationDays,

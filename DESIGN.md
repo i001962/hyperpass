@@ -103,7 +103,10 @@ approvers cancels the pending device-pass signer); session(),
 button, onChange and request() treat it
 like passkey sign-in; silent actions sign locally. Consent names
 app, account/FID/wallet, scopes (Already allowed marked on wider
-re-grant) and user-chosen 1/7/30-day duration. Multiple shared
+re-grant) and user-chosen 1/7/30-day duration. Grant/session rows
+are cache, not authority: live KEY_ADD signer proof heals them and
+covered scopes stay silent across passkey, guest and wallet flows;
+partial coverage asks only the new scope, revoked/expired re-asks. Multiple shared
 wallet accounts get an account picker with FID lookup before any
 signing prompt; only custody can approve. WalletConnect shows QR,
 open-wallet link and copy link. SDK submits KEY_ADD to a node and

@@ -602,7 +602,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.22-1826";
+const APP_VERSION = "v2026.12.22-2113";
 const A = window.HSAuth;
 const H = window.HSHypersnap;
 const STORE = "hs-auth-v1";
@@ -1243,6 +1243,44 @@ function sdkGrantExpiry(app, scope) {
 function sdkGranted(app, scope) {
   return sdkGrantExpiry(app, scope) > Date.now();
 }
+const SCOPE_TYPES = { "cast.publish": 1, "cast.remove": 2,
+  "reaction.like": 3, "cast.recast": 3, "reaction.remove": 4,
+  "link.follow": 5, "link.unfollow": 6, "profile.update": 11 };
+// reaction.like and cast.recast are the same onchain permission
+// (message type 3). A KEY_ADD for one covers the other; asking
+// again because the label changed is a re-ask, not a new grant.
+function scopeCovered(grantedScopes, scope) {
+  const granted = grantedScopes || [];
+  if (granted.includes(scope)) return true;
+  const type = SCOPE_TYPES[scope];
+  return !!type && granted.some(x => SCOPE_TYPES[x] === type);
+}
+function scopesCovered(grantedScopes, scopes) {
+  return (scopes || []).every(scope => scopeCovered(grantedScopes, scope));
+}
+// Permission memory is a cache, not the authority. A live signer
+// record (created only after consent, bound to custody + app +
+// proven origin) or an approved guest signer proves the grant even
+// when the grants jar was partitioned away or cleared. Heal the
+// cache from that proof instead of re-asking covered scopes.
+function healSdkGrants(app, scopes, exp, includeIdentity) {
+  if (!exp || !Number.isFinite(exp) || exp <= Date.now()) return false;
+  try {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    let healed = false;
+    const all = includeIdentity === false ? scopes
+      : ["identity.read", ...scopes];
+    for (const scope of all) {
+      const k = sdkGrantKey(app, scope);
+      if (!(grants[k] > Date.now())) { grants[k] = exp; healed = true; }
+    }
+    if (healed) {
+      localStorage.setItem("hp-grants", JSON.stringify(grants));
+      log("healed grants from live signer for " + app);
+    }
+    return healed;
+  } catch (e) { return false; }
+}
 function callerOrigin() {
   if (provenOrigin) return provenOrigin;
   try { return new URL(document.referrer).origin; } catch (e) { return "unknown"; }
@@ -1259,18 +1297,39 @@ function appSignerMeta(signer) {
 // are trusted for a short grace window (node submit stays
 // authoritative); legacy signers without issuedAt poll briefly
 // before anyone concludes revoked.
-async function signerLiveOnNode(fid, pub, issuedAt) {
+async function signerOnNode(fid, pub, issuedAt) {
   for (let attempt = 0; ; attempt++) {
     const live = (await readSigners(fid)).signers || [];
-    if (live.some(x => String(x.key).replace(/^0x/, "") ===
-        String(pub).replace(/^0x/, "") &&
-        (!x.expiresAt || x.expiresAt * 1000 > Date.now()))) return true;
+    const hit = live.find(x => String(x.key).replace(/^0x/, "") ===
+      String(pub).replace(/^0x/, "") &&
+      (!x.expiresAt || x.expiresAt * 1000 > Date.now()));
+    if (hit) return hit;
     if (issuedAt && Date.now() - issuedAt < 300000) {
       log("vault: fresh signer not in node read yet, trusting grant");
-      return true;
+      return { key: String(pub).replace(/^0x/, ""), scopes: null,
+        expiresAt: null, fresh: true };
     }
-    if (issuedAt || attempt >= 4) return false;
+    if (issuedAt || attempt >= 4) return null;
     await new Promise(r => setTimeout(r, 1000));
+  }
+}
+async function signerLiveOnNode(fid, pub, issuedAt) {
+  return !!(await signerOnNode(fid, pub, issuedAt));
+}
+// Verify a local signer record against the node. Returns the
+// onchain scope types when known, null when liveness is trusted
+// from the unexpired local record (fresh-signer grace or node-read
+// failure; the node stays authoritative at submit), and false only
+// when the signer is proven gone or expired onchain.
+async function liveSignerScopes(fid, rec) {
+  try {
+    const hit = await signerOnNode(fid, rec.pub, rec.issuedAt);
+    if (!hit) return false;
+    return Array.isArray(hit.scopes) && hit.scopes.length
+      ? hit.scopes.map(Number) : null;
+  } catch (e) {
+    log("signer liveness check failed, reusing cached signer");
+    return null;
   }
 }
 // Signer vault: resolve the scoped app signer for this app+origin from
@@ -1291,27 +1350,63 @@ async function vaultSigner(app, scope) {
   const sealed = await openSealedAppSigner(app, scope);
   if (sealed) {
     session = { fid: sealed.fid, custody: sealed.custody }; // sealed signer names the account
+    healSdkGrants(app, sealed.scopes, sealed.exp);
     log("vault: sealed signer opened, signing silently");
     return sealed;
   }
-  if (!session || !session.custody || !sdkGranted(app, scope)) return null;
   await migratePlaintextSigners();
-  const found = (await listSignerRecords()).find(v =>
-    v.kind === "app" && !v.pending && v.custody === session.custody &&
-    v.origin === callerOrigin() && v.app === app &&
-    v.exp > Date.now() && (v.scopes || []).includes(scope));
-  if (!found) return null;
-  try {
-    if (!(await signerLiveOnNode(session.fid, found.pub, found.issuedAt)))
-      return null;
-  } catch (e) {
-    // Relay hiccup: reuse the unexpired cached signer instead of
-    // consent-required, which mounted a flashing modal fallback.
-    log("vault: signer liveness check failed, reusing cached signer");
+  const records = await listSignerRecords();
+  // Guest pass: the approved device signer itself covers the scope.
+  // No app grant row is required to sign silently with it.
+  if (isGuestSession() && session.signerRef &&
+      (session.guestScopes || []).includes(SCOPE_TYPES[scope])) {
+    const rec = records.find(v => v.ref === session.signerRef) ||
+      await loadSignerRecord(session.signerRef);
+    if (rec && rec.exp > Date.now()) {
+      const onchain = await liveSignerScopes(session.fid, rec);
+      if (onchain !== false &&
+          (!onchain || onchain.includes(SCOPE_TYPES[scope]))) {
+        healSdkGrants(app, [scope],
+          Math.min(rec.exp, session.guestExpiresAt || rec.exp));
+        return { key: rec.privateKey, signerRef: rec.ref,
+          pub: A.unhex(rec.pub), scopes: [scope], exp: rec.exp,
+          issuedAt: rec.issuedAt || null };
+      }
+    }
   }
-  return { key: found.privateKey, signerRef: found.ref,
-    pub: A.unhex(found.pub), scopes: found.scopes, exp: found.exp,
-    issuedAt: found.issuedAt || null };
+  // App signer record: created only after consent and bound to
+  // custody + app + proven origin. It proves the grant even when
+  // the grants/session jars were partitioned away, so a covered
+  // action signs silently instead of escalating to a consent modal.
+  // With no session, only an unambiguous single account is adopted.
+  const candidates = records.filter(v =>
+    v.kind === "app" && !v.pending &&
+    v.origin === callerOrigin() && v.app === app &&
+    v.exp > Date.now() && scopeCovered(v.scopes, scope) &&
+    (!session || !session.custody || v.custody === session.custody))
+    .sort((a, b) => (b.exp || 0) - (a.exp || 0));
+  const accounts = [...new Set(candidates.map(v => v.custody))];
+  if (!session && accounts.length !== 1) return null;
+  for (const found of candidates) {
+    const fid = found.fid || (session && session.fid);
+    if (!fid) continue;
+    const onchain = await liveSignerScopes(fid, found);
+    if (onchain === false) {
+      await deleteSignerRecord(found.ref);
+      continue;
+    }
+    if (onchain && !onchain.includes(SCOPE_TYPES[scope])) continue;
+    if (!session || session.custody !== found.custody)
+      session = { fid, custody: found.custody,
+        signerSeed: found.privateKey, signerRef: found.ref,
+        signerPub: A.unhex(found.pub) };
+    healSdkGrants(app, found.scopes, found.exp);
+    log("vault: live app signer reused, signing silently");
+    return { key: found.privateKey, signerRef: found.ref,
+      pub: A.unhex(found.pub), scopes: found.scopes, exp: found.exp,
+      issuedAt: found.issuedAt || null };
+  }
+  return null;
 }
 // Vault keypair: non-extractable CryptoKey in IndexedDB. The private
 // key can derive shared secrets in this origin but exportKey rejects,
@@ -1642,7 +1737,7 @@ async function openSealedAppSigner(app, scope) {
     if (data.app !== app ||
         callerOrigin() === "unknown" || data.origin !== callerOrigin() ||
         data.exp < Date.now() ||
-        (scope && !(data.scopes || []).includes(scope))) {
+        (scope && !scopeCovered(data.scopes, scope))) {
       vaultReason = "sealed-rejected app=" + data.app + "/" + app + " origin=" + data.origin + "/" + callerOrigin() + " scopes=" + data.scopes;
       log("vault: sealed signer rejected app=" + data.app + " origin=" + data.origin +
         " here=" + callerOrigin() + " exp=" + data.exp + " scopes=" + data.scopes);
@@ -2376,14 +2471,8 @@ async function handleSdkReqInner() {
     const guest = isGuestSession();
     const guestScopes = guest ? hsScopesReq.filter(x =>
       (session.guestScopes || []).includes(TYPE[x])) : [];
-    const guestCan = guest && !siteWanted &&
+    let guestCan = guest && !siteWanted &&
       hsScopesReq.every(x => guestScopes.includes(x));
-    if (guest && !guestCan) {
-      if (SDK_SILENT) return sdkReply(null, "consent-required:full-access");
-      openFullAccess();
-      sdkReady();
-      return;
-    }
     // Sealed leaf = prior consent proof held by the app. Auth-origin
     // partitioned storage can lose grants/signer cache/session
     // between visits (cross-origin iframe jar); the leaf survives
@@ -2408,104 +2497,114 @@ async function handleSdkReqInner() {
           pub: A.hex(leaf.pub),
           scopes: leaf.scopes, exp: leaf.exp,
           issuedAt: leaf.issuedAt || null };
-        try {
-          const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-          for (const scope of ["identity.read", ...leaf.scopes]) {
-            const k = sdkGrantKey(app, scope);
-            if (!(grants[k] > Date.now())) grants[k] = leaf.exp;
-          }
-          localStorage.setItem("hp-grants", JSON.stringify(grants));
-        } catch (e) {}
+        healSdkGrants(app, leaf.scopes, leaf.exp);
         log("sealed leaf consent proof for " + app +
           " scopes " + leaf.scopes.join(","));
       }
     }
+    if (!session || !session.custody) {
+      if (SDK_SILENT) return sdkReply(null, "consent-required");
+      $("statusLine").textContent =
+        "Sign in to continue. This browser has no saved Hyperpass session.";
+      showPanel("stepStart"); showStep(); sdkReady();
+      return;
+    }
     let cacheKey = appSignerRef(session.custody, callerOrigin(), app,
       typeScopes, false);
-    // Leaf signer already proved live in openSealedAppSigner.
+    // Existing live signer proof, whether it covers every requested
+    // scope or only some. Covered scopes heal into grant memory and
+    // render Already allowed; only genuinely new scopes are asked.
+    let existingLiveSigner = leafSigner;
     let cachedSigner = leafSigner &&
-      hsScopesReq.every(x => leafSigner.scopes.includes(x))
+      scopesCovered(leafSigner.scopes, hsScopesReq)
       ? leafSigner : null;
-    // Reuse any cached signer whose scopes cover the request. A connect
-    // asking only cast.publish must not re-consent because the live
-    // signer was issued for cast+like+follow.
-    if (!cachedSigner && guestCan) {
+    let cachedLive = !!cachedSigner;
+    let signerState = cachedLive ? "live" : "none";
+    if (guest) {
       const rec = session.signerRef
         ? await loadSignerRecord(session.signerRef) : null;
       const sessionPub = typeof session.signerPub === "string"
         ? session.signerPub : A.hex(session.signerPub || new Uint8Array());
-      if (rec && rec.pub === sessionPub) {
-        cachedSigner = { key: rec.privateKey, signerRef: rec.ref,
-          pub: rec.pub, scopes: guestScopes,
-          exp: session.exp || rec.exp, issuedAt: rec.issuedAt || null };
-        cacheKey = rec.ref;
-      } else if (!SDK_SILENT) {
-        openFullAccess(); sdkReady(); return;
-      } else return sdkReply(null, "consent-required:full-access");
-    }
-    if (!cachedSigner) {
+      const guestExp = Math.min(session.guestExpiresAt || Infinity,
+        rec ? rec.exp || Infinity : Infinity);
+      let guestLive = false;
+      if (rec && rec.pub === sessionPub && guestExp > Date.now()) {
+        const onchain = await liveSignerScopes(session.fid, rec);
+        guestLive = onchain !== false &&
+          guestScopes.every(x => !onchain || onchain.includes(TYPE[x]));
+        if (guestLive) {
+          existingLiveSigner = { key: rec.privateKey,
+            signerRef: rec.ref, pub: rec.pub, scopes: guestScopes,
+            exp: guestExp, issuedAt: rec.issuedAt || null };
+          // The approving device already granted these scopes to
+          // this guest signer. Absent app grant rows are missing
+          // cache, not missing permission: heal, never re-ask.
+          healSdkGrants(app, guestScopes, guestExp, guestCan);
+        } else signerState = "revoked";
+      }
+      if (!guestCan || !guestLive) {
+        if (SDK_SILENT)
+          return sdkReply(null, "consent-required:full-access");
+        openFullAccess();
+        sdkReady();
+        return;
+      }
+      cachedSigner = existingLiveSigner;
+      cachedLive = true;
+      signerState = "live";
+      cacheKey = rec.ref;
+    } else {
       await migratePlaintextSigners();
-      const rec = (await listSignerRecords()).find(v =>
+      const candidates = (await listSignerRecords()).filter(v =>
         v.kind === "app" && !v.pending &&
         v.custody === session.custody && v.origin === callerOrigin() &&
-        v.app === app && v.exp > Date.now() &&
-        hsScopesReq.every(x => (v.scopes || []).includes(x)));
-      if (rec) {
-        cachedSigner = { key: rec.privateKey, signerRef: rec.ref,
-          pub: rec.pub, scopes: rec.scopes, exp: rec.exp,
-          issuedAt: rec.issuedAt || null };
-        cacheKey = rec.ref;
+        v.app === app && (v.scopes || []).length &&
+        (!hsScopesReq.length ||
+          hsScopesReq.some(x => scopeCovered(v.scopes, x))))
+        .sort((a, b) => {
+          const cover = v => hsScopesReq.filter(x =>
+            scopeCovered(v.scopes, x)).length;
+          return cover(b) - cover(a) || (b.exp || 0) - (a.exp || 0);
+        });
+      for (const rec of candidates) {
+        if (!(rec.exp > Date.now())) {
+          if (signerState === "none") signerState = "expiring";
+          continue;
+        }
+        const onchain = await liveSignerScopes(session.fid, rec);
+        if (onchain === false) {
+          signerState = "revoked";
+          await deleteSignerRecord(rec.ref);
+          continue;
+        }
+        const effectiveScopes = onchain
+          ? hsScopesReq.filter(x => onchain.includes(TYPE[x]))
+          : (rec.scopes || []);
+        if (hsScopesReq.length && !effectiveScopes.length) continue;
+        const signer = { key: rec.privateKey, signerRef: rec.ref,
+          pub: rec.pub,
+          scopes: onchain ? [...new Set([
+            ...(rec.scopes || []).filter(x =>
+              onchain.includes(TYPE[x])),
+            ...effectiveScopes])] : rec.scopes,
+          exp: rec.exp, issuedAt: rec.issuedAt || null };
+        healSdkGrants(app, effectiveScopes, rec.exp);
+        if (!existingLiveSigner ||
+            hsScopesReq.filter(x =>
+              scopeCovered(signer.scopes, x)).length >
+            hsScopesReq.filter(x =>
+              scopeCovered(existingLiveSigner.scopes, x)).length)
+          existingLiveSigner = signer;
+        if (!cachedSigner && scopesCovered(signer.scopes, hsScopesReq)) {
+          cachedSigner = signer;
+          cachedLive = true;
+          signerState = "live";
+          cacheKey = rec.ref;
+        }
       }
     }
-    let cachedLive = !!cachedSigner && (cachedSigner === leafSigner || guestCan);
-    let signerState = cachedLive ? "live"
-      : cachedSigner ? "expiring" : "none";
-    if (!cachedLive && cachedSigner &&
-        cachedSigner.exp > Date.now() + 300000) {
-      try {
-        cachedLive = await signerLiveOnNode(session.fid,
-          cachedSigner.pub, cachedSigner.issuedAt);
-        signerState = cachedLive ? "live" : "revoked";
-        if (!cachedLive) {
-          await deleteSignerRecord(cacheKey);
-          cachedSigner = null;
-        }
-      } catch (e) {
-        // Relay unreachable proves nothing about the signer. Deleting
-        // the cache here turned a network hiccup into a fresh consent
-        // screen plus passkey plus KEY_ADD. Reuse the unexpired
-        // signer; the node is authoritative at submit time.
-        signerState = "unknown"; cachedLive = true;
-        log("signer liveness check failed, reusing cached signer");
-      }
-    }
-    // A live app signer record is itself prior-consent proof: it is
-    // created only after consent, bound to this custody + app +
-    // proven origin + scopes, and just verified live on node (or
-    // trusted unexpired when the node read failed). If the grants
-    // jar was lost (partitioned storage, cleared site data) heal
-    // identity + scope grants from it instead of re-asking
-    // permissions the user already gave and minting a duplicate
-    // KEY_ADD. Revoked signers never reach here: liveness failed
-    // and the record was deleted above.
-    if (cachedLive && cachedSigner && !guestCan &&
-        hsScopesReq.length &&
-        hsScopesReq.every(x => (cachedSigner.scopes || []).includes(x))) {
-      try {
-        const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-        let healed = false;
-        for (const scope of ["identity.read", ...hsScopesReq]) {
-          const k = sdkGrantKey(app, scope);
-          if (!(grants[k] > Date.now())) {
-            grants[k] = cachedSigner.exp; healed = true;
-          }
-        }
-        if (healed) {
-          localStorage.setItem("hp-grants", JSON.stringify(grants));
-          log("healed grants from live app signer for " + app);
-        }
-      } catch (e) {}
-    }
+    if (cachedLive && cachedSigner)
+      healSdkGrants(app, hsScopesReq, cachedSigner.exp);
     // Consent is owed when sign-in is new here, any requested scope is
     // not already granted, or the signer behind a prior grant was
     // revoked. Revocation must not silently resurrect permission from
@@ -2513,6 +2612,12 @@ async function handleSdkReqInner() {
     let chosen = scopes;
     let chosenDays = 7;
     const nowMs = Date.now();
+    // Valid scope grants prove prior consent even if the identity
+    // row expired first. Heal identity to the shortest scope grant
+    // instead of turning signer renewal into a fresh scope ask.
+    if (hsScopesReq.length && hsScopesReq.every(x => sdkGranted(app, x)))
+      healSdkGrants(app, [],
+        Math.min(...hsScopesReq.map(x => sdkGrantExpiry(app, x))));
     const scopeState = scopes.map(scope => {
       const exp = sdkGrantExpiry(app, scope);
       return { scope, exp, state: exp > nowMs ? "valid"
@@ -2533,8 +2638,7 @@ async function handleSdkReqInner() {
       const rec = (await listSignerRecords()).find(v =>
         v.kind === "app" && v.pending &&
         v.custody === session.custody && v.origin === callerOrigin() &&
-        v.app === app && hsScopesReq.every(x =>
-          (v.scopes || []).includes(x)));
+        v.app === app && scopesCovered(v.scopes, hsScopesReq));
       if (rec) pendingResume = { ...signerRecordMeta(rec),
         privateKey: rec.privateKey, publicKey: rec.publicKey,
         key: rec.ref, signerRef: rec.ref };
@@ -2622,9 +2726,17 @@ async function handleSdkReqInner() {
     // modal then sees valid grants plus this record and resumes
     // instead of re-asking consent.
     const hsChosen = chosen.filter(x => TYPE[x]);
+    // Consent for a wider set, with the new scope unchecked, is
+    // still covered by the existing live signer: reuse it, no
+    // passkey and no duplicate KEY_ADD.
+    if (!cachedLive && existingLiveSigner &&
+        scopesCovered(existingLiveSigner.scopes, hsChosen)) {
+      cachedSigner = existingLiveSigner;
+      cachedLive = true;
+    }
     let pendingSigner = null, pendingKey = null;
     if (hsChosen.length &&
-        !(cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x)))) {
+        !(cachedLive && scopesCovered(cachedSigner.scopes, hsChosen))) {
       const chosenTypes0 = [...new Set(hsChosen.map(x => TYPE[x]))];
       pendingKey = (pendingResume && pendingResume.key) ||
         appSignerRef(session.custody, callerOrigin(), app,
@@ -2713,7 +2825,7 @@ async function handleSdkReqInner() {
         app, chosenTypes, false);
       // A live cached signer for exactly the chosen scopes needs no
       // passkey. Custody is only for issuing a new signer.
-      if (cachedLive && hsChosen.every(x => (cachedSigner.scopes || []).includes(x))) {
+      if (cachedLive && scopesCovered(cachedSigner.scopes, hsChosen)) {
         log("reusing app signer for " + app);
         appSigner = guest ? { ...cachedSigner, scopes: hsChosen,
           exp: Math.min(cachedSigner.exp || Infinity,

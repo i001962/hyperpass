@@ -1153,7 +1153,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     auth.includes("is asking for a new permission: "));
   check("relay liveness failure keeps cached signer",
     auth.includes("signer liveness check failed, reusing cached signer") &&
-    auth.includes('signerState = "unknown"; cachedLive = true'));
+    auth.includes("async function liveSignerScopes(fid, rec)") &&
+    auth.includes("return null;\n  }\n}"));
   check("grant key binds proven origin with legacy fallback",
     auth.includes("return callerOrigin() + \"|\" + app") &&
     auth.includes("legacy referrer-keyed grant"));
@@ -3092,6 +3093,58 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     state.directSubmits.length === submitsLoop2,
     JSON.stringify(fourth));
   if (!fourth.done) { await pL.keyboard.press("Escape"); await pL.waitForTimeout(500); }
+  // Partial live signer + grants/leaf lost + one new scope: covered
+  // scopes heal from the KEY_ADD signer and render Already allowed;
+  // only the new scope is asked. Cancelling mints nothing, and the
+  // covered subset then reconnects silently.
+  await pL.evaluate(() => {
+    localStorage.removeItem("hp-grants");
+    localStorage.removeItem("hyperpass-session");
+    // Session present, grants + app leaf lost: the live signer
+    // record is the only permission proof. (With no session at
+    // all, account sign-in correctly comes before consent.)
+    const all = JSON.parse(localStorage.getItem("hs-sessions") || "{}");
+    const rec = Object.values(all).find(x =>
+      String(x.fid) === "4294967999");
+    if (rec) localStorage.setItem("hs-session", JSON.stringify(rec));
+  });
+  await pL.reload({ waitUntil: "load" });
+  await pL.waitForTimeout(500);
+  await pL.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      hypersnapNodes: [location.origin], ui: { placement: "modal" } });
+    localStorage.removeItem("hp-grants");
+    localStorage.removeItem("hyperpass-session");
+  });
+  const submitsPartial = state.directSubmits.length;
+  await startConnect(["cast.publish", "reaction.like", "link.follow"]);
+  const partial = await watchConnect(15000);
+  check("partial signer: covered Already allowed, only new scope asked",
+    partial.overlaySeen && partial.rows.length === 3 &&
+    partial.rows.some(r => r.includes("Post casts") &&
+      r.includes("Already allowed")) &&
+    partial.rows.some(r => r.includes("Like posts") &&
+      r.includes("Already allowed")) &&
+    partial.rows.some(r => r.includes("Follow accounts") &&
+      !r.includes("Already allowed")) && partial.yesText === "Allow",
+    JSON.stringify(partial));
+  const fPartial = await loopFrame();
+  if (fPartial) await fPartial.evaluate(() =>
+    document.getElementById("confirmNo").click());
+  const partialDone = await watchConnect(8000);
+  check("partial signer: cancel mints no KEY_ADD",
+    partialDone.done && partialDone.result &&
+    /rejected|cancelled/.test(partialDone.result.error || "") &&
+    state.directSubmits.length === submitsPartial,
+    JSON.stringify(partialDone.result));
+  await startConnect(["cast.publish", "reaction.like"]);
+  const partialSubset = await watchConnect(8000);
+  check("partial signer: covered subset silent after wider ask",
+    partialSubset.done && !partialSubset.overlaySeen &&
+    partialSubset.result &&
+    String(partialSubset.result.fid) === "4294967999" &&
+    state.directSubmits.length === submitsPartial,
+    JSON.stringify(partialSubset));
   // Grants + app leaf lost, but the live app signer record (created
   // only after consent, bound app+origin+custody) is still in auth
   // IndexedDB and live on node. That record is the consent proof:
@@ -3611,7 +3664,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(guestReload.saved.guestScopes) ===
       JSON.stringify([1,2,3,4,5,6]), JSON.stringify(guestReload));
   // Guest return to requesting app: approved guest scopes satisfy
-  // app consent, pending post signs with guest signer, no custody.
+  // app consent with no consent screen, pending post signs with
+  // guest signer, no custody. Absent app grant rows are missing
+  // cache, not missing permission.
   const submitsBeforeGuestApp = state.submits.length;
   await pR.evaluate(async () => {
     provenOrigin = location.origin; helloWaited = true;
@@ -3624,11 +3679,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         text: "guest return post" } };
     sdkHandling = false; handleSdkReq();
   });
-  await pR.waitForFunction(() =>
-    document.getElementById("confirmBox").style.display === "block" &&
-    /Guest pass/.test(document.getElementById("confirmText").textContent),
-    null, { timeout: 10000 });
-  await pR.click("#confirmYes");
   await pR.waitForFunction(() => {
     const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
     return Object.keys(grants).some(k => k.includes("guest-app"));
@@ -3639,13 +3689,32 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const guestApp = await pR.evaluate(() => ({
     guest: isGuestSession(), custody: !!session.custodyPriv,
     grants: JSON.parse(localStorage.getItem("hp-grants") || "{}") }));
-  check("guest app consent + pending post, no custody KEY_ADD",
+  check("guest covered scopes silent + pending post, no consent/KEY_ADD",
     guestApp.guest && !guestApp.custody &&
+    await pR.evaluate(() =>
+      document.getElementById("confirmBox").style.display !== "block") &&
     state.submits.length === submitsBeforeGuestApp + 1 &&
     Object.entries(guestApp.grants).filter(([k]) =>
       k.includes("guest-app")).every(([, exp]) =>
         exp <= Date.now() + 7 * 86400000 + 60000),
     JSON.stringify({ guestApp, submits: state.submits.length }));
+  const submitsGuestSilent = state.submits.length;
+  await pR.evaluate(() => {
+    localStorage.removeItem("hp-grants");
+    provenOrigin = location.origin; helloWaited = true;
+    sdkReq = { type: "identity.read", app: "guest-app",
+      scopes: ["cast.publish", "reaction.like"] };
+    sdkHandling = false; handleSdkReq();
+  });
+  await pR.waitForFunction(() => {
+    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
+    return Object.keys(grants).some(k => k.includes("guest-app"));
+  }, null, { timeout: 15000 });
+  check("guest grants wiped: covered reconnect silent, no KEY_ADD",
+    await pR.evaluate(() =>
+      document.getElementById("confirmBox").style.display !== "block") &&
+    state.submits.length === submitsGuestSilent,
+    state.submits.length + " submits");
   // Excess scope opens full access and preserves app intent.
   await pR.evaluate(() => {
     sdkReq = { type: "identity.read", app: "guest-app",

@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-2515VjB8xahg5UlToGJwn++2Wnw4G8RssQa37fnZ9VBJsyhdr654MgF+jwY+WC+K" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-pib6iZvkuynGNZXOAyfummMrrhsqXeYdImby79IDL9gY01JXjjKP9QZRcSnKEPM0" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -222,7 +222,12 @@ with a countdown. Renewal mints a fresh signer (a claimed key can
 never be re-added) and revokes the old one.
 
 Consent shows the account/FID/wallet, scopes (Already allowed on a
-wider re-grant) and a user-chosen 1/7/30-day duration. If the wallet
+wider re-grant) and a user-chosen 1/7/30-day duration. Permission
+memory is only a cache: a live KEY_ADD signer covering the requested
+scopes is reused silently across passkey, guest-pass and wallet
+flows, even if local grant/session rows were cleared and even near
+expiry. A wider request marks covered scopes Already allowed and
+asks only for the new scope; revoked or expired signers re-ask. If the wallet
 shares several accounts, Hyperpass looks up each FID and asks which
 ID to use before any signing prompt; verified/auth/linked addresses
 are explained and cannot approve. WalletConnect shows a QR code,
@@ -571,7 +576,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-2515VjB8xahg5UlToGJwn++2Wnw4G8RssQa37fnZ9VBJsyhdr654MgF+jwY+WC+K" crossorigin="anonymous"></script>
+            integrity="sha384-pib6iZvkuynGNZXOAyfummMrrhsqXeYdImby79IDL9gY01JXjjKP9QZRcSnKEPM0" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
