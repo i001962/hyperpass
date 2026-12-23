@@ -171,7 +171,10 @@ const server = http.createServer((req, res) => {
         { "content-type": "text/plain", "access-control-allow-origin": "*",
           "retry-after": String(state.retryAfterSec),
           "access-control-expose-headers": "retry-after" });
-        return res.end("rate limit exceeded"); }
+        // Real node answers rate limits as raw JSON; the UI must
+        // never show it (pairing approval regression).
+        return res.end(JSON.stringify({ error: "rate_limit",
+          message: "rate limit exceeded for fid" })); }
       if (mode === "bad400") { res.writeHead(400,
         { "content-type": "text/plain", "access-control-allow-origin": "*" });
         return res.end("invalid message"); }
@@ -3472,6 +3475,108 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(state.pairingDecision) + " " + doneText);
   state.signersByFid = null;
   await pP.close();
+}
+
+{ // Final Whistle iOS app pairing (FID 460 regression): unlock must
+  // not mint a device signer and burn the KEY_ADD slot, approval
+  // rate limit waits with plain countdown retrying the same signed
+  // bytes, double tap is one KEY_ADD, copy names app/duration once.
+  const fwId = "cd".repeat(24);
+  state.signers = []; state.signersByFid = null;
+  state.pairingRecords = state.pairingRecords || {};
+  state.pairingRecords[fwId] = { status: "pending", kind: "app",
+    app: "Final Whistle", context: "Final Whistle iOS app",
+    scopes: ["cast.publish", "cast.remove", "reaction.like",
+      "reaction.remove", "link.follow", "link.unfollow",
+      "profile.update"],
+    pubkey: "ef".repeat(32), durationDays: 30 };
+  state.pairingDecision = null;
+  const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 },
+    isMobile: true, hasTouch: true });
+  const pF = await ctxF.newPage();
+  pF.on("pageerror", e => { console.log("PAGEERROR fw-pairing", e.message); failures++; });
+  await pF.goto(base + "/auth#pairing-approve=" + fwId, { waitUntil: "load" });
+  await pF.waitForFunction(() =>
+    document.getElementById("stepPairing").style.display === "block" &&
+    document.getElementById("pairingUnlock").style.display === "block",
+    null, { timeout: 10000 });
+  const fwCopy = await pF.evaluate(() => ({
+    headline: document.getElementById("authHeadline").textContent,
+    intro: document.getElementById("authIntro").textContent,
+    info: document.getElementById("pairingInfo").textContent,
+  }));
+  check("FW pairing copy: app once, 30 days, no code ask",
+    fwCopy.headline === "Approve this sign-in" &&
+    !/Check the code/.test(fwCopy.intro) &&
+    fwCopy.info.startsWith("Final Whistle iOS app wants to ") &&
+    !/Final Whistle on Final Whistle/.test(fwCopy.info) &&
+    /for 30 days/.test(fwCopy.info) && !/7 days/.test(fwCopy.info) &&
+    !/signer/.test(fwCopy.info),
+    JSON.stringify(fwCopy));
+  await pF.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-fw-pairing/fw-pairing-signed-out-mobile.png" });
+  const submitsFw0 = state.directSubmits.length;
+  const unlocked = await pF.evaluate(async () => {
+    const priv = new Uint8Array(32); priv[31] = 7;
+    const custody = A.custodyAddress(priv);
+    await deleteSignerRecord(deviceSignerRef(custody));
+    const plain = A.enc.encode(JSON.stringify({ v: 2,
+      custodyPriv: A.hex(priv), entropy: A.hex(A.rand(32)) }));
+    const s = await sessionFromBundle(plain,
+      { custody, fid: 4294967460, signerPub: "aa".repeat(32) });
+    session = s;
+    renderPairingState(); showStep(); showPanel("stepPairing");
+    return { deferred: s.deviceSignerDeferred,
+      live: s.deviceSignerLive,
+      intro: document.getElementById("authIntro").textContent,
+      approve: document.getElementById("pairingApprove").textContent,
+      account: document.getElementById("pairingAccount").textContent };
+  });
+  check("pairing unlock defers device KEY_ADD, approval gets slot",
+    unlocked.deferred && unlocked.live === false &&
+    state.directSubmits.length === submitsFw0 &&
+    !/Check the code/.test(unlocked.intro) &&
+    unlocked.approve === "Approve sign-in" &&
+    /FID 4294967460/.test(unlocked.account),
+    JSON.stringify(unlocked));
+  state.submitPlan = ["rate", "ok"]; state.retryAfterSec = 3;
+  await pF.evaluate(() => {
+    document.getElementById("pairingApprove").click();
+    document.getElementById("pairingApprove").click();
+  });
+  await pF.waitForFunction(() =>
+    /Retrying in \d+ seconds/.test(
+      document.getElementById("pairingDone").textContent),
+    null, { timeout: 10000 });
+  const waiting = await pF.evaluate(() => ({
+    done: document.getElementById("pairingDone").textContent,
+    approve: document.getElementById("pairingApprove").textContent,
+    disabled: document.getElementById("pairingApprove").disabled,
+  }));
+  check("pairing rate limit plain countdown, no raw JSON",
+    /Network limit: one approval per minute/.test(waiting.done) &&
+    !/[{}\[\]]|rate_limit/.test(waiting.done) &&
+    /^Waiting \d+s/.test(waiting.approve) && waiting.disabled,
+    JSON.stringify(waiting));
+  await pF.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-fw-pairing/fw-pairing-rate-wait-mobile.png" });
+  await pF.waitForFunction(() =>
+    /Approved\. Returning you now/.test(
+      document.getElementById("pairingDone").textContent),
+    null, { timeout: 15000 });
+  const fwSubmits = state.directSubmits.slice(submitsFw0);
+  check("pairing retry same signed KEY_ADD, one logical approval",
+    fwSubmits.length === 2 && fwSubmits[0] === fwSubmits[1] &&
+    state.pairingDecision && state.pairingDecision.status === "approved" &&
+    state.pairingDecision.durationDays === 30 &&
+    String(state.pairingDecision.fid) === "4294967460",
+    JSON.stringify({ n: fwSubmits.length,
+      same: fwSubmits[0] === fwSubmits[1],
+      decision: state.pairingDecision }));
+  await pF.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-fw-pairing/fw-pairing-approved-mobile.png" });
+  state.submitPlan = []; state.retryAfterSec = 1;
+  await ctxF.close();
 }
 
 { // Unified device pass: receiver-first signer, SAS typed match,

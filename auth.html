@@ -617,7 +617,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1333";
+const APP_VERSION = "v2026.12.23-1352";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3436,10 +3436,13 @@ function showStep() {
   } else if (stage === "stepPairing") {
     $("authHeadline").textContent = pairingReq &&
         pairingReq.kind === "device"
-      ? "Approve this device" : "Approve this signer";
-    $("authIntro").textContent = session && session.fid
+      ? "Approve this device" : "Approve this sign-in";
+    $("authIntro").textContent = !(session && session.fid)
+      ? "First, choose the Hypersnap ID to approve with."
+      : pairingReq && pairingReq.kind === "device"
       ? "Check the code, then approve. You can revoke this anytime."
-      : "First, choose the Hypersnap ID to approve with.";
+      : "Approve only if you started this sign-in. " +
+        "You can revoke this anytime.";
   } else if (pairingRecovery && !session) {
     $("authHeadline").textContent = "Recover your Hypersnap ID";
     $("authIntro").textContent =
@@ -5070,10 +5073,14 @@ async function sessionFromBundle(plain, meta) {
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
            siteName: meta.siteName || null, siteDerivation: meta.siteDerivation || null };
-  // App connect first: an existing sealed permission may need no
-  // KEY_ADD at all, and a new app signer gets the rate-limit slot.
+  // App connect / pairing approval first: an existing sealed
+  // permission may need no KEY_ADD at all, and the app signer
+  // being approved gets the one KEY_ADD/minute slot. Unlocking to
+  // approve Final Whistle must not mint a throwaway device signer
+  // first and rate-limit the approval itself.
   return ensureDeviceSigner(s,
-    { deferMint: !!(sdkReq && sdkReq.type === "identity.read") });
+    { deferMint: !!((sdkReq && sdkReq.type === "identity.read") ||
+        pairingReq) });
 }
 
 $("create").onclick = async () => {
@@ -6961,7 +6968,7 @@ function renderPairingState() {
   $("pairingApprove").style.display = signedIn ? "block" : "none";
   $("pairingDeny").style.display = signedIn ? "" : "none";
   $("pairingApprove").textContent = device
-    ? "Approve device pass" : "Approve signer";
+    ? "Approve device pass" : "Approve sign-in";
   $("pairingApprove").disabled = device &&
     $("pairingSas").value.replace(/\D/g, "").length !== 6;
   const box = $("pairingAccount");
@@ -7036,17 +7043,54 @@ async function approvePairingSigner(id) {
     for (const box of document.querySelectorAll(".pairingScope"))
       box.checked = r.scopes.includes(box.value);
   } else {
-    $("pairingInfo").textContent = callerNameFor(r.app) + " on " + ctx +
+    const appName = callerNameFor(r.app);
+    let ctxLabel = ctx;
+    try { ctxLabel = new URL(r.context).host || ctx; } catch (e) {}
+    // App + context often name the same thing ("Final Whistle" on
+    // "Final Whistle iOS app"): say it once, most specific wins.
+    const where = !ctxLabel || ctxLabel === "an app" ? appName
+      : ctxLabel.toLowerCase().includes(appName.toLowerCase())
+      ? ctxLabel : appName + " on " + ctxLabel;
+    const days = [1, 7, 30].includes(r.durationDays)
+      ? r.durationDays : 7;
+    $("pairingInfo").textContent = where +
       " wants to " + r.scopes.map(x => PAIRING_SCOPE_WORDS[x] || x).join(", ") +
-      " with your Hypersnap ID, for 7 days. The signer key lives " +
-      "only in that requesting app.";
+      " with your Hypersnap ID for " + days +
+      (days === 1 ? " day" : " days") +
+      ". This permission stays in that app only.";
   }
   renderPairingState();
   showPanel("stepPairing");
   if (session && session.fid && r.kind === "device")
     $("pairingSas").focus();
 }
-$("pairingApprove").onclick = async () => { try { await pairingApproveInner(); } catch (e) { log("pairing approve failed: " + e.message); $("pairingDone").style.display = "block"; $("pairingDone").textContent = "Approve failed: " + e.message; } };
+let pairingApproveBusy = false;
+function plainPairingError(e) {
+  const msg = String((e && e.message) || e || "");
+  if (/rate_limit|rate limit|too many requests/i.test(msg))
+    return "Network limit is still busy. Wait a minute, then tap " +
+      "Approve again. Nothing was granted yet.";
+  // Raw node JSON / relay internals never reach the user.
+  if (!msg || msg.length > 160 || /[{}\[\]]|relay \d|submit rejected/i.test(msg))
+    return "Approval did not finish. Check your connection, then " +
+      "tap Approve again.";
+  return msg;
+}
+$("pairingApprove").onclick = async () => {
+  if (pairingApproveBusy) return; // double tap = one KEY_ADD
+  pairingApproveBusy = true;
+  $("pairingApprove").disabled = true;
+  try { await pairingApproveInner(); }
+  catch (e) {
+    log("pairing approve failed: " + e.message);
+    $("pairingDone").style.display = "block";
+    $("pairingDone").textContent = plainPairingError(e);
+  } finally {
+    pairingApproveBusy = false;
+    if ($("pairingApprove").style.display !== "none")
+      renderPairingState();
+  }
+};
 async function pairingFreshSigner(why) {
   // The requesting app's signer key is already claimed by a
   // different account (it approved under one FID, then the user
@@ -7133,17 +7177,35 @@ async function pairingApproveInner() {
   if (!alreadyLive && !(await requireCustody())) return;
   const typeMap = PAIRING_SCOPE_TYPES;
   if (!alreadyLive) {
+    // One signed KEY_ADD, built once. A rate limit (unlock or
+    // another approval just used the 1/minute slot) waits with a
+    // plain countdown and retries these exact bytes; the raw node
+    // error never shows.
+    const ka = await H.buildKeyAdd({ network: NETWORK,
+      custodyPriv: session.custodyPriv,
+      signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
+      scopes: approveScopes.map(x => typeMap[x]), ttl: approveDays * 86400,
+      nonce: Math.floor(Date.now() / 1000),
+      envelopeSeed: session.signerSeed, envelopePub: session.signerPub });
     try {
-      await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
-        signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
-        scopes: approveScopes.map(x => typeMap[x]), ttl: approveDays * 86400,
-        nonce: Math.floor(Date.now() / 1000),
-        envelopeSeed: session.signerSeed, envelopePub: session.signerPub })).message);
+      await submitWithRateWait(ka.message, secs => {
+        $("pairingDone").style.display = "block";
+        $("pairingDone").textContent =
+          "Network limit: one approval per minute. Retrying in " +
+          secs + " seconds. Keep this open.";
+        $("pairingApprove").textContent = "Waiting " + secs + "s…";
+      });
+      $("pairingDone").textContent = "";
     } catch (e) {
       // Unknown other account claimed it first: same signal.
       if (/claimed|different fid/i.test(e.message || ""))
         return pairingFreshSigner("node said claimed");
-      throw e;
+      if (/rate_limit|rate limit|too many requests/i.test(e.message || ""))
+        throw new Error("Network limit is still busy. Wait a minute, " +
+          "then tap Approve again. Nothing was granted yet.");
+      throw new Error("Approval did not reach the network. Check " +
+        "your connection, then tap Approve again. " +
+        "Nothing was granted yet.");
     }
   }
   const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
@@ -7151,11 +7213,18 @@ async function pairingApproveInner() {
     ? "Device pass" : pairingReq.app + " pairing signer") +
     " · " + new Date().toLocaleDateString();
   localStorage.setItem("hp-signer-labels", JSON.stringify(labels));
-  await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status: "approved", fid: session.fid,
-      custody: session.custody, scopes: approveScopes,
-      durationDays: approveDays }) });
+  try {
+    await relay("/api/pairing-signer/" + pairingReq.id, { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "approved", fid: session.fid,
+        custody: session.custody, scopes: approveScopes,
+        durationDays: approveDays }) });
+  } catch (e) {
+    // KEY_ADD may already be live; tapping Approve again sees it
+    // and only retries this relay step, no second KEY_ADD.
+    throw new Error("Approved, but Hyperpass could not tell the " +
+      "app yet. Tap Approve again to finish.");
+  }
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = pairingReq.kind === "device"
     ? "Approved. The other device is finishing sign-in as a guest. " +
