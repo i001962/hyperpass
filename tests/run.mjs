@@ -206,6 +206,9 @@ console.log("serving", base);
   const actual = crypto.createHash("sha256")
     .update(fs.readFileSync(path.join(ROOT, "auth.html"))).digest("hex");
   check("sdk authHash pin matches auth.html", pin === actual, pin + " vs " + actual);
+  check("stale SDK pin auto-reloads once, fresh mismatch refuses",
+    sdk.includes("hp-sdk-reload:") &&
+    sdk.includes("Sign-in is updating. Reload the page"));
 }
 
 const browser = await chromium.launch();

@@ -94,9 +94,32 @@
         .map(b => b.toString(16).padStart(2, "0")).join("");
       if (hex === expected) break;
     }
-    if (hex !== expected)
-      throw new Error("signer page hash mismatch, refusing to open. " +
-        "Reload the page to get the current version.");
+    if (hex !== expected) {
+      // Deploy skew: this running SDK may be a stale cached copy
+      // whose pin predates the live signer page. Fetch the current
+      // SDK cache-busted; if its pin matches the live page, the
+      // fix is one automatic reload, not a dead sign-in button.
+      // If the fresh pin also mismatches, refuse as before: that
+      // is tamper or a broken deploy, never auto-trusted.
+      try {
+        const fresh = await timedFetch(origin + "/hyperpass.js?v=" +
+          Date.now());
+        const freshPin = fresh.ok &&
+          ((await fresh.text()).match(
+            /let authHash = "([0-9a-f]{64})"/) || [])[1];
+        const guard = "hp-sdk-reload:" + hex;
+        if (freshPin === hex &&
+            !sessionStorage.getItem(guard)) {
+          sessionStorage.setItem(guard, "1");
+          location.reload();
+          throw new Error("Updating Hyperpass, reloading\u2026");
+        }
+      } catch (e) {
+        if (/reloading/.test(String(e && e.message || e))) throw e;
+      }
+      throw new Error("Sign-in is updating. Reload the page and " +
+        "try again.");
+    }
     authVerified = origin;
     return true;
   }
