@@ -96,6 +96,18 @@ export class BundleStore extends DurableObject {
     }
     return names.length;
   }
+  async directoryGet() {
+    return (await this.ctx.storage.get("directory")) || null;
+  }
+  async directoryPut(rec) {
+    const old = await this.directoryGet();
+    if (old && old.writePub !== rec.writePub)
+      return { status: 403, error: "directory write not authorized" };
+    if (old && Number(rec.version) <= Number(old.version))
+      return { status: 409, error: "stale directory version" };
+    await this.ctx.storage.put("directory", rec);
+    return { status: 200, stored: rec.version };
+  }
   async siteIndexList() {
     return (await this.ctx.storage.get("names")) || [];
   }
@@ -235,6 +247,25 @@ async function bundleWrite(request, env, cid, hypersnap) {
   return json(result.status, result.error ? { error: result.error } : { stored: result.stored });
 }
 
+async function directoryWrite(request, env, id) {
+  const body = await readJson(request);
+  const { version, sealed, writePub, sig } = body;
+  if (!Number.isSafeInteger(version) || version < 1 ||
+      !sealed || typeof sealed.iv !== "string" ||
+      typeof sealed.ct !== "string" || sealed.ct.length > 65536 ||
+      !/^[0-9a-f]{64}$/.test(String(writePub || "")) ||
+      !/^[0-9a-f]{128}$/.test(String(sig || "")))
+    return json(400, { error: "bad directory" });
+  const signed = { version, sealed, writePub };
+  const statement = `hyperpass-directory-v1 id=${id} version=${version} sha256=${await sha256Hex(JSON.stringify(signed))}`;
+  if (!(await verifyEd25519(writePub, statement, sig)))
+    return json(403, { error: "directory write not authorized" });
+  const result = await env.BUNDLES.getByName("directory:" + id)
+    .directoryPut(signed);
+  return json(result.status, result.error ? { error: result.error } :
+    { stored: result.stored });
+}
+
 async function xVerify(request, hypersnap) {
   const { fid, url } = await readJson(request);
   if (!/^https:\/\/(x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d+/.test(String(url))) {
@@ -311,6 +342,17 @@ export default {
       }
       if (url.pathname === "/api/signers") {
         return json(200, { signers: await hypersnap.signers(url.searchParams.get("fid")) });
+      }
+      if (url.pathname.startsWith("/api/directory/")) {
+        const id = decodeURIComponent(url.pathname.slice("/api/directory/".length));
+        if (!/^[A-Za-z0-9_-]{16,64}$/.test(id))
+          return json(400, { error: "bad directory id" });
+        if (request.method === "GET") {
+          const dir = await env.BUNDLES.getByName("directory:" + id)
+            .directoryGet();
+          return dir ? json(200, dir) : json(404, { error: "no directory" });
+        }
+        if (request.method === "PUT") return directoryWrite(request, env, id);
       }
       if (url.pathname.startsWith("/api/bundle/")) {
         const cid = decodeURIComponent(url.pathname.slice("/api/bundle/".length));

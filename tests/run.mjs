@@ -35,6 +35,26 @@ const server = http.createServer((req, res) => {
       return res.end(state.bundles[id]); }
     res.writeHead(404); return res.end("{}");
   }
+  if (u.pathname.startsWith("/api/directory/")) {
+    const id = u.pathname.split("/").pop();
+    state.directories = state.directories || {};
+    if (req.method === "PUT") {
+      let b = ""; req.on("data", c => b += c);
+      return req.on("end", () => {
+        const body = JSON.parse(b);
+        const old = state.directories[id];
+        if (old && (old.writePub !== body.writePub ||
+            body.version <= old.version)) {
+          res.writeHead(409, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: "stale directory version" }));
+        }
+        state.directories[id] = body; json({ stored: body.version });
+      });
+    }
+    if (state.directories[id]) return json(state.directories[id]);
+    res.writeHead(404, { "content-type": "application/json" });
+    return res.end(JSON.stringify({ error: "no directory" }));
+  }
   if (u.pathname.startsWith("/api/site-record/")) {
     if (state.siteRecord) return json({ published: true, ...state.siteRecord });
     // Fresh site: expected state, Worker answers 200 published:false.
@@ -727,10 +747,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ch.createVisible && ch.createSecondary);
   check("chooser rows + Create + guest, Other ways collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
-    ch.visibleButtons.length === 5 &&
-    ch.visibleButtons[2] === "Create a new ID" &&
-    ch.visibleButtons[3] === "Use a guest pass instead" &&
-    ch.visibleButtons[4] === "Use a seed phrase",
+    ch.visibleButtons.length === 6 &&
+    ch.visibleButtons[2].startsWith("Show all my IDs") &&
+    ch.visibleButtons[3] === "Create a new ID" &&
+    ch.visibleButtons[4] === "Use a guest pass instead" &&
+    ch.visibleButtons[5] === "Use a seed phrase",
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
     ch.statusHidden && ch.headline === "Choose an account");
@@ -4202,9 +4223,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       value: (...a) => { window.__credGetCalls++; return orig(...a); } });
     localStorage.setItem("hp-accounts", JSON.stringify([
       { fid: 4294967451, custody: "0x" + "11".repeat(20),
-        credentialId: "video-cred", guest: false }]));
+        credentialId: "video-cred", guest: false, at: 10 }]));
     localStorage.setItem("hp-profiles", JSON.stringify({
-      "4294967451": { display: "PublicProof" } }));
+      "4294967451": { display: "PublicProof" },
+      "4294967464": { display: "Banny" } }));
+    localStorage.setItem("hp-directory-cache", JSON.stringify({
+      id: "directory-test-id-1234", version: 3, entries: [
+        { fid: "4294967464", custody: "0x" + "22".repeat(20),
+          credentialId: "banny-cred", at: 2 }] }));
   });
   const req = Buffer.from(JSON.stringify({
     type: "identity.read", id: "video1", app: "your-site",
@@ -4227,10 +4253,17 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("cold select: account select before any passkey prompt",
     cold.credGetCalls === 0 && cold.primary &&
     cold.rows.some(r => r.includes("Continue as PublicProof")) &&
+    cold.rows.some(r => r.includes("Banny") && r.includes("4294967464")) &&
+    cold.rows.some(r => r.includes("Show all my IDs")) &&
     cold.headline === "Continue to Banny Fan Club" && !cold.consentVisible,
     JSON.stringify(cold));
   await pV.screenshot({ path: process.env.HOME +
     "/workspace/your_files/hyperpass-video-flow/account-select-mobile.png" });
+  const fsDir = await import("node:fs");
+  fsDir.mkdirSync(process.env.HOME +
+    "/workspace/your_files/hyperpass-directory", { recursive: true });
+  await pV.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-directory/directory-chooser-mobile.png" });
   await ctxV.close();
 }
 

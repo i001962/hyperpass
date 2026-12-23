@@ -167,6 +167,12 @@ class Handler(SimpleHTTPRequestHandler):
                         sealed = pair["sealed"]; PAIRS.pop(pid, None)
                         return self.send_json(200, {"sealed": sealed, "pub": pair.get("sealPub")})
                     return self.send_json(200, {"requested": bool(pair.get("requested")), "pub": pair.get("pub"), "desktopPub": pair.get("desktopPub")})
+            if u.path.startswith("/api/directory/"):
+                did = u.path[len("/api/directory/"):]
+                with lock: bundles = load_bundles()
+                rec = bundles.get("directory:" + did)
+                if rec: return self.send_json(200, rec)
+                return self.send_json(404, {"error": "no directory"})
             if u.path.startswith("/api/bundle/"):
                 cid = u.path[len("/api/bundle/"):]
                 with lock: bundles = load_bundles()
@@ -178,6 +184,34 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         u = urlparse(self.path)
+        if u.path.startswith("/api/directory/"):
+            did = u.path[len("/api/directory/"):]
+            body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))
+            try:
+                req = json.loads(body)
+                signed = {"version": req["version"], "sealed": req["sealed"],
+                          "writePub": req["writePub"]}
+                digest = hashlib.sha256(json.dumps(
+                    signed, separators=(",", ":")).encode()).hexdigest()
+                statement = ("hyperpass-directory-v1 id=" + did +
+                    " version=" + str(req["version"]) +
+                    " sha256=" + digest).encode()
+                assert ed25519_verify(bytes.fromhex(req["writePub"]),
+                                      statement, bytes.fromhex(req["sig"]))
+            except Exception:
+                return self.send_json(403, {"error": "directory write not authorized"})
+            with lock:
+                bundles = load_bundles()
+                old = bundles.get("directory:" + did)
+                if old and old.get("writePub") != signed["writePub"]:
+                    return self.send_json(403, {"error": "directory write not authorized"})
+                if old and int(signed["version"]) <= int(old["version"]):
+                    return self.send_json(409, {"error": "stale directory version"})
+                bundles["directory:" + did] = signed
+                tmp = BUNDLES + ".tmp"
+                with open(tmp, "w") as f: json.dump(bundles, f)
+                os.replace(tmp, BUNDLES)
+            return self.send_json(200, {"stored": signed["version"]})
         if u.path.startswith("/api/bundle/"):
             cid = u.path[len("/api/bundle/"):]
             body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 262144))

@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-v8xCWAMdo0DhUkl/VAlKg04kx4os2Cr9fcMD6nN0S9HIT3fYtZ4AuNZfB3C2ZqO5" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-ebegxy21FiU6uR54PjMWFTt2Cdwv2j8lQV+s8TLCrXcSbJKpavMUT/wibqqNF7D3" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -509,6 +509,7 @@ in this shape.
 - `GET /api/native-account?custody=0x...` — FID for custody address
 - `GET /api/signers?fid=` — registered signers, scopes, expiry
 - `GET|PUT /api/bundle/<credentialId>` — encrypted bundle store
+- `GET|PUT /api/directory/<random-id>` — private encrypted FID directory ciphertext (see docs/private-fid-directory.md)
 - `POST /api/submit {message: hex}` — forward signed message via gRPC
 - `POST /api/x-check {fid, url}` — stateless X proof verification
 
@@ -592,7 +593,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-v8xCWAMdo0DhUkl/VAlKg04kx4os2Cr9fcMD6nN0S9HIT3fYtZ4AuNZfB3C2ZqO5" crossorigin="anonymous"></script>
+            integrity="sha384-ebegxy21FiU6uR54PjMWFTt2Cdwv2j8lQV+s8TLCrXcSbJKpavMUT/wibqqNF7D3" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

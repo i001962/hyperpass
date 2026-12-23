@@ -617,7 +617,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1352";
+const APP_VERSION = "v2026.12.23-1430";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -834,7 +834,135 @@ function rememberedIdentities() {
   }
   return out.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
+
 const save = r => { localStorage.setItem(STORE, JSON.stringify(r)); rememberAccount(r); };
+// Private FID directory: one random directory key, wrapped inside
+// each migrated account's encrypted backup (PRF/recovery/password
+// seals therefore all carry it), ciphertext on the relay under a
+// random ID. Relay sees ID, size, timing, write pubkey only; FIDs,
+// custody, credential IDs live inside AES-GCM. Accounts join
+// gradually: unlocking one migrated account reveals every merged
+// row; unlocking another on a device that holds the vault-sealed
+// local join key wraps the pointer into that account too. No
+// common secret exists across separate passkeys, so an account
+// never co-unlocked with a migrated one cannot join by magic.
+let directorySyncDone = new Set();
+function directoryCache() {
+  try { return JSON.parse(localStorage.getItem("hp-directory-cache") || "null"); }
+  catch (e) { return null; }
+}
+function validDirectoryEntry(x) {
+  return x && /^\d{1,19}$/.test(String(x.fid || "")) &&
+    /^0x[0-9a-fA-F]{40}$/.test(String(x.custody || "")) &&
+    (!x.credentialId || /^[A-Za-z0-9_-]{8,512}$/.test(String(x.credentialId)));
+}
+function mergeDirectoryEntries(...lists) {
+  const by = new Map();
+  for (const list of lists) for (const x of (list || [])) {
+    if (!validDirectoryEntry(x)) continue;
+    const custody = String(x.custody).toLowerCase();
+    const old = by.get(custody) || {};
+    by.set(custody, { fid: String(x.fid), custody,
+      credentialId: x.credentialId || old.credentialId || null,
+      at: Math.max(Number(x.at) || 0, Number(old.at) || 0) });
+  }
+  return [...by.values()].sort((a,b) => b.at - a.at).slice(0, 32);
+}
+async function directoryAesKey(raw) {
+  return A.aesKeyFromSecret(raw, new Uint8Array(16),
+    "hyperpass-fid-directory-v1");
+}
+async function sealDirectoryKeyLocal(dir) {
+  try {
+    const kp = await vaultKeyPair();
+    const eph = await ecdhKeyPair();
+    const shared = await ecdhShared(eph.privateKey,
+      A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))));
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16),
+      "hyperpass-directory-join-v1");
+    const sealed = await A.seal(key, A.enc.encode(JSON.stringify(
+      { id: dir.id, key: A.hex(dir.key) })), "directory-join:v1");
+    localStorage.setItem("hp-directory-join", JSON.stringify({ sealed,
+      pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey))) }));
+  } catch (e) {}
+}
+async function openDirectoryKeyLocal() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("hp-directory-join") || "null");
+    if (!raw || !raw.sealed || !raw.pub) return null;
+    const kp = await vaultKeyPair();
+    const shared = await ecdhShared(kp.privateKey, raw.pub);
+    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16),
+      "hyperpass-directory-join-v1");
+    const j = JSON.parse(A.dec.decode(await A.open(key, raw.sealed,
+      "directory-join:v1")));
+    if (!/^[A-Za-z0-9_-]{16,64}$/.test(j.id) ||
+        !/^[0-9a-f]{64}$/.test(j.key)) return null;
+    return { id: j.id, key: A.unhex(j.key) };
+  } catch (e) { return null; }
+}
+async function syncDirectory() {
+  if (!session || !session.custodyPriv || !session.fid) return null;
+  const syncKey = session.custody;
+  if (directorySyncDone.has(syncKey)) return directoryCache();
+  directorySyncDone.add(syncKey);
+  try {
+    let dir = session.directory || await openDirectoryKeyLocal();
+    let joined = !session.directory;
+    if (!dir) {
+      dir = { id: A.b64(A.rand(18)), key: A.rand(32) };
+      joined = true;
+    }
+    session.directory = dir;
+    session.directoryJoined = joined;
+    const rec = load();
+    const mine = { fid: String(session.fid), custody: session.custody,
+      credentialId: rec && rec.custody === session.custody
+        ? rec.credentialId : null, at: Date.now() };
+    let remote = null, remoteEntries = [];
+    try {
+      remote = await relay("/api/directory/" + dir.id);
+      const plain = await A.open(await directoryAesKey(dir.key),
+        remote.sealed, "directory:" + dir.id);
+      remoteEntries = JSON.parse(A.dec.decode(plain)).entries || [];
+    } catch (e) { if (!/no directory|relay 404/.test(e.message)) throw e; }
+    const cached = directoryCache();
+    const entries = mergeDirectoryEntries(remoteEntries,
+      cached && cached.id === dir.id ? cached.entries : [],
+      knownAccounts(), [mine]);
+    const version = Math.max(Number(remote && remote.version) || 0,
+      Number(cached && cached.id === dir.id && cached.version) || 0) + 1;
+    const sealed = await A.seal(await directoryAesKey(dir.key),
+      A.enc.encode(JSON.stringify({ v: 1, entries })),
+      "directory:" + dir.id);
+    const writeSeed = new Uint8Array(await crypto.subtle.digest("SHA-256",
+      A.enc.encode("hyperpass-directory-write-v1:" + A.hex(dir.key))));
+    const writePub = A.hex((await A.signerKeys(writeSeed)).pub);
+    const body = { version, sealed, writePub };
+    const digest = A.hex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", A.enc.encode(JSON.stringify(body)))));
+    const sig = A.hex(await A.signerSign(writeSeed, A.enc.encode(
+      "hyperpass-directory-v1 id=" + dir.id + " version=" + version +
+      " sha256=" + digest)));
+    writeSeed.fill(0);
+    await relay("/api/directory/" + dir.id, { method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, sig }) });
+    const cache = { id: dir.id, version, entries, updatedAt: Date.now() };
+    try { localStorage.setItem("hp-directory-cache", JSON.stringify(cache)); } catch (e) {}
+    for (const e of entries) rememberAccount(e);
+    await sealDirectoryKeyLocal(dir);
+    log("private ID directory synced (" + entries.length + " IDs)");
+    if (switchChooser || selectChooser) renderAccountSwitch();
+    if (pairingReq) renderPairingState();
+    return cache;
+  } catch (e) {
+    directorySyncDone.delete(syncKey);
+    log("private ID directory unavailable: " + e.message);
+    return null;
+  }
+}
+
 // WebAuthn Signal API, narrow slice only. The user handle is the
 // opaque user.id chosen at passkey creation. Older credentials were
 // created before Hyperpass stored it, so capture response.userHandle
@@ -4770,6 +4898,7 @@ function setSession(s, how) {
   if (s && pairingReq) showPanel("stepPairing");
   renderSiteName(); renderBackupReminder();
   applyPendingCast();
+  if (s && s.fid && s.custodyPriv) void syncDirectory();
   if (s && s.fid) { void signalPasskeyName(); refreshProfile(); handleSdkReq();
     if (location.hash.includes("account=1")) { showPanel("stepKeys"); } }
 
@@ -4845,12 +4974,14 @@ async function bundleFromKeys(custodyPriv, entropy, extra) {
   if (extra && extra.siteSeed) j.siteSeed = A.hex(extra.siteSeed);
   if (extra && extra.custodySource) j.custodySource = extra.custodySource;
   if (extra && extra.derivationPath) j.derivationPath = extra.derivationPath;
+  if (extra && extra.directory && extra.directory.id && extra.directory.key)
+    j.directory = { id: extra.directory.id, key: A.hex(extra.directory.key) };
   return { custody, plain: A.enc.encode(JSON.stringify(j)) };
 }
 function bundleFromSession() {
   return bundleFromKeys(session.custodyPriv, session.entropy, {
     siteSeed: session.siteSeed, custodySource: session.custodySource,
-    derivationPath: session.derivationPath });
+    derivationPath: session.derivationPath, directory: session.directory });
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
 async function ensureDeviceSigner(s, opts) {
@@ -5069,6 +5200,9 @@ async function sessionFromBundle(plain, meta) {
            siteSeed: j.siteSeed ? A.unhex(j.siteSeed) : null,
            custodySource: j.custodySource || null,
            derivationPath: j.derivationPath || null,
+           directory: j.directory && /^[A-Za-z0-9_-]{16,64}$/.test(j.directory.id) &&
+             /^[0-9a-f]{64}$/.test(j.directory.key || "")
+             ? { id: j.directory.id, key: A.unhex(j.directory.key) } : null,
            custody: meta.custody,
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
@@ -5194,8 +5328,8 @@ async function unlockWithPasskey(onlyCredentialId, strict,
     // No local bundle (incognito, new browser profile, cleared storage):
     // discoverable passkey assertion, then fetch the encrypted backup the
     // relay stores under that credential ID. Ciphertext only, PRF decrypts.
-    let { credentialId, prf } = await prfOutput(onlyCredentialId || (rec && rec.credentialId));
-    if (!prf && onlyCredentialId && !strict) {
+    let { credentialId, prf } = await prfOutput(onlyCredentialId === "discoverable" ? null : onlyCredentialId || (rec && rec.credentialId));
+    if (!prf && onlyCredentialId && onlyCredentialId !== "discoverable" && !strict) {
       // Some authenticators return no PRF output for a named
       // credential assertion. Retry discoverable: the picker
       // chooses the account and PRF comes back with it.
@@ -5204,7 +5338,7 @@ async function unlockWithPasskey(onlyCredentialId, strict,
     }
     if (!prf) return strict && !expectedCustody ? false :
       routePasskeyToRecovery(expectedCustody, load());
-    if (strict && onlyCredentialId && credentialId !== onlyCredentialId) {
+    if (strict && onlyCredentialId && onlyCredentialId !== "discoverable" && credentialId !== onlyCredentialId) {
       log("passkey confirmation was for a different account; pending account preserved");
       return false;
     }
@@ -5250,6 +5384,19 @@ async function unlockWithPasskey(onlyCredentialId, strict,
       save(rec);
       log("encrypted backup migrated to custody-only; legacy shared signer still active until revoked in Settings");
     }
+    if (!unlocked.directory) {
+      const localDir = await openDirectoryKeyLocal();
+      if (localDir) unlocked.directory = localDir;
+    }
+    if (!unlocked.directory)
+      unlocked.directory = { id: A.b64(A.rand(18)), key: A.rand(32) };
+    try {
+      const migrated = await bundleFromKeys(unlocked.custodyPriv,
+        unlocked.entropy, unlocked);
+      rec.prfSealed = await A.seal(key, migrated.plain,
+        "custody:" + rec.custody);
+      migrated.plain.fill(0); save(rec);
+    } catch (e) {}
     prf.fill(0);
     if (expectedCustody) unlocked.fullAccess = true;
     setSession(unlocked, "passkey");
@@ -5394,6 +5541,16 @@ function renderAccountSwitch() {
       at: r.lastUsedAt || 0,
       active: !!(session && session.custody === r.custody) });
   }
+  const dirCache = directoryCache();
+  for (const e of mergeDirectoryEntries(dirCache && dirCache.entries)) {
+    if (passkeys.some(x => String(x.a.custody).toLowerCase() === e.custody))
+      continue;
+    passkeys.push({ kind: "passkey",
+      a: { fid: e.fid, custody: e.custody,
+        credentialId: e.credentialId || null, directory: true },
+      at: e.at || 0,
+      active: !!(session && session.custody === e.custody) });
+  }
   const wallets = rememberedWalletAccounts().map(w => ({
     kind: "wallet", w, at: w.lastUsedAt || 0,
     active: !!(sdkReq && sdkReq.activeIdentity &&
@@ -5486,6 +5643,32 @@ function renderAccountSwitch() {
     };
     box.appendChild(b);
   });
+  if (!entries.length) return;
+  const showAll = document.createElement("button");
+  showAll.className = "acctRow secondary";
+  showAll.dataset.directoryShowAll = "1";
+  const sm = document.createElement("span"); sm.className = "acctMeta";
+  const sn = document.createElement("span"); sn.className = "acctName";
+  sn.textContent = "Show all my IDs";
+  const sf = document.createElement("span"); sf.className = "acctFid";
+  sf.textContent = "Use any synced passkey · private directory";
+  sm.append(sn, sf); showAll.append(sm);
+  showAll.onclick = async () => {
+    showAll.disabled = true;
+    const ok = await unlockWithPasskey("discoverable", false, null, null)
+      .catch(() => false);
+    if (ok) {
+      await syncDirectory();
+      if (pairingReq) { showPanel("stepPairing"); renderPairingState(); }
+      else {
+        if (sdkReq && sdkReq.prompt === "select_account") {
+          selectChooser = true; selectChooserDone = false;
+        } else switchChooser = true;
+        showPanel("stepStart"); showStep(); renderAccountSwitch();
+      }
+    } else showAll.disabled = false;
+  };
+  box.appendChild(showAll);
 }
 function startCreateNew() {
   localCreateIntent = true; createdInFlow = false; switchChooser = false;
@@ -5596,6 +5779,15 @@ async function unlockWithBackupPassword(pass, expectedCustody) {
     plain = await A.open(key, rec.passphraseSealed, "custody:" + rec.custody);
   } catch (e) { throw new Error("That backup password did not unlock this encrypted backup."); }
   const unlocked = await sessionFromBundle(plain.slice(), await resolveFid(rec));
+  if (!unlocked.directory)
+    unlocked.directory = await openDirectoryKeyLocal() ||
+      { id: A.b64(A.rand(18)), key: A.rand(32) };
+  try {
+    const migrated = await bundleFromKeys(unlocked.custodyPriv,
+      unlocked.entropy, unlocked);
+    await sealPassphraseInto(rec, pass, migrated.plain);
+    migrated.plain.fill(0); save(rec);
+  } catch (e) {}
   if (!current) {
     try {
       await sealPassphraseInto(rec, pass, plain);
@@ -5632,6 +5824,16 @@ async function unlockWithRecoveryCode(code, expectedCustody) {
     plain = await A.open(key, rec.recoverySealed, "custody:" + rec.custody);
   } catch (e) { throw new Error("That recovery code did not unlock this encrypted backup."); }
   const unlocked = await sessionFromBundle(plain, await resolveFid(rec));
+  if (!unlocked.directory)
+    unlocked.directory = await openDirectoryKeyLocal() ||
+      { id: A.b64(A.rand(18)), key: A.rand(32) };
+  try {
+    const migrated = await bundleFromKeys(unlocked.custodyPriv,
+      unlocked.entropy, unlocked);
+    rec.recoverySealed = await A.seal(key, migrated.plain,
+      "custody:" + rec.custody);
+    migrated.plain.fill(0); save(rec); uploadBundle(rec);
+  } catch (e) {}
   if (expectedCustody) unlocked.fullAccess = true;
   setSession(unlocked, "recovery code");
   if (expectedCustody) finishFullAccessUnlock("recovery code");
