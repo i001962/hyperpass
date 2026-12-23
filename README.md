@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-piQe4O00AyL2RbGtB/LPXXEa8/4iPdRQ2s3eeW7YKe4dise2+dDqQ5ZOmeManHVZ" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-HVkvFDgheTxXm8KyyfvKs4mbWvTRaat0gcXmVeTNgV+Z+Anp3UBKvkAJrxqQGPxl" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -212,7 +212,12 @@ apps with a strict CSP should bundle it and pass
 `walletConnect: { createProvider }` returning an EIP-1193 provider,
 or include `auth-crypto.js`, `hypersnap.js` and `byo-wallet.js`
 with their own script tags. BYO custody adopts an existing FID
-(native or older Farcaster); it does not mint a new one.
+(native or older Farcaster); it does not mint a new one. Lookup
+checks native custody, legacy custody, and address association on
+every configured node. A verified or auth address is named as such
+and rejected because only the custody wallet can approve `KeyAdd`;
+node or endpoint failures report Hypersnap as unavailable rather
+than claiming the wallet has no ID.
 
 ### Calls
 
@@ -536,7 +541,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-piQe4O00AyL2RbGtB/LPXXEa8/4iPdRQ2s3eeW7YKe4dise2+dDqQ5ZOmeManHVZ" crossorigin="anonymous"></script>
+            integrity="sha384-HVkvFDgheTxXm8KyyfvKs4mbWvTRaat0gcXmVeTNgV+Z+Anp3UBKvkAJrxqQGPxl" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

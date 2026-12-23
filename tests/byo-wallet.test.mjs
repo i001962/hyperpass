@@ -12,7 +12,7 @@ const MIME = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 const FID = "4294967999";
 const state = { signers: [], submits: [], currentUserNonce: 0,
-  submitMode: "ok", custody: null };
+  submitMode: "ok", custody: null, lookupMode: "native" };
 let failures = 0;
 const check = (name, ok, extra = "") => {
   console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
@@ -26,8 +26,37 @@ const server = http.createServer((req, res) => {
     { "content-type": "application/json",
       "access-control-allow-origin": "*" });
     res.end(JSON.stringify(o)); };
-  if (u.pathname === "/v1/nativeAccount")
-    return json({ fid: FID });
+  if (u.pathname === "/v1/nativeAccount") {
+    if (state.lookupMode === "unavailable")
+      return json({ error: "node unavailable" }, 500);
+    if (["legacy", "associated", "miss"].includes(state.lookupMode))
+      return json({ error: "Native registration lookup failed",
+        error_detail: "native account not found" }, 400);
+    return json({ fid: FID,
+      custodyAddress: u.searchParams.get("custody") });
+  }
+  if (u.pathname === "/v2/farcaster/user/custody-address") {
+    if (state.lookupMode === "legacy")
+      return json({ user: { fid: 4163, username: "kmacb.eth",
+        display_name: "KMac",
+        custody_address:
+          "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236" } });
+    return json({ message: "No user found for this custody address" },
+      404);
+  }
+  if (u.pathname === "/v2/farcaster/user/bulk-by-address") {
+    if (state.lookupMode === "associated")
+      return json({ users: [{ fid: 4163, username: "kmacb.eth",
+        display_name: "KMac",
+        custody_address:
+          "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
+        verifications:
+          ["0x8b80755c441d355405ca7571443bb9247b77ec16"],
+        verified_addresses: { eth_addresses:
+          ["0x8b80755c441d355405ca7571443bb9247b77ec16"] },
+        auth_addresses: [] }] });
+    return json({ users: [] });
+  }
   if (u.pathname === "/v1/userDataByFid")
     return json({ messages: [{ data: { userDataBody:
       { type: "USER_DATA_TYPE_DISPLAY", value: "Wallet User" } } }] });
@@ -365,6 +394,58 @@ fs.mkdirSync(shotDir, { recursive: true });
     .map(c => c.params[1].message.nonce);
   check("re-sign used a fresh nonce",
     nonces.length === 2 && nonces[1] > nonces[0], nonces.join(","));
+  await ctx.close();
+}
+
+// ---- custody lookup: native, legacy, associated, miss, outage ----
+{
+  const { ctx, page } = await newPage({ width: 390, height: 844 });
+  await page.evaluate(async origin => {
+    for (const f of ["auth-crypto.js", "hypersnap.js", "byo-wallet.js"])
+      await new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = origin + "/" + f; s.onload = resolve; s.onerror = reject;
+        document.head.appendChild(s);
+      });
+  }, base);
+  const lookup = (mode, address, nodes = [base]) => {
+    state.lookupMode = mode;
+    return page.evaluate(({ address, nodes }) =>
+      HyperpassBYO._internals.makeNode({ nodes })
+        .fidForCustody(address)
+        .then(x => ({ ok: true, x }), e => ({ ok: false, err: e.message })),
+      { address, nodes });
+  };
+  const legacy = await lookup("legacy",
+    "0x85F9886C48B17B534F3A64F2460DD9C04AB9A236");
+  check("legacy custody lookup is case-insensitive",
+    legacy.ok && legacy.x.fid === "4163" && legacy.x.legacy === true,
+    JSON.stringify(legacy));
+  const associated = await lookup("associated",
+    "0x8b80755c441d355405ca7571443bb9247b77ec16");
+  check("verified address is associated, not custody",
+    associated.ok && associated.x.fid === null &&
+    associated.x.associatedFid === "4163" &&
+    associated.x.relation === "verified" &&
+    associated.x.associatedCustody ===
+      "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
+    JSON.stringify(associated));
+  const miss = await lookup("miss",
+    "0x0000000000000000000000000000000000000000");
+  check("definitive miss returns no FID",
+    miss.ok && miss.x.fid === null && !miss.x.associatedFid,
+    JSON.stringify(miss));
+  const outage = await lookup("unavailable",
+    "0x0000000000000000000000000000000000000000");
+  check("node error is unavailable, never not-found",
+    !outage.ok && /Could not check Hypersnap/.test(outage.err) &&
+    /may still own an ID/.test(outage.err), JSON.stringify(outage));
+  const fallback = await lookup("legacy",
+    "0x85f9886c48b17b534f3a64f2460dd9c04ab9a236",
+    ["http://127.0.0.1:1", base]);
+  check("second node fallback finds legacy custody",
+    fallback.ok && fallback.x.fid === "4163", JSON.stringify(fallback));
+  state.lookupMode = "native";
   await ctx.close();
 }
 

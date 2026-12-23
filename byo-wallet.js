@@ -117,36 +117,98 @@
     }
     return {
       network,
-      async fidForCustody(custody) {
-        let sawMiss = false, lastErr = null;
+      async fidForCustody(input) {
+        const custody = String(input || "").toLowerCase();
+        const errors = [];
+        let associated = null;
+        const getJson = async path => {
+          const r = await fetch(path, { signal: AbortSignal.timeout ?
+            AbortSignal.timeout(10000) : undefined });
+          const j = await r.json().catch(() => null);
+          return { r, j };
+        };
+        const userResult = (u, legacy) => ({ fid: String(u.fid),
+          legacy: legacy === undefined
+            ? Number(u.fid) < 4294967296 : legacy,
+          username: u.username || "",
+          displayName: u.display_name || "" });
         for (const n of nodes) {
+          // Native Hypersnap FIDs answer here. Older Farcaster FIDs
+          // registered on Optimism definitively miss this endpoint.
           try {
-            const r = await fetch(n + "/v1/nativeAccount?custody=" +
-              encodeURIComponent(custody));
-            const j = await r.json().catch(() => ({}));
-            if (r.ok && Number(j.fid) > 0)
+            const { r, j } = await getJson(n +
+              "/v1/nativeAccount?custody=" + encodeURIComponent(custody));
+            if (r.ok && j && Number(j.fid) > 0 &&
+                (!j.custodyAddress ||
+                  String(j.custodyAddress).toLowerCase() === custody))
               return { fid: String(j.fid), legacy: false };
-            if (/not found/i.test(j.error_detail || j.error || "")) sawMiss = true;
-            else lastErr = new Error(j.error || ("node " + r.status));
-          } catch (e) { lastErr = e; }
+            if (!/not found/i.test((j && (j.error_detail || j.error)) || ""))
+              errors.push(new Error("nativeAccount " + r.status));
+          } catch (e) { errors.push(e); }
+
+          // Legacy custody lookup. This endpoint also knows native
+          // FIDs, so it is a useful fallback if nativeAccount is down.
           try {
-            const r = await fetch(n +
+            const { r, j } = await getJson(n +
               "/v2/farcaster/user/custody-address?custody_address=" +
               encodeURIComponent(custody));
-            const j = await r.json().catch(() => ({}));
             const u = j && j.user;
             if (r.ok && u && Number(u.fid) > 0 &&
-                String(u.custody_address || "").toLowerCase() ===
-                  custody.toLowerCase())
-              return { fid: String(u.fid), legacy: true,
-                username: u.username || "",
-                displayName: u.display_name || "" };
-            if (r.status === 404) sawMiss = true;
-          } catch (e) { lastErr = e; }
+                String(u.custody_address || "").toLowerCase() === custody)
+              return userResult(u);
+            if (r.status !== 404)
+              errors.push(new Error("custody-address " + r.status));
+          } catch (e) { errors.push(e); }
+
+          // Address association lookup: custody, verified and auth
+          // addresses all resolve here. Only a custody_address match
+          // can approve KEY_ADD. A verified/auth match explains the
+          // common "FID exists, wallet has no ID" confusion instead
+          // of falsely reporting that no ID exists.
+          try {
+            const { r, j } = await getJson(n +
+              "/v2/farcaster/user/bulk-by-address?addresses=" +
+              encodeURIComponent(custody));
+            const users = j && j.users;
+            if (!r.ok || !Array.isArray(users)) {
+              errors.push(new Error("bulk-by-address " + r.status));
+            } else {
+              const own = users.find(u => Number(u && u.fid) > 0 &&
+                String((u && u.custody_address) || "").toLowerCase() ===
+                  custody);
+              if (own) return userResult(own);
+              const linked = users.find(u => Number(u && u.fid) > 0 &&
+                u.custody_address);
+              if (linked && !associated) {
+                const eth = ((linked.verified_addresses || {})
+                  .eth_addresses || []).map(x => String(x).toLowerCase());
+                const auth = (linked.auth_addresses || [])
+                  .map(x => String(x).toLowerCase());
+                associated = { fid: null,
+                  associatedFid: String(linked.fid),
+                  associatedCustody:
+                    String(linked.custody_address).toLowerCase(),
+                  username: linked.username || "",
+                  displayName: linked.display_name || "",
+                  relation: auth.includes(custody) ? "auth"
+                    : eth.includes(custody) ||
+                      (linked.verifications || [])
+                        .map(x => String(x).toLowerCase())
+                        .includes(custody) ? "verified" : "linked" };
+              } else if (users.length && !linked) {
+                errors.push(new Error("bulk-by-address bad shape"));
+              }
+            }
+          } catch (e) { errors.push(e); }
         }
-        if (sawMiss && !lastErr) return { fid: null };
-        if (sawMiss) return { fid: null };
-        throw lastErr || new Error("Could not look up this wallet");
+        if (associated) return associated;
+        // "No ID" is a definitive claim. One node or endpoint being
+        // unavailable, rate-limited, CORS-blocked or malformed must
+        // never be reported as not-found.
+        if (errors.length || !nodes.length)
+          throw new Error("Could not check Hypersnap right now. " +
+            "This wallet may still own an ID. Try again in a moment.");
+        return { fid: null };
       },
       async signers(fid) {
         const j = await json("/v1/signersByFid?fid=" + encodeURIComponent(fid));
@@ -426,10 +488,22 @@
 
     ui.status("Looking up your Hypersnap ID…");
     const found = await node.fidForCustody(custody);
+    if (!found.fid && found.associatedFid)
+      throw new Error("This wallet (" + shortAddr(custody) + ") is " +
+        (found.relation === "verified" ? "a verified address" :
+          found.relation === "auth" ? "an auth address" :
+          "linked") + " for Hypersnap FID " + found.associatedFid +
+        (found.username ? " (@" + found.username + ")" : "") +
+        ", but it is not that ID's custody wallet. Connect the " +
+        "custody wallet (" + shortAddr(found.associatedCustody) +
+        ") to approve this permission, or sign in with your passkey " +
+        "or seed phrase instead.");
     if (!found.fid)
-      throw new Error("This wallet (" + shortAddr(custody) + ") has no " +
-        "Hypersnap ID yet. Create one with a passkey first, or connect " +
-        "the wallet that owns your ID.");
+      throw new Error("Hypersnap could not find an ID owned by this " +
+        "wallet (" + shortAddr(custody) + "). If it owns a Snapchain " +
+        "or Farcaster ID, that ID may not be available on Hypersnap " +
+        "yet, or this may not be its custody wallet. Connect the " +
+        "custody wallet, or create a Hypersnap ID with a passkey.");
     pending.fid = found.fid;
     writePending(app, pending);
 
@@ -785,5 +859,5 @@
       writeSession(app || location.hostname, null);
       writePending(app || location.hostname, null);
     },
-    discoverInjected, _internals: { readPending, loadSigner } };
+    discoverInjected, _internals: { readPending, loadSigner, makeNode } };
 })();
