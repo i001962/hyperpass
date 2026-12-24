@@ -277,7 +277,11 @@ await page.addInitScript(() => {
     !authSrc.includes("signalAllAcceptedCredentials") &&
     !sdkSrc.includes("signalUnknownCredential") &&
     !sdkSrc.includes("signalAllAcceptedCredentials") &&
-    !authSrc.includes("hyperpass-new-account"));
+    !authSrc.includes("hyperpass-new-account") &&
+    !authSrc.includes('name: "Hypersnap ID", displayName: "Hypersnap ID"') &&
+    authSrc.includes("provisionalPasskeyLabel") &&
+    authSrc.includes("excludeKnownCredentials") &&
+    authSrc.includes("knownPasskeyUserHandle"));
 }
 
 // 1. FTUE doors on direct auth.
@@ -489,7 +493,8 @@ if (regEnabled) {
   const bundleText = Object.values(state.bundles).join("\n");
   check("Signal API: userHandle captured locally, profile/FID label hinted",
     passkeySignal.signals.some(x => x.rpId === "localhost" &&
-      x.userId.length === 16 && x.displayName === "Banny" &&
+      x.userId.length === 16 &&
+      x.displayName === "Banny · FID " + state.fid &&
       x.name === "Banny · FID " + state.fid) &&
     passkeySignal.removals.length === 0 &&
     Object.keys(passkeySignal.handles).includes(

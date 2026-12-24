@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "de23f300c5df6f46c0d1f894db5f24b2ab8e8c98b0b63994dd33ccb13447b346";
+  let authHash = "d0ee7db23967a791fa1838a37e58cc702e57bceaa1bd4bd446ee1200e78cd752";
   let authVerified = null;
   // Sandboxed embed (e.g. Croptop console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
