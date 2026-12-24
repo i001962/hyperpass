@@ -618,7 +618,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1751";
+const APP_VERSION = "v2026.12.24-0800";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -1447,7 +1447,8 @@ async function nodeJson(path) {
   return j;
 }
 function adaptSigners(j) {
-  return { signers: (j.signers || []).map(x => ({ ...x,
+  return { currentUserNonce: Number(j.currentUserNonce || 0),
+    signers: (j.signers || []).map(x => ({ ...x,
     key: String(x.key || "").replace(/^0x/, ""),
     scopes: (x.scopes || []).map(sc =>
       typeof sc === "number" ? sc : SCOPE_NUM[sc]).filter(Boolean) })) };
@@ -1458,6 +1459,141 @@ async function readSigners(fid) {
   catch (e) { if (!RELAY_FALLBACK) throw e;
     return adaptSigners(await relay("/api/signers?fid=" +
       encodeURIComponent(fid))); }
+}
+
+// Hypersnap custody limits (node rules, not Hyperpass policy):
+// - KEY_ADD and custody KEY_REMOVE share one per-FID u32 nonce;
+//   each accepted op consumes it and the next must be strictly
+//   greater. Wall-clock seconds alone collide on same-second ops
+//   (revoke-all) and go stale when another client used a larger
+//   nonce, so allocate from the node's currentUserNonce.
+// - 1000 gasless signer records per FID, expired records count
+//   until removed. KEY_REMOVE is unlimited, so expired cleanup
+//   is always available and never burns the KEY_ADD slot.
+// - KEY_ADD is 1/minute/FID (node-local); general messages are
+//   1008/hour/FID and key ops do not count against that quota.
+const SIGNER_RECORD_CAP = 1000;
+const custodyNonceLast = new Map();
+let custodyNonceChain = Promise.resolve();
+function isNonceError(e) {
+  return /nonce|replay/i.test(String((e && e.message) || e || ""));
+}
+function isSignerCapError(e) {
+  return /signer[^.]{0,40}(limit|cap|quota|too many|max)|too many[^.]{0,40}(signer|key)|storage[^.]{0,40}(limit|quota|exceed)|quota[^.]{0,40}exceed/i
+    .test(String((e && e.message) || e || ""));
+}
+function plainLimitError(e, kind) {
+  const msg = String((e && e.message) || e || "");
+  if (isSignerCapError(e))
+    return new Error("This ID has reached the network limit of " +
+      SIGNER_RECORD_CAP + " permission records. Expired permissions " +
+      "still count until removed. Open Settings, Permissions, and " +
+      "remove expired permissions, then try again.");
+  if (/rate_limit|rate limit|too many requests/i.test(msg)) {
+    if (kind === "key")
+      return new Error("The network allows one new permission per " +
+        "minute for this ID. Wait a minute, then try again. " +
+        "Nothing was granted yet.");
+    const mins = e && e.retryAfterMs
+      ? Math.max(1, Math.ceil(e.retryAfterMs / 60000)) : null;
+    return new Error("This ID reached the network posting limit " +
+      "for this hour." + (mins ? " Try again in about " + mins +
+      (mins === 1 ? " minute." : " minutes.") :
+      " Try again in about an hour."));
+  }
+  if (isNonceError(e))
+    return new Error("Another device or app just changed this " +
+      "ID's permissions, so this approval went stale. Try again; " +
+      "nothing was granted twice.");
+  return e instanceof Error ? e : new Error(msg);
+}
+async function nextCustodyNonce(fid) {
+  const run = async () => {
+    let current = 0;
+    try { current = (await readSigners(fid)).currentUserNonce || 0; }
+    catch (e) { /* local last + clock still strictly increase */ }
+    let stored = 0;
+    try { stored = Number(localStorage.getItem(
+      "hp-custody-nonce:" + fid) || 0); } catch (e) {}
+    const nonce = Math.max(Math.floor(Date.now() / 1000), current + 1,
+      (custodyNonceLast.get(String(fid)) || 0) + 1, stored + 1);
+    if (nonce > 4294967295)
+      throw new Error("This ID has used up its permission-change " +
+        "counter. Contact Hypersnap support; no new permission " +
+        "can be added or removed until it is reset.");
+    custodyNonceLast.set(String(fid), nonce);
+    try { localStorage.setItem("hp-custody-nonce:" + fid,
+      String(nonce)); } catch (e) {}
+    return nonce;
+  };
+  const p = custodyNonceChain.then(run, run);
+  custodyNonceChain = p.catch(() => {});
+  return p;
+}
+// Build + submit one custody key op. A stale-nonce rejection
+// (another client consumed a larger nonce between read and
+// submit) rebuilds once with a fresh nonce instead of failing
+// the user. Rate limits propagate for the caller's countdown,
+// except pairing-style waits passed via opts.waitRate, after
+// which the message is rebuilt: the waited-out bytes may carry
+// a nonce another op consumed meanwhile.
+async function submitKeyOp(fid, build, opts) {
+  for (let attempt = 0; ; attempt++) {
+    const nonce = await nextCustodyNonce(fid);
+    try {
+      const built = await build(nonce);
+      return await submit(built && built.message ? built.message : built);
+    } catch (e) {
+      if (isNonceError(e) && attempt < 1) continue;
+      if (opts && opts.waitRate && attempt < 2 &&
+          /rate_limit|rate limit|too many requests/i.test(
+            String(e.message || e))) {
+        await opts.waitRate(e);
+        continue;
+      }
+      // Rate limits stay raw for caller countdowns; every other
+      // limit error leaves plain.
+      if (/rate_limit|rate limit|too many requests/i.test(
+          String(e.message || e))) throw e;
+      throw plainLimitError(e, "key");
+    }
+  }
+}
+async function cleanupExpiredSigners(fid, custodyPriv, signerSeed,
+    signerPub, say) {
+  const r = await readSigners(fid);
+  const now = Math.floor(Date.now() / 1000);
+  const expired = (r.signers || []).filter(x =>
+    x.expiresAt && x.expiresAt <= now);
+  let done = 0;
+  for (const sg of expired) {
+    await submitKeyOp(fid, nonce => H.buildKeyRemove({
+      network: NETWORK, custodyPriv, signerSeed, signerPub,
+      fid: BigInt(fid), key: A.unhex(sg.key), nonce }));
+    await deleteSignerRecordsByPub(sg.key);
+    done++;
+    if (say) say("Removing expired permissions… " + done +
+      " of " + expired.length + ".");
+  }
+  return { done, expired: expired.length,
+    total: (r.signers || []).length };
+}
+// Before a KEY_ADD, make room when record count nears the cap:
+// expired records are already powerless, removing them is
+// housekeeping (unlimited KEY_REMOVE, no consent re-ask).
+async function ensureSignerRoom(fid, custodyPriv, signerSeed,
+    signerPub, say) {
+  let r;
+  try { r = await readSigners(fid); } catch (e) { return; }
+  const total = (r.signers || []).length;
+  if (total < SIGNER_RECORD_CAP - 50) return;
+  const cleaned = await cleanupExpiredSigners(fid, custodyPriv,
+    signerSeed, signerPub, say);
+  if (total - cleaned.done >= SIGNER_RECORD_CAP)
+    throw plainLimitError(new Error("signer limit reached"), "key");
+  if (cleaned.done) log("removed " + cleaned.done +
+    " expired signer records before KEY_ADD (cap " +
+    SIGNER_RECORD_CAP + ")");
 }
 function nativeFid(j) {
   const fid = j && Number(j.fid);
@@ -2719,12 +2855,17 @@ async function handleSdkReq() {
       new Promise(r => { helloResolve = r; }),
       new Promise(r => setTimeout(r, 800))]);
   }
+  const reqType = sdkReq && sdkReq.type;
   try { return await handleSdkReqInner(); }
   catch (e) {
     // Never leave the SDK promise hanging on an internal failure
     // (e.g. node read after a successful submit): reply the error.
+    // Limit errors leave plain: KEY_ADD is 1/minute, general
+    // messages 1008/hour, signer records cap at 1000 per ID.
     log("sdk request failed: " + e.message);
-    if (sdkReq) sdkReply(null, String(e.message || e).slice(0, 200));
+    const plain = plainLimitError(e,
+      reqType === "identity.read" ? "key" : "general");
+    if (sdkReq) sdkReply(null, String(plain.message || plain).slice(0, 300));
   }
   finally { sdkHandling = false;
     const next = vaultQueue.shift(); if (next) next(); }
@@ -3367,11 +3508,16 @@ async function handleSdkReqInner() {
             sdkGrantExpiry(app, x) || Date.now() + chosenDays * 86400000));
           const ttl = Math.max(60, Math.floor((grantExp - Date.now()) / 1000));
           persistPending({ lastAttemptAt: Date.now(), retryAt: null });
-          try { await submit((await H.buildKeyAdd({ network: NETWORK,
-            custodyPriv: session.custodyPriv,
-            signerSeed: seed, signerPub: pub, fid: BigInt(session.fid),
-            scopes: chosenTypes, ttl,
-            nonce: Math.floor(Date.now() / 1000) })).message); landed = true; }
+          try {
+            await ensureSignerRoom(session.fid, session.custodyPriv,
+              seed, pub);
+            await submitKeyOp(session.fid, nonce =>
+              H.buildKeyAdd({ network: NETWORK,
+                custodyPriv: session.custodyPriv,
+                signerSeed: seed, signerPub: pub,
+                fid: BigInt(session.fid),
+                scopes: chosenTypes, ttl, nonce }));
+            landed = true; }
           catch (e) {
             if (!/rate_limit|rate limited|429/.test(String(e.message)))
               throw e;
@@ -5234,10 +5380,13 @@ async function ensureDeviceSigner(s, opts) {
     local.lastAttemptAt = Date.now();
     delete local.retryAt;
     await saveSignerRecord(key, local);
-    await submit((await H.buildKeyAdd({ network: NETWORK, custodyPriv: s.custodyPriv,
-      signerSeed: s.signerSeed, signerPub: s.signerPub, fid: BigInt(s.fid),
-      scopes: DEVICE_SCOPES, ttl: 7 * 86400,
-      nonce: Math.floor(Date.now() / 1000) })).message);
+    await ensureSignerRoom(s.fid, s.custodyPriv, s.signerSeed,
+      s.signerPub);
+    await submitKeyOp(s.fid, nonce =>
+      H.buildKeyAdd({ network: NETWORK, custodyPriv: s.custodyPriv,
+        signerSeed: s.signerSeed, signerPub: s.signerPub,
+        fid: BigInt(s.fid), scopes: DEVICE_SCOPES, ttl: 7 * 86400,
+        nonce }));
     local.exp = Date.now() + 30 * 86400000;
     delete local.pending; delete local.lastAttemptAt; delete local.retryAt;
     await saveSignerRecord(key, local);
@@ -6428,7 +6577,7 @@ async function submit(message) {
     if (r.status === 429 || /rate[_ ]?limit|too many requests/i.test(msg)) {
       const err = new Error("rate_limit: " + msg); // countdown retry, no fallback
       const ra = Number(r.headers.get("retry-after"));
-      if (ra > 0) err.retryAfterMs = Math.min(ra * 1000, 120000);
+      if (ra > 0) err.retryAfterMs = ra * 1000;
       throw err;
     }
     if (r.status === 400 && !/signer.*(not found|unknown|not visible)|unknown signer/i.test(msg))
@@ -6448,6 +6597,11 @@ async function submitWithRateWait(message, sayWait) {
   try { return await submit(message); }
   catch (e) {
     if (!/rate_limit|rate limit/i.test(String(e.message || e))) throw e;
+    // A wait past two minutes is the hourly quota, not the
+    // one-per-minute key slot: surface it plain, never sit in a
+    // countdown for an hour.
+    if (e.retryAfterMs && e.retryAfterMs > 120000)
+      throw plainLimitError(e, "general");
     const until = Date.now() + (e.retryAfterMs || 65000);
     while (Date.now() < until) {
       if (sayWait) sayWait(Math.ceil((until - Date.now()) / 1000));
@@ -6591,10 +6745,14 @@ $("register").onclick = async () => {
       for (let attempt = 0; attempt < 3 && !signerDone; attempt++) {
         try {
           log("adding signer via gasless KEY_ADD...");
-          const ka = await H.buildKeyAdd({ network: NETWORK, custodyPriv: session.custodyPriv,
-            signerSeed: session.signerSeed, signerPub: session.signerPub, fid: BigInt(fid),
-            scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce: Math.floor(Date.now() / 1000) });
-          await submit(ka.message);
+          await ensureSignerRoom(fid, session.custodyPriv,
+            session.signerSeed, session.signerPub);
+          await submitKeyOp(fid, nonce =>
+            H.buildKeyAdd({ network: NETWORK,
+              custodyPriv: session.custodyPriv,
+              signerSeed: session.signerSeed,
+              signerPub: session.signerPub, fid: BigInt(fid),
+              scopes: DEVICE_SCOPES, ttl: 7 * 86400, nonce }));
           signerDone = true;
         } catch (e) {
           if (!/rate_limit|rate limit/i.test(e.message) || attempt === 2) {
@@ -7071,8 +7229,42 @@ async function loadSigners() {
     const r = await Promise.race([readSigners(session.fid), new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))]);
     const now = Math.floor(Date.now()/1000);
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
-    el.innerHTML = live.length ? "" : "No active app signers.";
-    $("signerCount").textContent = live.length ? "(" + live.length + " active)" : "";
+    const expired = (r.signers||[]).filter(x =>
+      x.expiresAt && x.expiresAt <= now);
+    el.innerHTML = live.length ? "" : "No active permissions.";
+    // Expired records still count toward the network cap of 1000
+    // permission records per ID until removed; say so and offer
+    // the cleanup instead of hiding them.
+    $("signerCount").textContent = "(" + live.length + " active" +
+      (expired.length ? " · " + expired.length + " expired" : "") + ")";
+    if (expired.length && !isGuestSession()) {
+      const note = document.createElement("p");
+      note.textContent = expired.length + " expired permission" +
+        (expired.length === 1 ? "" : "s") + " still count toward " +
+        "the network limit of " + SIGNER_RECORD_CAP +
+        " permission records for this ID. Removing them frees " +
+        "room and changes nothing else.";
+      el.appendChild(note);
+      const clean = document.createElement("button");
+      clean.textContent = "Remove expired permissions";
+      clean.onclick = async () => {
+        if (!(await requireCustody())) return;
+        clean.disabled = true;
+        try {
+          const out = await cleanupExpiredSigners(session.fid,
+            session.custodyPriv, session.signerSeed,
+            session.signerPub,
+            msg => { note.textContent = msg; });
+          note.textContent = "Removed " + out.done +
+            " expired permissions.";
+          loadSigners();
+        } catch (e) {
+          note.textContent = plainLimitError(e, "key").message;
+          clean.disabled = false;
+        }
+      };
+      el.appendChild(clean);
+    }
     const WORD = {1:"post casts",2:"delete casts",3:"like and recast",4:"remove likes",5:"follow people",6:"unfollow people",11:"edit profile",12:"verify accounts"};
     const mine = session.signerPub ? A.hex(session.signerPub) : "";
     if (isGuestSession()) {
@@ -7090,13 +7282,21 @@ async function loadSigners() {
         for (const sg of live) {
           if (sg.key === mine) continue;
           try {
-            await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
-              signerSeed: session.signerSeed, signerPub: session.signerPub,
-              fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+            // KEY_REMOVE is unlimited and excluded from the hourly
+            // quota; the shared nonce allocator keeps each removal
+            // strictly greater than the last, no pacing sleep.
+            await submitKeyOp(session.fid, nonce =>
+              H.buildKeyRemove({ network: NETWORK,
+                custodyPriv: session.custodyPriv,
+                signerSeed: session.signerSeed,
+                signerPub: session.signerPub,
+                fid: BigInt(session.fid), key: A.unhex(sg.key),
+                nonce }));
             await deleteSignerRecordsByPub(sg.key);
             done++; log("revoked " + sg.key.slice(0,10) + "… (" + done + ")");
-          } catch (e) { log("revoke failed " + sg.key.slice(0,10) + "…: " + e.message); break; }
-          await sleep(1100);
+          } catch (e) { log("revoke failed " + sg.key.slice(0,10) + "…: " + e.message);
+            el.textContent = "Removed " + done + ". Then: " +
+              plainLimitError(e, "key").message; break; }
         }
         log("revoke all done: " + done + " removed");
         loadSigners();
@@ -7125,9 +7325,18 @@ async function loadSigners() {
           return;
         }
         if (!(await requireCustody())) return;
-        await submit((await H.buildKeyRemove({ network: NETWORK, custodyPriv: session.custodyPriv,
-          signerSeed: session.signerSeed, signerPub: session.signerPub,
-          fid: BigInt(session.fid), key: A.unhex(sg.key) })).message);
+        try {
+          await submitKeyOp(session.fid, nonce =>
+            H.buildKeyRemove({ network: NETWORK,
+              custodyPriv: session.custodyPriv,
+              signerSeed: session.signerSeed,
+              signerPub: session.signerPub,
+              fid: BigInt(session.fid), key: A.unhex(sg.key),
+              nonce }));
+        } catch (e) {
+          row.textContent = plainLimitError(e, "key").message;
+          return;
+        }
         await deleteSignerRecordsByPub(sg.key);
         if (sg.key === mine) {
           session.signerSeed = null; session.signerRef = null;
@@ -7618,25 +7827,38 @@ async function pairingApproveInner() {
     // another approval just used the 1/minute slot) waits with a
     // plain countdown and retries these exact bytes; the raw node
     // error never shows.
-    const ka = await H.buildKeyAdd({ network: NETWORK,
-      custodyPriv: session.custodyPriv,
-      signerPub: A.unhex(pairingReq.pubkey), fid: BigInt(session.fid),
-      scopes: approveScopes.map(x => typeMap[x]), ttl: approveDays * 86400,
-      nonce: Math.floor(Date.now() / 1000),
-      envelopeSeed: session.signerSeed, envelopePub: session.signerPub });
     try {
-      await submitWithRateWait(ka.message, secs => {
-        $("pairingDone").style.display = "block";
-        $("pairingDone").textContent =
-          "Network limit: one approval per minute. Retrying in " +
-          secs + " seconds. Keep this open.";
-        $("pairingApprove").textContent = "Waiting " + secs + "s…";
-      });
+      await ensureSignerRoom(session.fid, session.custodyPriv,
+        session.signerSeed, session.signerPub,
+        msg => { $("pairingDone").style.display = "block";
+          $("pairingDone").textContent = msg; });
+      await submitKeyOp(session.fid, nonce =>
+        H.buildKeyAdd({ network: NETWORK,
+          custodyPriv: session.custodyPriv,
+          signerPub: A.unhex(pairingReq.pubkey),
+          fid: BigInt(session.fid),
+          scopes: approveScopes.map(x => typeMap[x]),
+          ttl: approveDays * 86400, nonce,
+          envelopeSeed: session.signerSeed,
+          envelopePub: session.signerPub }),
+        { waitRate: async e => {
+          const until = Date.now() + (e.retryAfterMs || 65000);
+          while (Date.now() < until) {
+            const secs = Math.ceil((until - Date.now()) / 1000);
+            $("pairingDone").style.display = "block";
+            $("pairingDone").textContent =
+              "Network limit: one approval per minute. Retrying in " +
+              secs + " seconds. Keep this open.";
+            $("pairingApprove").textContent = "Waiting " + secs + "s…";
+            await sleep(Math.min(1000, until - Date.now()));
+          }
+        } });
       $("pairingDone").textContent = "";
     } catch (e) {
       // Unknown other account claimed it first: same signal.
       if (/claimed|different fid/i.test(e.message || ""))
         return pairingFreshSigner("node said claimed");
+      if (isSignerCapError(e)) throw plainLimitError(e, "key");
       if (/rate_limit|rate limit|too many requests/i.test(e.message || ""))
         throw new Error("Network limit is still busy. Wait a minute, " +
           "then tap Approve again. Nothing was granted yet.");

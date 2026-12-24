@@ -380,9 +380,11 @@
     return signed({ signerSeed, signerPub, fid, type: 2, bodyField: 6, body, timestamp, network });
   }
 
-  async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp, network }) {
+  async function buildKeyRemove({ custodyPriv, signerSeed, signerPub, fid, key, timestamp, network, nonce: nonceArg }) {
     const deadline = (timestamp || nowFc()) + 86400;
-    const nonce = Math.floor(Date.now() / 1000);
+    // Caller allocates from the node's currentUserNonce (strictly
+    // greater per op); clock seconds are only a fallback.
+    const nonce = nonceArg || Math.floor(Date.now() / 1000);
     const sig = custodySign(custodyPriv, typedDataDigest(
       keyRemoveTypedData({ fid, key, nonce, deadline })));
     const body = concat(pBytes(1, key), pBytes(2, sig), pVar(3, 1), pVar(4, deadline), pVar(5, nonce));

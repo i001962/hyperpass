@@ -169,7 +169,8 @@ const server = http.createServer((req, res) => {
       11:"MESSAGE_TYPE_USER_DATA_ADD"};
     const fidSigners = (state.signersByFid &&
       state.signersByFid[u.searchParams.get("fid")]) || state.signers;
-    return json({ signers: fidSigners.map(x => ({ ...x,
+    return json({ currentUserNonce: state.currentUserNonce || 0,
+      signers: fidSigners.map(x => ({ ...x,
       key: "0x" + String(x.key).replace(/^0x/, ""),
       scopes: (x.scopes || []).map(sc => names[sc] || sc) })) });
   }
@@ -2716,6 +2717,41 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     adapted.signers[0].key === "ab".repeat(32) &&
     JSON.stringify(adapted.signers[0].scopes) === "[1,5]",
     JSON.stringify(adapted.signers[0]));
+  // Custody nonce: strictly greater than node currentUserNonce,
+  // strictly increasing across same-second allocations (revoke-all
+  // used to reuse one clock-second nonce and break on signer two).
+  state.currentUserNonce = Math.floor(Date.now() / 1000) + 5000;
+  const nonces = await pT.evaluate(async () => {
+    const a = await nextCustodyNonce(4294967999);
+    const b = await nextCustodyNonce(4294967999);
+    const c = await Promise.all([nextCustodyNonce(4294967999),
+      nextCustodyNonce(4294967999)]);
+    return [a, b, ...c];
+  });
+  check("custody nonce beats node nonce, strictly increasing",
+    nonces[0] > state.currentUserNonce &&
+    nonces.every((n, i) => i === 0 || n > nonces[i - 1]),
+    nonces.join(","));
+  state.currentUserNonce = 0;
+  const plain = await pT.evaluate(() => ({
+    cap: plainLimitError(new Error("signer limit exceeded"), "key").message,
+    keyRate: plainLimitError(new Error("rate_limit: x"), "key").message,
+    hourRate: plainLimitError(Object.assign(
+      new Error("rate_limit: x"), { retryAfterMs: 3600000 }),
+      "general").message,
+    nonce: plainLimitError(new Error("nonce too low"), "key").message,
+  }));
+  check("cap error plain, names expired cleanup",
+    /1000 permission records/.test(plain.cap) &&
+    /expired/i.test(plain.cap) && !/signer limit exceeded/.test(plain.cap),
+    plain.cap);
+  check("key rate plain one-per-minute",
+    /one new permission per minute/.test(plain.keyRate), plain.keyRate);
+  check("general quota plain hourly with retry time",
+    /posting limit for this hour/.test(plain.hourRate) &&
+    /60 minutes/.test(plain.hourRate), plain.hourRate);
+  check("stale nonce plain, no double grant",
+    /went stale/.test(plain.nonce), plain.nonce);
   state.signers = [];
   await ctxT.close();
 
@@ -3619,8 +3655,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.getElementById("pairingDone").textContent),
     null, { timeout: 15000 });
   const fwSubmits = state.directSubmits.slice(submitsFw0);
-  check("pairing retry same signed KEY_ADD, one logical approval",
-    fwSubmits.length === 2 && fwSubmits[0] === fwSubmits[1] &&
+  // Retry rebuilds with a fresh custody nonce (the waited-out
+  // bytes may carry a nonce another op consumed); still one
+  // logical approval, same signer, two submits.
+  check("pairing retry fresh-nonce KEY_ADD, one logical approval",
+    fwSubmits.length === 2 && fwSubmits[0] !== fwSubmits[1] &&
     state.pairingDecision && state.pairingDecision.status === "approved" &&
     state.pairingDecision.durationDays === 30 &&
     String(state.pairingDecision.fid) === "4294967460",

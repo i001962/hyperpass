@@ -39,6 +39,15 @@
     const code = e && e.code, msg = String((e && e.message) || e || "");
     if (code === 4001 || /user rejected|rejected the request|denied/i.test(msg))
       return new Error("You declined in your wallet. Nothing was approved.");
+    if (/signer[^.]{0,40}(limit|cap|quota|too many|max)|too many[^.]{0,40}(signer|key)|storage[^.]{0,40}(limit|quota|exceed)|quota[^.]{0,40}exceed/i.test(msg))
+      return new Error("This ID has reached the network limit of " +
+        "1000 permission records. Expired permissions still count " +
+        "until removed. Remove expired permissions from a device " +
+        "with full access (Settings, Permissions), then try again.");
+    if (/nonce|replay/i.test(msg))
+      return new Error("Another device or app just changed this " +
+        "ID's permissions, so this approval went stale. Try again; " +
+        "nothing was granted twice.");
     if (/rate_limit|rate limit|too many/i.test(msg))
       return new Error("The network allows one new permission per minute. " +
         "Wait a moment, then try again.");
@@ -363,7 +372,7 @@
           if (r.status === 429 || /rate[_ ]?limit|too many/i.test(msg)) {
             const err = new Error("rate_limit: " + msg);
             const ra = Number(r.headers.get("retry-after"));
-            if (ra > 0) err.retryAfterMs = Math.min(ra * 1000, 120000);
+            if (ra > 0) err.retryAfterMs = ra * 1000;
             throw err;
           }
           last = new Error(msg || ("node " + r.status));
@@ -520,7 +529,8 @@
     for (let attempt = 0; ; attempt++) {
       try { return await node.submit(message); }
       catch (e) {
-        if (!/rate_limit/i.test(String(e.message || e)) || attempt >= 2)
+        if (!/rate_limit/i.test(String(e.message || e)) || attempt >= 2 ||
+            (e.retryAfterMs && e.retryAfterMs > 120000))
           throw e;
         const until = Date.now() + (e.retryAfterMs || 65000);
         while (Date.now() < until) {
@@ -736,6 +746,12 @@
       if (already)
         throw new Error("This signer key is already registered with " +
           "different permissions. Close this and start again.");
+      // 1000 gasless signer records per FID, expired count. A
+      // wallet cannot batch-remove expired records (each removal
+      // is its own wallet signature), so name the cleanup path
+      // before asking for signatures that cannot land.
+      if (signers.length >= 1000)
+        throw plainError(new Error("signer limit reached"));
       pending.nonce = Math.max(Math.floor(Date.now() / 1000),
         currentUserNonce + 1, (pending.lastSignedNonce || 0) + 1);
       pending.deadline = H().nowFc() + 86400;
@@ -1245,19 +1261,33 @@
         throw new Error("Connect the wallet that owns this ID (" +
           shortAddr(sess.custody) + ") to revoke.");
       const node = makeNode(cfg);
-      const { currentUserNonce } = await node.signers(sess.fid);
-      const nonce = Math.max(Math.floor(Date.now() / 1000),
-        currentUserNonce + 1);
-      const deadline = H().nowFc() + 86400;
       const key = unhex(sess.signerPub);
-      ui.status("Approve in your wallet: remove this app's permission…");
-      const sig = await signTyped(wallet.provider, custody,
-        H().keyRemoveTypedData({ fid: sess.fid, key, nonce, deadline }));
-      const built = await H().buildKeyRemoveExternal({
-        signerKey: rec.privateKey, signerPub: key, fid: sess.fid, key,
-        nonce, deadline, sig, network: node.network });
-      ui.status("Sending the removal…");
-      await submitWithRateWait(node, built.message, ui.status);
+      // KEY_REMOVE shares the per-FID nonce with KEY_ADD and is
+      // unlimited itself. A stale nonce (another client moved it)
+      // re-signs once with a fresh one instead of failing.
+      let lastNonce = 0;
+      for (let attempt = 0; ; attempt++) {
+        const { currentUserNonce } = await node.signers(sess.fid);
+        const nonce = Math.max(Math.floor(Date.now() / 1000),
+          currentUserNonce + 1, lastNonce + 1);
+        lastNonce = nonce;
+        const deadline = H().nowFc() + 86400;
+        ui.status("Approve in your wallet: remove this app's permission…");
+        const sig = await signTyped(wallet.provider, custody,
+          H().keyRemoveTypedData({ fid: sess.fid, key, nonce, deadline }));
+        const built = await H().buildKeyRemoveExternal({
+          signerKey: rec.privateKey, signerPub: key, fid: sess.fid, key,
+          nonce, deadline, sig, network: node.network });
+        ui.status("Sending the removal…");
+        try {
+          await submitWithRateWait(node, built.message, ui.status);
+          break;
+        } catch (e) {
+          if (attempt < 1 && /nonce|replay/i.test(
+              String(e.message || e))) continue;
+          throw e;
+        }
+      }
       // Verify from the node: the signer must be gone or expired.
       const until = Date.now() + 60000;
       for (;;) {
