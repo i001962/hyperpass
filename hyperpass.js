@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "18fd42cf76efceb0c11ffe5014858215acabb614c233d9adea08c1278fd9f907";
+  let authHash = "de23f300c5df6f46c0d1f894db5f24b2ab8e8c98b0b63994dd33ccb13447b346";
   let authVerified = null;
   // Sandboxed embed (e.g. Croptop console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1102,13 +1102,29 @@
           return m;
         };
         const avatar = sess => {
-          const img = document.createElement("img");
-          img.alt = "";
-          img.style.cssText = "width:26px;height:26px;border-radius:50%;object-fit:cover;flex:none;background:#eee";
-          if (sess.pfp) img.src = sess.pfp;
-          else window.Hyperpass.request({ type: "profile.read", fid: sess.fid })
-            .then(r => { if (r.profile.pfp) img.src = r.profile.pfp; }).catch(() => {});
-          return img;
+          // Neutral placeholder only: initials until the user has
+          // chosen a picture. Never an app/site image by default.
+          const el = document.createElement("span");
+          el.style.cssText = "width:26px;height:26px;border-radius:50%;flex:none;" +
+            "display:inline-flex;align-items:center;justify-content:center;" +
+            "background:#e8eaed;color:#5f6368;font-size:12px;font-weight:600;overflow:hidden";
+          const initial = String(sess.displayName || "?").trim()
+            .slice(0, 1).toUpperCase() || "?";
+          const show = pfp => {
+            if (!pfp) { el.textContent = initial; return; }
+            const img = document.createElement("img");
+            img.alt = "";
+            img.style.cssText = "width:100%;height:100%;object-fit:cover";
+            img.onerror = () => { el.textContent = initial; };
+            img.src = pfp;
+            el.textContent = ""; el.appendChild(img);
+          };
+          show(sess.pfp);
+          if (!sess.pfp) window.Hyperpass.request(
+            { type: "profile.read", fid: sess.fid })
+            .then(r => { if (r.profile.pfp) show(r.profile.pfp); })
+            .catch(() => {});
+          return el;
         };
         const item = (label, fn) => {
           const x = document.createElement("button");
@@ -1619,6 +1635,12 @@
         // user's Hypersnap ID in Hyperpass, not an ID for the site.
         appName: callerDisplayName(opts),
         icon: (opts && (opts.icon || opts.logo)) || null,
+        // Name the user typed in the app (e.g. Croptop FTUE). Auth
+        // uses it only to prefill the new-ID profile gate, where
+        // the user confirms or edits it. Never a silent write, and
+        // never the app/site name.
+        displayName: (opts && typeof opts.displayName === "string")
+          ? opts.displayName.slice(0, 64) : null,
         scopes: (opts && opts.scopes) || [],
         sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,

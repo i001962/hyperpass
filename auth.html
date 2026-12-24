@@ -298,8 +298,9 @@ account once, then registration continues.</p>
 </div>
 </div>
 <div id="stepProfile" style="display:none">
-<p><b>Step 3 of 4: who are you?</b></p>
-<p>This is how people see you when you post.</p>
+<p><b id="ftueProfileTitle">Step 3 of 4: who are you?</b></p>
+<p>This is how people see you when you post. Nothing is set for
+you: choose your own name and picture.</p>
 <div class="profilePreview"><span class="acctAvatar"><img id="ftuePfpPreview" alt="" style="display:none"><span id="ftuePfpInitials">?</span></span><span class="profilePreviewName" id="ftueProfileName">Your name</span></div>
 <label class="field" for="displayName">Display name</label>
 <input id="displayName" placeholder="Display name" maxlength="32" autocomplete="name">
@@ -617,7 +618,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.23-1548";
+const APP_VERSION = "v2026.12.23-1556";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -1054,6 +1055,14 @@ try {
 } catch (e) {}
 
 let profileDone = false;
+// New-FID profile gate inside an app connect (e.g. Croptop): the
+// user chooses name + picture here before consent finishes. No
+// app/site name or picture is ever written as a default; initials
+// are a neutral placeholder and write no picture at all. The
+// choice is held until the app signer exists (profile.update is
+// added to consent, locked), then written with that signer.
+let profileGateOpen = false;
+let pendingSdkProfile = null; // {name, bio, useUrl, pfp}
 let currentPanel = null;
 let pendingCast = null;
 let pendingParent = null;
@@ -2525,7 +2534,7 @@ async function sdkApprove(app, scope, message) {
 // Consent with per-scope checkboxes. Returns the chosen scope list,
 // or null if the user cancels. Identity (FID, name, verified handle)
 // is the sign-in itself, so it is stated, not a checkbox.
-function askScopeConsent(app, scopes, labels, reason) {
+function askScopeConsent(app, scopes, labels, reason, locked) {
   sdkStage = "consent"; document.body.classList.add("consent"); showStep();
   return new Promise(resolve => {
     const box = $("confirmScopes");
@@ -2550,13 +2559,15 @@ function askScopeConsent(app, scopes, labels, reason) {
     // still shows the full context instead of a lone checkbox.
     const checks = scopes.map(scope => {
       const granted = sdkGranted(app, scope);
+      const lockNote = locked && locked[scope];
       const row = document.createElement("label");
       row.style.cssText = "display:flex;gap:12px;align-items:center;" +
         "padding:12px 14px;margin:8px 0;background:var(--hp-surface);" +
         "color:var(--hp-fg);border:1px solid var(--hp-border);border-radius:12px;" +
-        (granted ? "cursor:default;opacity:.75" : "cursor:pointer");
+        (granted || lockNote ? "cursor:default;opacity:.75" : "cursor:pointer");
       const cb = document.createElement("input");
-      cb.type = "checkbox"; cb.checked = true; cb.disabled = granted;
+      cb.type = "checkbox"; cb.checked = true;
+      cb.disabled = granted || !!lockNote;
       cb.dataset.scope = scope;
       if (granted) cb.dataset.granted = "1";
       cb.style.cssText = "width:20px;height:20px;flex:none;margin:0;accent-color:var(--hp-bg)";
@@ -2564,14 +2575,14 @@ function askScopeConsent(app, scopes, labels, reason) {
       text.style.cssText = "flex:1";
       text.textContent = labels[scope] || scope;
       row.appendChild(cb); row.appendChild(text);
-      if (granted) {
+      if (granted || lockNote) {
         const badge = document.createElement("span");
-        badge.textContent = "Already allowed";
+        badge.textContent = granted ? "Already allowed" : lockNote;
         badge.style.cssText = "flex:none;font-size:.8em;opacity:.75";
         row.appendChild(badge);
       }
       box.appendChild(row);
-      return { scope, cb, granted };
+      return { scope, cb, granted: granted || !!lockNote };
     });
     const newChecks = checks.filter(c => !c.granted);
     let chosenDays = 7;
@@ -2756,6 +2767,42 @@ async function handleSdkReqInner() {
   }
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
+    // New FID created from an app (Croptop template, sdk-demo):
+    // profile gate before consent finishes. The user chooses the
+    // name and picture; no app/site branding is written as a
+    // default, and initials write no picture. Existing complete
+    // profiles and silent reconnects never see this.
+    if (!SDK_SILENT && !isGuestSession() && session && session.fid &&
+        (createdInFlow || wantsCreate()) && !pendingSdkProfile) {
+      let gateProfile = null;
+      try { gateProfile = (await nodeProfile(session.fid)).profile; }
+      catch (e) {}
+      if (gateProfile) {
+        rememberProfile(session.fid, gateProfile);
+        profileDone = isProfileComplete(gateProfile, session.fid);
+      }
+      if (!profileDone) {
+        profileGateOpen = true;
+        $("ftueProfileTitle").textContent = "Who are you?";
+        syncFtueProfile(gateProfile || currentProfile());
+        // A name the user typed in the calling app is a prefill
+        // they can edit, never a silent write. The app/site name
+        // itself is never used here.
+        const suggested = String(sdkReq.displayName || "")
+          .replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 32);
+        if (!$("displayName").value.trim() && suggested)
+          $("displayName").value = suggested;
+        validateFtueProfile();
+        $("ftueProfileNote").textContent =
+          "Your new Hypersnap ID needs a name and picture choice " +
+          "before you continue to " + callerNameFor(app) + ".";
+        showPanel("stepProfile"); showStep(); sdkReady();
+        $("displayName").focus();
+        return;
+      }
+    }
+    if (pendingSdkProfile && !scopes.includes("profile.update"))
+      scopes.push("profile.update");
     // site.publish is a delegation scope, not a Hypersnap message
     // type: it never enters TYPE/KEY_ADD and consent names the site.
     const siteWanted = scopes.includes("site.publish");
@@ -3061,9 +3108,16 @@ async function handleSdkReqInner() {
         const consent = await askScopeConsent(app, scopes, LABEL,
           guest ? (reason ? reason + "\n" : "") +
             "Guest pass: this uses the permission your other device approved, until " +
-            new Date(session.guestExpiresAt || session.exp).toLocaleDateString() + "." : reason);
-        if (consent === "switch") { switchAccount(); return; }
-        if (consent === null) return sdkReply(null, "user rejected");
+            new Date(session.guestExpiresAt || session.exp).toLocaleDateString() + "." : reason,
+          pendingSdkProfile
+            ? { "profile.update": "Saves profile" } : null);
+        // A held profile choice belongs to this account only:
+        // switching or cancelling drops it, never writes it to
+        // whoever signs in next.
+        if (consent === "switch") { pendingSdkProfile = null;
+          switchAccount(); return; }
+        if (consent === null) { pendingSdkProfile = null;
+          return sdkReply(null, "user rejected"); }
         chosen = consent.scopes; chosenDays = consent.days;
       }
     } else if (pendingResume && SDK_SILENT) {
@@ -3314,6 +3368,49 @@ async function handleSdkReqInner() {
       }
     }
     siteUnlockWait = false;
+    if (pendingSdkProfile) {
+      // Write the user-chosen profile with the signer just issued
+      // (profile.update was locked in consent for exactly this).
+      // Initials choice writes no picture: neutral placeholder
+      // only, never an app/site image.
+      if (!appSigner || !appSigner.key)
+        throw new Error("Profile could not be saved: no signer was " +
+          "issued. Tap Sign in again to finish your profile.");
+      for (let i = 0; i < 10; i++) {
+        try { const live = (await readSigners(session.fid)).signers || [];
+          if (live.some(x => String(x.key).replace(/^0x/, "") ===
+              String(appSigner.pub).replace(/^0x/, ""))) break; }
+        catch (e) { break; }
+        await sleep(1000);
+      }
+      const choice = pendingSdkProfile;
+      const fields = [[2, choice.name]];
+      if (choice.useUrl && choice.pfp) fields.push([1, choice.pfp]);
+      if (choice.bio) fields.push([3, choice.bio]);
+      for (const [type, value] of fields) {
+        await submitWithRateWait((await H.buildUserData({
+          network: NETWORK, signerSeed: appSigner.key,
+          signerPub: A.unhex(appSigner.pub), fid: BigInt(session.fid),
+          userDataType: type, value })).message,
+          secs => { $("statusLine").style.display = "";
+            $("statusLine").textContent =
+              "Saving your profile. Network limit, retrying in " +
+              secs + "s. Keep this open."; });
+        await sleep(1100);
+      }
+      pendingSdkProfile = null;
+      markProfileComplete(choice.name, choice.useUrl ? "url" : "initials");
+      profileSettingsLoaded = { fid: session.fid,
+        display: choice.name, pfp: choice.useUrl ? choice.pfp : "" };
+      const cached = cachedProfile(session.fid) || {};
+      rememberProfile(session.fid, { ...cached, display: choice.name,
+        pfp: choice.useUrl ? choice.pfp : null,
+        bio: choice.bio || cached.bio || null });
+      profile = { ...profile, display: choice.name,
+        pfp: choice.useUrl ? choice.pfp : null };
+      void signalPasskeyName();
+      log("profile saved from app connect gate: " + choice.name);
+    }
     return sdkReply({ fid: session.fid, custody: session.custody,
       displayName: profile.display || null, pfp: profile.pfp || null,
       url: profile.url || null, handle: profile.twitter || null,
@@ -3425,6 +3522,7 @@ function showStep() {
     : (switchChooser || (selectChooser && !selectChooserDone)) ? "stepStart"
     : wantsCreate() && !createdInFlow ? "stepStart"
     : sdkStage === "consent" ? "none"
+    : profileGateOpen && session && session.fid ? "stepProfile"
     : currentPanel === "stepKeys" && session && session.fid ? "stepKeys"
     : sdkReq ? "stepStart"
     : !session ? "stepStart"
@@ -6538,6 +6636,25 @@ $("profile").onclick = async () => {
   const bio = $("bio").value.trim();
   const useUrl = $("ftuePfpUrlChoice").checked;
   const pfp = useUrl ? $("ftuePfpUrl").value.trim() : "";
+  if (sdkReq && profileGateOpen) {
+    // App-connect gate: hold the choice, consent next (profile
+    // update locked there), write with the issued app signer.
+    btn.disabled = true;
+    try {
+      if (pfp && !(await checkPfpImage(pfp)))
+        throw new Error("That link did not load as a picture. " +
+          "Check the URL or use your initials.");
+      pendingSdkProfile = { name, bio, useUrl, pfp };
+      profileGateOpen = false;
+      ftueProfileDirty = false;
+      note.textContent = "Profile chosen. One permission step next.";
+      handleSdkReq();
+    } catch (e) {
+      note.textContent = String(e.message || e).slice(0, 180);
+      validateFtueProfile();
+    }
+    return;
+  }
   const loaded = currentProfile() || { display: "", pfp: "" };
   const fields = [];
   if (name !== loaded.display) fields.push([2, name, "display name"]);

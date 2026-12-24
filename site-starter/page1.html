@@ -595,14 +595,14 @@
       dialog.querySelector('[data-ftue="continue"]').click(); }
   });
   async function connectFlow(isNew,name){
-    var scopes=name?SCOPES.concat(["profile.update"]):SCOPES;
+    var scopes=SCOPES;
     var sess;
     // No = here: template rendering eats, breaking JS.
     var prompt="select_account";
     if(isNew==="switch") prompt="switch_account";
     else if(isNew) prompt="create_account";
     try{
-      sess=await withProvider(function(){ return Hyperpass.connect({app:APP,appName:"__HP_NAME__",scopes:scopes,prompt:prompt}); });
+      sess=await withProvider(function(){ return Hyperpass.connect({app:APP,appName:"__HP_NAME__",scopes:scopes,prompt:prompt,displayName:name||undefined}); });
     }catch(err){
       console.error("[snap-cms] sign-in failed",err);
       if(!/cancel/i.test(String(err&&err.message||err)))
@@ -612,18 +612,6 @@
     }
     render(sess);
     var nameNote="";
-    if(name&&sess.displayName!==name){
-      try{
-        await Hyperpass.request({type:"profile.update",displayName:name});
-        sess=Hyperpass.session()||sess;
-        if(!sess.displayName) sess.displayName=name;
-        render(sess);
-      }catch(err){
-        console.error("[snap-cms] profile.update failed",err);
-        nameNote="Your ID is ready, but the name didn't save. Add it in Settings. ("+
-          String(err&&err.message||err).slice(0,200)+")";
-      }
-    }
     await refreshFollowing(sess);
     if(pendingFollow){ pendingFollow=false;
       if(!following && String(sess.fid)!==OWNER_FID) await toggleFollow(); }

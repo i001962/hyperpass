@@ -206,8 +206,9 @@ const server = http.createServer((req, res) => {
   }
   if (u.pathname === "/v1/userDataByFid")
     return json({ messages: [
-      { data: { userDataBody:
-        { type: "USER_DATA_TYPE_DISPLAY", value: "Old Name" } } },
+      ...(state.profileDisplay === null ? [] : [{ data: { userDataBody:
+        { type: "USER_DATA_TYPE_DISPLAY",
+          value: state.profileDisplay || "Old Name" } } }]),
       ...(state.profileUrl ? [{ data: { userDataBody:
         { type: "USER_DATA_TYPE_URL", value: state.profileUrl } } }] : []),
     ] });
@@ -4442,6 +4443,121 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxM.close();
 }
 
+
+// New FID from an app (Croptop): profile gate user-chosen name +
+// picture, neutral initials placeholder, no app/site branding
+// default. Typed name prefills only; consent locks profile.update;
+// reply carries the chosen name and no picture.
+{
+  state.profileDisplay = null;
+  const ctxG = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const pG = await ctxG.newPage();
+  pG.on("pageerror", e => { console.log("PAGEERROR profile-gate", e.message); failures++; });
+  const cdpG = await ctxG.newCDPSession(pG);
+  await cdpG.send("WebAuthn.enable");
+  await cdpG.send("WebAuthn.addVirtualAuthenticator", { options: {
+    protocol: "ctap2", transport: "internal", hasResidentKey: true,
+    hasUserVerification: true, isUserVerified: true,
+    automaticPresenceSimulation: true } });
+  await pG.goto(base + "/sdk-demo");
+  await pG.evaluate(() => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      ui: { placement: "modal" } });
+    window.__gate = "pending";
+    Hyperpass.connect({ app: "croptop-gate-test",
+      appName: "Croptop Gate Site", scopes: ["cast.publish"],
+      prompt: "create_account", displayName: "Typed Name" })
+      .then(r => window.__gate = r)
+      .catch(e => window.__gate = "error:" + e.message);
+  });
+  // Silent vault frame loads first; pick the interactive frame
+  // whose Create button is actually visible.
+  let fG = null;
+  for (let i = 0; i < 75 && !fG; i++) {
+    for (const f of pG.frames().filter(f => f.url().includes("/auth"))) {
+      const visible = await f.evaluate(() =>
+        document.getElementById("create")?.offsetParent !== null)
+        .catch(() => false);
+      if (visible) { fG = f; break; }
+    }
+    if (!fG) await pG.waitForTimeout(200);
+  }
+  if (!fG) throw new Error("profile gate: interactive auth frame never showed Create");
+  await fG.click("#create");
+  await fG.waitForFunction(() =>
+    document.getElementById("recovery")?.style.display !== "none" &&
+    document.getElementById("codeOut")?.textContent.trim(),
+    null, { timeout: 20000 });
+  await fG.evaluate(() => {
+    document.querySelectorAll("input[type=checkbox]").forEach(c => {
+      c.checked = true;
+      c.dispatchEvent(new Event("change", { bubbles: true })); });
+  });
+  await fG.waitForFunction(() =>
+    !document.getElementById("register").disabled,
+    null, { timeout: 10000 });
+  await fG.click("#register");
+  await fG.waitForFunction(() =>
+    document.getElementById("stepProfile")?.style.display !== "none" &&
+    document.getElementById("confirmBox")?.style.display === "none",
+    null, { timeout: 60000 });
+  const gate = await fG.evaluate(() => ({
+    title: document.getElementById("ftueProfileTitle").textContent,
+    name: document.getElementById("displayName").value,
+    preview: document.getElementById("ftueProfileName").textContent,
+    initials: document.getElementById("ftuePfpInitials").textContent,
+    initialsChecked:
+      document.getElementById("ftuePfpInitialsChoice").checked,
+    pfpShown: document.getElementById("ftuePfpPreview").style.display,
+    text: document.getElementById("stepProfile").innerText,
+    result: "pending" }));
+  check("app-create profile gate: typed name prefill, neutral initials, no site branding default",
+    gate.title === "Who are you?" && gate.name === "Typed Name" &&
+    gate.preview === "Typed Name" && gate.initials === "TN" &&
+    gate.initialsChecked && gate.pfpShown === "none" &&
+    /Nothing is set for/.test(gate.text) &&
+    !/Croptop Gate Site/.test(gate.name + gate.preview),
+    JSON.stringify(gate));
+  const shotDirG = path.join(ROOT, "..", "your_files",
+    "hyperpass-profile-gate");
+  fs.mkdirSync(shotDirG, { recursive: true });
+  await pG.screenshot({ path: path.join(shotDirG,
+    "profile-gate-mobile.png") });
+  const submitsBeforeGate = state.submits.length;
+  await fG.click("#profile");
+  await fG.waitForFunction(() =>
+    document.getElementById("confirmBox")?.style.display !== "none",
+    null, { timeout: 20000 });
+  const consentG = await fG.evaluate(() => ({
+    text: document.getElementById("confirmBox").innerText,
+    scopes: [...document.querySelectorAll("#confirmScopes input")]
+      .map(c => ({ scope: c.dataset.scope, checked: c.checked,
+        disabled: c.disabled })) }));
+  check("consent locks profile.update to save chosen profile",
+    /Update your profile/.test(consentG.text) &&
+    /Saves profile/.test(consentG.text) &&
+    consentG.scopes.some(s => s.scope === "profile.update" &&
+      s.checked && s.disabled) &&
+    consentG.scopes.some(s => s.scope === "cast.publish" && s.checked),
+    JSON.stringify(consentG));
+  await fG.evaluate(() =>
+    document.getElementById("confirmBox").scrollIntoView());
+  await pG.waitForTimeout(300);
+  await pG.screenshot({ path: path.join(shotDirG,
+    "profile-gate-consent-mobile.png") });
+  await fG.click("#confirmYes");
+  await pG.waitForFunction(() => window.__gate !== "pending",
+    null, { timeout: 60000 });
+  const gateResult = await pG.evaluate(() => window.__gate);
+  check("connect reply carries chosen name, no default picture",
+    gateResult && gateResult.displayName === "Typed Name" &&
+    !gateResult.pfp && String(gateResult.fid) === String(state.fid) &&
+    state.submits.length > submitsBeforeGate,
+    JSON.stringify(gateResult));
+  state.profileDisplay = undefined;
+  await ctxG.close();
+}
 
 await browser.close();
 server.close();
