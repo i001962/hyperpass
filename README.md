@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-008lK7KBZvkKvBdvMDYHRvHIT8ctAGzh50I4nsi6jqofrEyBQHkB3Yd+Wa3O+va2" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-ztPzcZgQ/G1Qqbd9YUlM2H0jU3HQoJj10ID3f8LJsFzBbhGmICruJm3DbLoBfp9H" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -447,6 +447,17 @@ link require explicit confirmation.
 | `test.js` | Crypto cross-checks, `node test.js` |
 | `cloudflare/` | Cloudflare Worker + Durable Objects deploy option |
 
+## Pako app-key bundle
+
+Settings → Backup → App-key bundle (Pako) seals a portable
+`.pako.json`: identity anchor (Hypersnap FID + custody proof),
+signer/consent core, and app extension items other apps can add
+under their own namespace. Passkey PRF opens it; an optional bundle
+password is a second unlock. Unknown app items are preserved
+encrypted through import/export; an app only ever gets its own
+item, after consent. Library `pako.js`, spec `docs/pako.md`,
+vectors `tests/pako.test.mjs`.
+
 ## Run locally
 
 ```sh
@@ -593,7 +604,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-008lK7KBZvkKvBdvMDYHRvHIT8ctAGzh50I4nsi6jqofrEyBQHkB3Yd+Wa3O+va2" crossorigin="anonymous"></script>
+            integrity="sha384-ztPzcZgQ/G1Qqbd9YUlM2H0jU3HQoJj10ID3f8LJsFzBbhGmICruJm3DbLoBfp9H" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

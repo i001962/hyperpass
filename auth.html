@@ -545,6 +545,12 @@ no server record, anyone can re-check it.</p>
 <button id="settingsBackupFullAccess" style="display:none">This is my device — add full access</button>
 <p id="settingsBackupNote" aria-live="polite"></p>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
+<details><summary>App-key bundle (Pako)</summary>
+<p>One sealed file other apps can extend with their own keys. Your passkey opens it; add a bundle password if you want a second way in. Apps only ever get their own item, after you allow it.</p>
+<form autocomplete="off"><input id="pakoPassword" type="password" placeholder="Bundle password (optional)" autocomplete="new-password"></form>
+<button id="settingsSavePako" class="secondary">Save app-key bundle</button>
+<p id="pakoNote" aria-live="polite"></p>
+</details>
 </details>
 </div>
 <div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
@@ -616,9 +622,10 @@ The backup password is never sent to Hyperpass.</p>
 <script src="bip39.js"></script>
 <script src="auth-crypto.js"></script>
 <script src="hypersnap.js"></script>
+<script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.24-0800";
+const APP_VERSION = "v2026.12.24-2252";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -7055,6 +7062,9 @@ async function parseEncryptedBackupFile(text) {
   return rec;
 }
 async function importEncryptedBackupText(text, expectedCustody) {
+  let peek = null;
+  try { peek = JSON.parse(String(text || "").trim()); } catch (e) {}
+  if (peek && peek.pako === 1) return importPakoText(peek, expectedCustody);
   const rec = await parseEncryptedBackupFile(text);
   if (expectedCustody && rec.custody !== expectedCustody)
     throw new Error("That backup file belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
@@ -7083,7 +7093,7 @@ $("importFile").onchange = async () => {
   const file = $("importFile").files && $("importFile").files[0];
   if (!file) return;
   try {
-    if (file.size > 262144) throw new Error("encrypted backup file is too large");
+    if (file.size > 2097152) throw new Error("encrypted backup file is too large");
     await importEncryptedBackupText(await file.text());
   } catch (e) { $("importNote").textContent = "Import failed: " + e.message; }
   $("importFile").value = "";
@@ -8090,6 +8100,170 @@ $("xReset").onclick = () => {
   $("xHandle").value = ""; $("xPostUrl").value = "";
   $("xInstructions").textContent = "Start again: enter your handle and get a code.";
   verifyState();
+};
+
+// ---- Pako v0.1 app-key bundle (docs/pako.md) ----
+// Export: passkey PRF step-up wraps the bundle key; optional bundle
+// password is a second unlock. Core carries signer/consent records;
+// custody material is a sealed extension, never plaintext export.
+// Import: same backup-file picker; unknown app items are kept in
+// the stored envelope and carried into the next export untouched.
+function pakoEnvelopeKey(custody) { return "pako-envelope-" + custody; }
+async function pakoCarriedItems(custody, prf, password) {
+  try {
+    const raw = localStorage.getItem(pakoEnvelopeKey(custody));
+    if (!raw) return [];
+    const prior = JSON.parse(raw);
+    let opened = null;
+    if (prf) { try { opened = await Pako.unlock(prior,
+      { kind: "passkey-prf", secret: prf }); } catch (e) {} }
+    if (!opened && password) { try { opened = await Pako.unlock(prior,
+      { kind: "password", secret: password }); } catch (e) {} }
+    if (!opened) return [];
+    return opened.items.filter(i => !i.tombstone && i.app !== "hyperpass")
+      .map(i => ({ id: i.id, app: i.app, type: i.type, version: i.version,
+        export_policy: i.export_policy, label: i.label, payload: i.payload }));
+  } catch (e) { return []; }
+}
+async function savePakoBundle(noteEl) {
+  if (!window.Pako) throw new Error("Pako unavailable here");
+  if (!(await requireCustody())) return;
+  const rec = load();
+  if (!rec || !session || !session.custodyPriv)
+    throw new Error("Unlock your account first, then save the bundle.");
+  const password = ($("pakoPassword").value || "").trim();
+  if (password) {
+    const q = A.passphraseQuality(password);
+    if (!q.ok) throw new Error(q.reason);
+  }
+  noteEl.textContent = "Confirm with your passkey to seal the bundle…";
+  let prf = null, credentialId = rec.credentialId;
+  try {
+    const out = await prfOutput(rec.credentialId);
+    prf = out.prf; credentialId = out.credentialId;
+  } catch (e) { if (!password) throw e; }
+  if (!prf && !password)
+    throw new Error("This passkey cannot seal a bundle here. Add a bundle password and try again.");
+  const unlockSpecs = [];
+  if (prf) unlockSpecs.push({ kind: "passkey-prf", secret: prf,
+    credential_id: credentialId });
+  if (password) unlockSpecs.push({ kind: "password", secret: password });
+  const now = Math.floor(Date.now() / 1000);
+  const carried = await pakoCarriedItems(rec.custody, prf, password);
+  const record = { ...rec };
+  try {
+    const bound = localStorage.getItem(boundStorageKey(rec.custody));
+    if (bound) record.siteBoundSealed = JSON.parse(bound);
+  } catch (e) {}
+  const bundleId = Pako.newId("bnd");
+  const env = await Pako.create({
+    bundle_id: bundleId, now,
+    owner: { type: "hypersnap-fid", fid: Number(session.fid || rec.fid || 0),
+      custody: rec.custody },
+    ownerProof: async e => {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",
+        A.enc.encode(Pako.jcs({ bundle_id: e.bundle_id,
+          fid: e.owner.fid, custody: e.owner.custody,
+          admin_pub: e.admin_pub }))));
+      return Pako.b64u(A.custodySign(session.custodyPriv, digest));
+    },
+    unlock: unlockSpecs,
+    core: {
+      signers: session.signerPub ? [{ id: Pako.newId("sgn"),
+        label: "This device", kind: "ed25519",
+        public_key: A.hex(session.signerPub),
+        scope: ["cast", "like", "follow"], created: now,
+        expires: 0, revoked: false }] : [],
+      consents: [],
+    },
+    items: [
+      { app: "hyperpass", type: "custody-seed", version: 1,
+        label: "Custody", export_policy: "sealed-only",
+        payload: { v: 2, custodyPriv: A.hex(session.custodyPriv),
+          ...(session.entropy ? { entropy: A.hex(session.entropy) } : {}),
+          ...(session.siteSeed ? { siteSeed: A.hex(session.siteSeed) } : {}) } },
+      { app: "hyperpass", type: "encrypted-backup-record", version: 1,
+        label: "Hyperpass backup", export_policy: "allow",
+        payload: { record } },
+      ...carried,
+    ],
+  });
+  if (prf) prf.fill(0);
+  const text = JSON.stringify(env, null, 2);
+  try { localStorage.setItem(pakoEnvelopeKey(rec.custody), text); } catch (e) {}
+  const name = "hyperpass-pako-fid-" + (session.fid || rec.fid || "pending") + ".pako.json";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("pakoPassword").value = "";
+  noteEl.textContent = "Downloaded " + name + ". Your passkey opens it" +
+    (password ? ", or your bundle password" : "") +
+    ". Keep it somewhere you trust.";
+  log("pako bundle exported " + env.bundle_id + " items " + env.items.length);
+}
+async function importPakoText(env, expectedCustody) {
+  if (!window.Pako) throw new Error("Pako unavailable here");
+  Pako.checkEnvelope(env);
+  if (!env.owner || env.owner.type !== "hypersnap-fid")
+    throw new Error("That bundle is not for a Hypersnap ID.");
+  if (expectedCustody && env.owner.custody !== expectedCustody)
+    throw new Error("That bundle belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
+  let opened = null, lastErr = null;
+  const prfEntry = env.unlock.find(u => u.kind === "passkey-prf");
+  if (prfEntry) {
+    try {
+      const out = await prfOutput(prfEntry.credential_id);
+      if (out.prf) opened = await Pako.unlock(env,
+        { kind: "passkey-prf", secret: out.prf,
+          credential_id: prfEntry.credential_id });
+      if (out.prf) out.prf.fill(0);
+    } catch (e) { lastErr = e; }
+  }
+  if (!opened) {
+    const secrets = [
+      ["password", ($("passphrase") && $("passphrase").value) || ""],
+      ["recovery-code", ($("code") && $("code").value) || ""],
+    ];
+    for (const [kind, secret] of secrets) {
+      if (!secret || !env.unlock.some(u => u.kind === kind)) continue;
+      try { opened = await Pako.unlock(env, { kind, secret }); break; }
+      catch (e) { lastErr = e; }
+    }
+  }
+  if (!opened)
+    throw new Error("Could not open that bundle here. Use the passkey that sealed it, or enter its bundle password above and choose the file again.");
+  const recordItem = opened.items.find(i =>
+    i.app === "hyperpass" && i.type === "encrypted-backup-record");
+  if (!recordItem || !recordItem.payload || !recordItem.payload.record)
+    throw new Error("That bundle has no Hyperpass backup inside.");
+  const rec = recordItem.payload.record;
+  if (rec.custody !== env.owner.custody)
+    throw new Error("That bundle does not match its owner. Nothing was imported.");
+  save(rec);
+  try {
+    if (rec.siteBoundSealed)
+      localStorage.setItem(boundStorageKey(rec.custody),
+        JSON.stringify(rec.siteBoundSealed));
+    localStorage.setItem(pakoEnvelopeKey(rec.custody), JSON.stringify(env));
+  } catch (e) {}
+  if (!expectedCustody) localStorage.removeItem("hs-session");
+  const others = opened.items.filter(i => i.app !== "hyperpass" && !i.tombstone).length;
+  const note = $("importNote");
+  if (note) note.textContent = "App-key file imported for FID " +
+    (rec.fid || env.owner.fid || "pending") + "." +
+    (others ? " " + others + " app item" + (others === 1 ? "" : "s") +
+      " kept sealed for their apps." : "") +
+    " Unlock with your passkey, recovery code, or backup password.";
+  log("pako file imported " + env.bundle_id + " fid " + (rec.fid || env.owner.fid));
+  showStep();
+  return rec;
+}
+$("settingsSavePako").onclick = async () => {
+  const note = $("pakoNote");
+  try { await savePakoBundle(note); }
+  catch (e) { note.textContent = "App-key file not saved: " +
+    String(e.message || e).slice(0, 180); }
 };
 $("settingsSaveBackup").onclick = async () => {
   try { await saveEncryptedBackup($("settingsBackupNote")); }

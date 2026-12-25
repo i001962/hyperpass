@@ -1996,7 +1996,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primary && backupIdle.primaryClass === "" &&
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
-      ["settingsSaveBackup","settingsBackupFullAccess"]) &&
+      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako"]) &&
     !backupIdle.advancedOpen && backupIdle.advancedHidden &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
@@ -2004,6 +2004,37 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(backupIdle));
   await pP.locator("#settingsBackupRow").screenshot({ path:
     path.join(shotDirP, "hyperpass-settings-backup-one-file.png") });
+  // Pako v0.1: collapsed app-key bundle door in Backup, library
+  // roundtrip in page (create -> unlock -> consent release).
+  const pakoUi = await pP.evaluate(async () => {
+    const btn = document.getElementById("settingsSavePako");
+    const env = await Pako.create({
+      owner: { type: "hypersnap-fid", fid: 4294967451,
+        custody: "0x1111111111111111111111111111111111111111" },
+      unlock: [{ kind: "password", secret: "harness bundle password 1",
+        iterations: 1000 }],
+      core: { signers: [], consents: [] },
+      items: [{ app: "com.example.unknown", type: "mystery", version: 9,
+        label: "???", payload: { x: 1 } }] });
+    const opened = await Pako.unlock(env,
+      { kind: "password", secret: "harness bundle password 1" });
+    return { label: btn.textContent.trim(),
+      collapsed: !btn.checkVisibility(),
+      roundtrip: opened.items[0].payload.x === 1 &&
+        opened.items[0].app === "com.example.unknown" };
+  });
+  check("pako bundle door collapsed in Backup, library roundtrip",
+    pakoUi.label === "Save app-key bundle" && pakoUi.collapsed &&
+    pakoUi.roundtrip, JSON.stringify(pakoUi));
+  await pP.evaluate(() => {
+    const d = [...document.querySelectorAll("#settingsBackupRow details")]
+      .find(x => x.textContent.includes("App-key bundle"));
+    if (d) d.open = true;
+    document.getElementById("settingsBackupRow")
+      .scrollIntoView({ block: "center" });
+  });
+  await pP.locator("#settingsBackupRow").screenshot({ path:
+    process.env.HOME + "/workspace/your_files/hyperpass-pako/settings-pako-mobile.png" });
   await pP.evaluate(() => {
     document.getElementById("settingsSiteDetails").open = true;
     document.getElementById("settingsSiteAdvanced").open = true;
