@@ -12,7 +12,7 @@ Sign into Hypersnap, powered by Hyperpass.
 
 Hyperpass mints a brand new Hypersnap-native FID from anywhere HTML and
 JavaScript run: a webpage, an X post, a game, a comment section. One
-script tag adds Sign into Hypersnap to any app. Your passkey unlocks your encrypted backup. Users approve scoped, expiring permission once, then the app signs silently with a revocable signer. Open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase, private key, or site key file and leave anytime.
+script tag adds Sign into Hypersnap to any app. Your passkey unlocks your encrypted backup. Users approve scoped, expiring permission once, then the app signs silently with a revocable signer. Open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase or private key and leave anytime.
 
 The first wedge is player identity for games: mint once, get on the
 community leaderboard under an identity that is provably yours. Snap
@@ -60,7 +60,7 @@ SDK demo: https://hyperpass.castrater.xyz/sdk-demo.html
    backup warning visible in the Backup summary.
 5. **Recover / move** — recovery code + encrypted bundle, QR bundle
    transfer to another device, create a passkey on the new device,
-   seed phrase export, and 12/24-word seed phrase import from the visible Use a seed phrase door beside Use my Hypersnap ID (hidden on explicit Create intent) (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Imported accounts get a separate random site seed sealed in that backup, so the phrase alone does not restore the site, and importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
+   seed phrase export, and 12/24-word seed phrase import from the visible Use a seed phrase door beside Use my Hypersnap ID (hidden on explicit Create intent) (standard BIP39/BIP32 m/44'/60'/0'/0/0, same custody address as MetaMask and Quilcast; preview shows address and existing FID (Hypersnap native or older Farcaster registered on Optimism; both adopt into the encrypted backup, no new FID is minted when one exists) before anything is saved, then a passkey and recovery code protect a new encrypted backup, with an optional backup password. Importing does not revoke phrase copies held elsewhere; pre-standard accounts are labeled legacy in the UI)
    and custody private key export for other Hypersnap clients.
 
 ## SDK: drop-in script for any app
@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-SlmrSevT1ctEe7lMWtWKPpiD1Js0keU4pvx5ZaSTxoX76SRkiHmkHCN8NFOpkJzF" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-7K1qa2Fn1wWufPaus0gO1fnnc3KIh4gX5jA5DQwMRNpECW1Wq/R6GG3iXyRZxjUE" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -176,9 +176,6 @@ revocation onchain is KEY_REMOVE by custody; expiry also ends it.
 Scope names map to Hypersnap message types: `cast.publish` 1,
 `cast.remove` 2, `reaction.like`/`cast.recast` 3, `reaction.remove` 4,
 `link.follow` 5, `link.unfollow` 6, `profile.update` 11.
-`site.publish` is the exception: a scoped delegation to publish the
-user's IPNS site, not a Hypersnap message type and never a KEY_ADD
-scope. See Site publishing below.
 
 ### Bring your own wallet (BYO custody)
 
@@ -284,66 +281,10 @@ to a consent popup. Errors reject with an Error.
 | `cast.publish` | `text`, `parentFid? parentHash?` for replies, `quoteFid? quoteHash?` for quotes | `{ hash, fid, text }` |
 | `cast.recast` | `targetFid targetHash` | `{ hash, fid }` |
 | `cast.remove` | `targetHash` | `{ hash, fid }` |
-| `site.publish` | `cid sequence intent intentSig` | `{ ipns, cid, sequence, time, recordB64, pushSigB64, delegationId }` |
-| `site.publish.revoke` | | `{ revoked, delegationId, delegationIds, ipns, app }` |
 | `reaction.like` | `targetFid targetHash` | `{ hash, fid }` |
 | `reaction.remove` | `targetFid targetHash` | `{ hash, fid }` |
 | `link.follow` | `targetFid` | `{ hash, fid }` |
 | `link.unfollow` | `targetFid` | `{ hash, fid }` |
-
-### Site publishing
-
-An app that composes the user's site (a mobile composer, say) never
-sees the site key or PEM. It generates an Ed25519 incrementor
-keypair, keeps the private half, and connects with the public half:
-
-```js
-const id = await Hyperpass.connect({
-  app: "composer",
-  scopes: ["site.publish"],
-  sitePublish: { incrementorPub }, // base64url Ed25519 public key
-});
-// id.sitePublish = { ipns, delegation: { cert, sig }, expiresAt, sealedLeaf }
-```
-
-Consent says "Publish your site (k51…)" with the usual 1/7/30 day
-duration. On grant, Hyperpass derives the site key from the bundle,
-signs a delegation cert `{ v, id, scope, ipns, app, origin,
-incrementorPub, issuedAt, expiresAt }` (times in ms), seals a
-site-key leaf to the vault keypair, and registers the cert with the
-Worker. `sealedLeaf` is ciphertext the SDK stores and hands back;
-the composer ignores it.
-
-To publish, the app signs an intent `{ certId, ipns, cid, sequence,
-time }` (time in seconds, fresh within 10 minutes) with the
-incrementor key and asks the oracle:
-
-```js
-const out = await Hyperpass.request({ type: "site.publish", app: "composer",
-  cid, sequence, intent, intentSig }); // intentSig base64url
-```
-
-The auth origin verifies cert, app, origin, expiry, and intent,
-reserves the sequence with the Worker (revocation check plus a
-monotonic guard: sequence must beat the last reserved one, gaps are
-fine), then signs the IPNS record (30 day validity) and the
-host-push message for the site host. `recordB64` and `pushSigB64`
-are standard base64, ready for the `X-Site-Record` and
-`X-Site-Sig` headers; `time` is the push time in seconds. Do not
-also post the same intent to `/api/site-publish-intent`: the oracle
-already reserved that sequence, and a second post reads as a replay.
-Wrong site, expired, revoked, or a bad intent signature reject with
-a plain error.
-
-Revoke with `Hyperpass.request({ type: "site.publish.revoke", app })`
-(interactive confirm) or from Settings, Permissions, Site
-publishing. Revocation is recorded by the Worker, so the oracle
-refuses the next publish even if the app still holds the sealed
-leaf. Worker endpoints: `POST /api/site-delegation { cert, sig }`,
-`POST /api/site-delegation/revoke { certId, ipns, time, revokeSig }`,
-`POST /api/site-publish-intent { cert, sig, intent, intentSig }`.
-Cert, intent, and revoke signatures are base64url. Canonical
-messages live in `site-delegation.js`.
 
 Theming: SDK elements inherit host font and colors via CSS variables
 `--hyperpass-bg`, `--hyperpass-on-bg` (text on `--hyperpass-bg` buttons),
@@ -594,7 +535,7 @@ Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID wi
        app: "my-app-name", scopes: ["cast.publish"] });
    </script>
    Signed out it renders "Connect with Hypersnap". Signed in it renders pfp and name only, no Hyperpass word in the chip. It renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect/disconnect buttons.
-3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update, site.publish (with sitePublish.incrementorPub). The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
+3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
 6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
@@ -616,7 +557,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-SlmrSevT1ctEe7lMWtWKPpiD1Js0keU4pvx5ZaSTxoX76SRkiHmkHCN8NFOpkJzF" crossorigin="anonymous"></script>
+            integrity="sha384-7K1qa2Fn1wWufPaus0gO1fnnc3KIh4gX5jA5DQwMRNpECW1Wq/R6GG3iXyRZxjUE" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -648,7 +589,7 @@ approve with passkey. Custody signs KEY_ADD only. No custody key,
 entropy, signer seed, or sealed account payload is sent to or stored
 by the relay. The receiver lands as a guest: the success screen
 names the guest pass, its expiry and permissions, and what did not
-move (encrypted backup, passkey, site key). Continue goes to the
+move (encrypted backup, passkey). Continue goes to the
 account home, which keeps the guest state across reload and switch.
 Full access is a separate guided upgrade on that device: unlock the
 same ID's encrypted backup with a synced passkey first, or recovery
@@ -667,7 +608,7 @@ Requests expire in 5 minutes and creation is rate limited
 (10/5min per IP, 3/5min per signer pubkey). Revoke in Settings.
 
 Encrypted backup files are portable JSON with a SHA-256 checksum
-wrapper. FTUE, Settings, and full-access setup expose one Save your backup action (native share sheet when available, otherwise download); the one encrypted file contains account and site recovery, including sealed bound-site material when present. Can't use your passkey here?
+wrapper. FTUE, Settings, and full-access setup expose one Save your backup action (native share sheet when available, otherwise download); the one encrypted file contains account recovery. Can't use your passkey here?
 in can choose/import it, then passkey, recovery code, or backup
 password opens it. Hyperpass cannot open the file.
 

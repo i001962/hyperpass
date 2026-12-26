@@ -20,8 +20,8 @@ const types = { ".html": "text/html", ".js": "text/javascript",
   ".svg": "image/svg+xml", ".json": "application/json" };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  // Croptop-console-like: console page frames a site preview whose
-  // document gets CSP sandbox (opaque origin, no allow-same-origin).
+  // Console-like: console page frames a preview whose document
+  // gets CSP sandbox (opaque origin, no allow-same-origin).
   if (p === "/console") {
     res.writeHead(200, { "content-type": "text/html" });
     return res.end(`<!doctype html><iframe src="/preview-site"></iframe>`);
@@ -31,13 +31,13 @@ const server = http.createServer((req, res) => {
       "Content-Security-Policy":
         "sandbox allow-scripts allow-forms allow-popups allow-downloads" });
     return res.end(`<!doctype html><button id="go">Connect with Hypersnap</button>
-      <input readonly value="k51qzi5uqu5dhf56bd3487g54nor3fucrvlt0ollx4vicffzzikztkphld7bjm">
       <script src="/hyperpass.js"></script><script>
       Hyperpass.configure({ origin: location.origin,
         ui: { placement: "modal" } });
       document.getElementById("go").onclick = () =>
         Hyperpass.connect({ app: "preview-test",
-          scopes: ["cast.publish"] })
+          scopes: ["cast.publish"],
+          publishedUrl: "https://example.com/published/" })
           .catch(e => { window.__err = String(e.message || e); });
       </script>`);
   }
@@ -59,7 +59,7 @@ await new Promise(r => server.listen(0, "localhost", r));
 const base = "http://localhost:" + server.address().port;
 const browser = await chromium.launch();
 try {
-  for (const route of ["/", "/auth", "/composer/", "/sdk-demo.html",
+  for (const route of ["/", "/auth", "/sdk-demo.html",
       "/help.html"]) {
     const page = await browser.newPage();
     const errors = [], violations = [];
@@ -90,7 +90,7 @@ try {
   assert(framed, "auth iframe embeds");
   assert.deepEqual(errors, []);
   await page.close();
-  // Opaque-origin preview (Croptop console): framing auth is
+  // Opaque-origin preview: framing auth is
   // blocked under any frame-ancestors value, so the SDK must open
   // the popup route immediately, with no Framing console error,
   // and the sandboxed popup must name the sandbox state plainly.
@@ -126,9 +126,9 @@ try {
       cap: window.__hpCapability };
   });
   assert.equal(escape.href,
-    "https://k51qzi5uqu5dhf56bd3487g54nor3fucrvlt0ollx4vicffzzikztkphld7bjm.crop.top/",
+    "https://example.com/published/",
     "published escape link");
-  assert.equal(escape.text, "Open published site", "escape label");
+  assert.equal(escape.text, "Open published page", "escape label");
   assert(escape.startHidden, "no dead sign-in actions under banner");
   assert.equal(escape.deadButtons, 0, "no visible dead buttons");
   assert(escape.cap && escape.cap.usable === false,
@@ -136,7 +136,7 @@ try {
   assert.deepEqual(framing, [], "no framing errors");
   await popup.close();
   await consolePage.close();
-  // Usable popup (escaped sandbox / published site): same auth
+  // Usable popup (escaped sandbox / published page): same auth
   // page, real origin + storage, must show NO sandbox banner.
   const usablePage = await browser.newPage();
   await usablePage.goto(base + "/sdk-demo.html", { waitUntil: "load" });

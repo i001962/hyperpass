@@ -88,10 +88,6 @@ const server = http.createServer(async (req, res) => {
       return res.end(state.bundles[id]); }
     return json({ error: "no bundle" }, 404);
   }
-  if (u.pathname.startsWith("/api/site-record/"))
-    return json({ published: false, sequence: 0 });
-  if (u.pathname.startsWith("/api/host-keys/"))
-    return json({ found: false, bound: false, sequence: 0 });
   if (u.pathname === "/v1/userDataByFid") return json({ messages: [] });
   if (u.pathname.startsWith("/v1/") || u.pathname.startsWith("/api/"))
     return json({ ok: true, messages: [] });

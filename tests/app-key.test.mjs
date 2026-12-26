@@ -23,16 +23,16 @@ const recipientPub = new Uint8Array(
 const requestId = "test-request-1234";
 const frag = obj => "#app-key=" +
   b64urlEncode(enc.encode(JSON.stringify(obj)));
-const release = { v: 1, kind: "release", app: "croptop-desktop",
-  item: "site-key", label: "Site key",
-  purpose: "Add your site to Croptop on this Mac",
+const release = { v: 1, kind: "release", app: "example-desktop",
+  item: "thing-key", label: "Thing key",
+  purpose: "Add your thing to Example on this Mac",
   requestId, publicKey: b64urlEncode(recipientPub),
   expires: Date.now() + 300000, sdkId: "hp-appkey-1" };
 
 const parsed = parseAppKeyFragment(frag(release));
 check("release fragment parses generic fields",
-  !!parsed.req && parsed.req.app === "croptop-desktop" &&
-  parsed.req.item === "site-key" &&
+  !!parsed.req && parsed.req.app === "example-desktop" &&
+  parsed.req.item === "thing-key" &&
   parsed.req.purpose === release.purpose && !appKeyExpired(parsed.req));
 check("expired detected", appKeyExpired(parseAppKeyFragment(
   frag({ ...release, expires: Date.now() - 1 })).req));
@@ -41,7 +41,7 @@ check("bad app namespace refused", !!parseAppKeyFragment(
 check("bad recipient key refused", !!parseAppKeyFragment(
   frag({ ...release, publicKey: b64urlEncode(new Uint8Array(65)) })).error);
 const sealParsed = parseAppKeyFragment(frag({ v: 1, kind: "seal",
-  app: "croptop-desktop", item: "site-key", requestId,
+  app: "example-desktop", item: "thing-key", requestId,
   payload: b64urlEncode(new Uint8Array([1, 2, 3])),
   expires: Date.now() + 300000, sdkId: "hp-appkey-2" }));
 check("seal fragment parses payload bytes",
@@ -70,23 +70,23 @@ const env = await Pako.create({
     custody: "0x0000000000000000000000000000000000000001" },
   unlock: [{ kind: "password", secret: "test bundle password 123" }],
   core: { signers: [], consents: [] },
-  items: [{ app: "croptop-desktop", type: "site-key", version: 1,
-    label: "Site key", export_policy: "allow",
+  items: [{ app: "example-desktop", type: "thing-key", version: 1,
+    label: "Thing key", export_policy: "allow",
     payload: { bytes: Pako.b64u(secret) } }],
 });
 const opened = await Pako.unlock(env,
   { kind: "password", secret: "test bundle password 123" });
-const item = opened.items.find(i => i.app === "croptop-desktop");
+const item = opened.items.find(i => i.app === "example-desktop");
 check("pako item opaque bytes roundtrip",
   !!item && Pako.unb64u(item.payload.bytes).every(b => b === 7));
 check("envelope ciphertext carries no plaintext secret",
   !JSON.stringify(env).includes(Pako.b64u(secret)));
 
 // Consent-gated release, then seal to recipient.
-Pako.grantConsent(opened.core, { app: "croptop-desktop",
+Pako.grantConsent(opened.core, { app: "example-desktop",
   item_id: item.id, action: "release",
   until: Math.floor(Date.now() / 1000) + 300 });
-const released = Pako.releaseItem(opened, "croptop-desktop",
+const released = Pako.releaseItem(opened, "example-desktop",
   item.id, "release");
 const body = await sealReleasePayload(parsed.req,
   Pako.unb64u(released.payload.bytes));

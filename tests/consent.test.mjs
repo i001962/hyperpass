@@ -205,7 +205,7 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
   };
   const resource = Consent.resourceUri(
     { fid: 4294967472, app: "example-app", item: "thing" });
-  const subjectId = "k51exampleSubjectIdAppInterpreted";
+  const subjectId = "subject-example-app-interpreted";
   const key1 = await mkKey();
   const td1 = Consent.eip712DelegatedKeyAttestation({
     fid: 4294967472, custody, app: "example-app",
@@ -221,7 +221,7 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
     verified.custody === custody && verified.subjectId === subjectId &&
     verified.did === key1.did);
   const tamperedProof = JSON.parse(JSON.stringify(proof1));
-  tamperedProof.delegated.subject_id = "k51attacker";
+  tamperedProof.delegated.subject_id = "subject-attacker";
   await Consent.verifyDelegatedKeyProof(tamperedProof, {
       typedDataDigest: H.typedDataDigest,
       recoverAddress: A.recoverAddress, at: now + 10 })

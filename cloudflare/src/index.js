@@ -8,13 +8,8 @@ import { DEVICE_SCOPES, appKeyRecordError,
   authorizeAppKeyWrite } from "./app-key-write.js";
 import { validateHandoffRequest, validateHandoffResult }
   from "./app-key-handoff.js";
-import { verifySiteRecord, pushToRouting } from "./site-record.js";
-import { relaySitePush, relayHostKeys } from "./site-push.js";
-import { verifyCert, authorizeIntent, verifyRevoke,
-  emptyDelegationState, applyRegister, applyRevoke,
-  applyPublishIntent } from "./site-delegation.js";
-import { SITE_HELLO_CID, SITE_HELLO_HTML, SITE_HELLO_CID_LEGACY,
-  SITE_HELLO_HTML_LEGACY } from "./site-hello.js";
+import { verifyIpnsRecord, pushToRouting } from "./ipns-record.js";
+import { relayIpnsPush, relayIpnsKeys } from "./ipns-host.js";
 
 const MAX_BODY = 262144;
 // Device signer scopes. Bundle write accepts any live signer holding
@@ -80,19 +75,19 @@ export class BundleStore extends DurableObject {
     return { status: 200, stored: rec.credentialId };
   }
 
-  // Site records reuse this class under "site:<ipns name>" and the
-  // "site:index" singleton listing names for daily republishing.
-  async siteGet() {
-    return (await this.ctx.storage.get("site")) || null;
+  // IPNS records reuse this class under "ipns:<name>" and the
+  // "ipns:index" singleton listing names for daily re-routing.
+  async ipnsGet() {
+    return (await this.ctx.storage.get("ipns")) || null;
   }
-  async sitePut(rec) {
-    const old = await this.siteGet();
+  async ipnsPut(rec) {
+    const old = await this.ipnsGet();
     if (old && rec.sequence <= old.sequence)
       return { status: 409, error: "sequence must increase", sequence: old.sequence };
-    await this.ctx.storage.put("site", rec);
+    await this.ctx.storage.put("ipns", rec);
     return { status: 200, sequence: rec.sequence };
   }
-  async siteIndexAdd(name) {
+  async ipnsIndexAdd(name) {
     const names = (await this.ctx.storage.get("names")) || [];
     if (!names.includes(name)) {
       names.push(name);
@@ -138,39 +133,10 @@ export class BundleStore extends DurableObject {
     if (writeSha) await this.ctx.storage.put("appkeySha", writeSha);
     return { status: 200, stored: rec.credentialId };
   }
-  async siteIndexList() {
+  async ipnsIndexList() {
     return (await this.ctx.storage.get("names")) || [];
   }
 
-  // Site-publish delegations reuse this class under
-  // "site-delegation:<ipns name>": one object per site address, so
-  // registration, revocation, and the monotonic sequence guard for
-  // a site are serialized in one place. Only certs, signatures, and
-  // the reserved sequence are stored, never key material.
-  async siteDelegationState() {
-    return (await this.ctx.storage.get("siteDelegation")) ||
-      emptyDelegationState();
-  }
-  async siteDelegationRegister(cert, sig) {
-    const state = await this.siteDelegationState();
-    const result = applyRegister(state, cert, sig);
-    if (result.status === 200)
-      await this.ctx.storage.put("siteDelegation", state);
-    return result;
-  }
-  async siteDelegationRevoke(certId) {
-    const state = await this.siteDelegationState();
-    const result = applyRevoke(state, certId);
-    await this.ctx.storage.put("siteDelegation", state);
-    return result;
-  }
-  async sitePublishIntent(cert, sig, intent) {
-    const state = await this.siteDelegationState();
-    const result = applyPublishIntent(state, cert, sig, intent);
-    if (result.status === 200)
-      await this.ctx.storage.put("siteDelegation", state);
-    return result;
-  }
 }
 
 // Pairing-signer records and rate-limit buckets reuse this class.
@@ -685,7 +651,7 @@ export default {
           senderPub: null, receiptHash: receipt ? await sha256Hex(receipt) : null,
           app: String(body.app || (kind === "device" ? "Hyperpass device" : "an app"))
             .replace(/[<>"']/g, "").slice(0, 64),
-          context: String(body.context || body.site || "").slice(0, 200),
+          context: String(body.context || "").slice(0, 200),
           postId: String(body.postId || "").slice(0, 100), scopes, durationDays,
           expires: Date.now() + 300000 };
         await env.PAIRS.getByName("pairing:" + id).pairingCreate(rec);
@@ -757,34 +723,15 @@ export default {
       if (url.pathname === "/api/x-verify" && request.method === "POST") {
         return xVerify(request, hypersnap);
       }
-      if (url.pathname.startsWith("/site/") && request.method === "GET") {
-        // Resolver for site names. The hello CID has no public IPFS
-        // provider yet, so serve its page directly; real sites go to
-        // a public IPNS gateway.
-        const name = decodeURIComponent(url.pathname.slice("/site/".length));
-        const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
-        if (!rec) return new Response("This site address is not published yet.",
-          { status: 404, headers: { "content-type": "text/plain" } });
-        if (rec.value === "/ipfs/" + SITE_HELLO_CID ||
-            rec.value === "/ipfs/" + SITE_HELLO_CID_LEGACY)
-          return new Response(
-            rec.value === "/ipfs/" + SITE_HELLO_CID
-              ? SITE_HELLO_HTML : SITE_HELLO_HTML_LEGACY, { headers: {
-            "content-type": "text/html; charset=utf-8",
-            "cache-control": "no-cache",
-          } });
-        return Response.redirect("https://" + name + ".ipns.dweb.link/", 302);
-      }
-      if (url.pathname.startsWith("/api/site-record/") && request.method === "GET") {
-        const name = decodeURIComponent(url.pathname.slice("/api/site-record/".length));
-        const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
-        // Fresh site is an expected state, not an error: answer
-        // 200 so the browser console stays clean on first publish.
+      if (url.pathname.startsWith("/api/ipns-record/") && request.method === "GET") {
+        const name = decodeURIComponent(url.pathname.slice("/api/ipns-record/".length));
+        const rec = await env.BUNDLES.getByName("ipns:" + name).ipnsGet();
+        // Unknown name is an expected state, not an error.
         return rec
           ? json(200, { name, published: true, value: rec.value, sequence: rec.sequence, validity: rec.validity })
           : json(200, { name, published: false, sequence: 0 });
       }
-      if (url.pathname === "/api/site-record" && request.method === "POST") {
+      if (url.pathname === "/api/ipns-record" && request.method === "POST") {
         const { name, record } = await readJson(request);
         if (typeof name !== "string" || typeof record !== "string" || record.length > 8192)
           return json(400, { error: "name and record required" });
@@ -792,52 +739,25 @@ export default {
         try {
           envelope = Uint8Array.from(atob(record), (c) => c.charCodeAt(0));
         } catch { return json(400, { error: "record must be base64" }); }
-        const verified = await verifySiteRecord(name, envelope);
+        const verified = await verifyIpnsRecord(name, envelope);
         if (verified.error) return json(400, { error: verified.error });
-        const stored = await env.BUNDLES.getByName("site:" + name).sitePut({
+        const stored = await env.BUNDLES.getByName("ipns:" + name).ipnsPut({
           value: verified.value, sequence: verified.sequence,
           validity: verified.validity, record,
         });
         if (stored.status !== 200) return json(stored.status, stored);
-        await env.BUNDLES.getByName("site:index").siteIndexAdd(name);
-        const routed = await pushToRouting(name, envelope).catch(() => false);
+        await env.BUNDLES.getByName("ipns:index").ipnsIndexAdd(name);
+        const routed = await pushToRouting(name, envelope, env).catch(() => false);
         return json(200, { name, value: verified.value,
           sequence: verified.sequence, routed });
       }
-      if (url.pathname === "/api/site-delegation" && request.method === "POST") {
-        const { cert, sig } = await readJson(request);
-        const error = await verifyCert(cert, sig);
-        if (error) return json(400, { error });
-        const result = await env.BUNDLES
-          .getByName("site-delegation:" + cert.ipns)
-          .siteDelegationRegister(cert, sig);
-        return json(result.status, result);
-      }
-      if (url.pathname === "/api/site-delegation/revoke" && request.method === "POST") {
-        const { certId, ipns, time, revokeSig } = await readJson(request);
-        const error = await verifyRevoke({ certId, ipns, time }, revokeSig);
-        if (error) return json(400, { error });
-        const result = await env.BUNDLES
-          .getByName("site-delegation:" + ipns)
-          .siteDelegationRevoke(certId);
-        return json(result.status, { ...result, ipns });
-      }
-      if (url.pathname === "/api/site-publish-intent" && request.method === "POST") {
-        const { cert, sig, intent, intentSig } = await readJson(request);
-        const error = await authorizeIntent({ cert, sig, intent, intentSig });
-        if (error) return json(400, { error });
-        const result = await env.BUNDLES
-          .getByName("site-delegation:" + cert.ipns)
-          .sitePublishIntent(cert, sig, intent);
-        return json(result.status, result);
-      }
-      if (url.pathname === "/api/site-push" && request.method === "POST") {
-        const pushed = await relaySitePush(request);
+      if (url.pathname === "/api/ipns-host/push" && request.method === "POST") {
+        const pushed = await relayIpnsPush(request, env);
         return json(pushed.status, pushed.body);
       }
-      if (url.pathname.startsWith("/api/host-keys/") && request.method === "GET") {
-        const name = decodeURIComponent(url.pathname.slice("/api/host-keys/".length));
-        const host = await relayHostKeys(name);
+      if (url.pathname.startsWith("/api/ipns-host/keys/") && request.method === "GET") {
+        const name = decodeURIComponent(url.pathname.slice("/api/ipns-host/keys/".length));
+        const host = await relayIpnsKeys(name, env);
         return json(host.status, host.body);
       }
       if (url.pathname === "/api/submit" && request.method === "POST") {
@@ -858,12 +778,12 @@ export default {
   // while they are still valid. Only the signed record is held, so
   // this cannot move anyone's pointer, only keep it alive.
   async scheduled(event, env) {
-    const names = await env.BUNDLES.getByName("site:index").siteIndexList();
+    const names = await env.BUNDLES.getByName("ipns:index").ipnsIndexList();
     for (const name of names) {
-      const rec = await env.BUNDLES.getByName("site:" + name).siteGet();
+      const rec = await env.BUNDLES.getByName("ipns:" + name).ipnsGet();
       if (!rec || Date.parse(rec.validity) < Date.now() + 86400e3) continue;
       const envelope = Uint8Array.from(atob(rec.record), (c) => c.charCodeAt(0));
-      await pushToRouting(name, envelope).catch(() => false);
+      await pushToRouting(name, envelope, env).catch(() => false);
     }
   },
 };

@@ -55,10 +55,6 @@ const server = http.createServer((req, res) => {
     }
     return json({ error: "not found" }, 404);
   }
-  if (u.pathname.startsWith("/api/site-record/"))
-    return json({ published: false, sequence: 0 });
-  if (u.pathname.startsWith("/api/host-keys/"))
-    return json({ found: false, bound: false, sequence: 0 });
   if (u.pathname.startsWith("/api/") || u.pathname.startsWith("/v1/"))
     return json({ messages: [] });
   let f = path.join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
@@ -107,12 +103,11 @@ async function newPage() {
   const ui = await page.evaluate(() => ({
     origin: document.getElementById("seedImportOrigin").textContent,
     text: document.getElementById("seedImportBox").innerText }));
-  check("import panel warns origin, copies elsewhere, separate site key",
+  check("import panel warns origin and copies elsewhere",
     ui.origin.startsWith("localhost") &&
     /Paste it only here/.test(ui.text) &&
     /Copies of this phrase elsewhere keep working/.test(ui.text) &&
-    /no new FID is created/.test(ui.text) &&
-    /phrase alone will not restore your site/.test(ui.text),
+    /no new FID is created/.test(ui.text),
     JSON.stringify(ui).slice(0, 200));
   await page.fill("#seedPhrase", Array(12).fill("abandon").join(" "));
   await page.click("#seedImportPreview");
@@ -149,7 +144,7 @@ async function newPage() {
     preview.confirm === "Adopt FID 4294967999 and create encrypted backup" &&
     preview.input === "", JSON.stringify(preview));
   await page.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-seed-import-mobile.png" });
+    "/workspace/your_files/hyperpass-seed-import/hyperpass-seed-import-mobile.png" });
   await page.click("#seedImportConfirm");
   await page.waitForFunction(() => session && session.fid === "4294967999",
     null, { timeout: 30000 });
@@ -160,10 +155,6 @@ async function newPage() {
     return {
       custody: session.custody, source: session.custodySource,
       path: session.derivationPath, entropyLen: session.entropy.length,
-      siteSeedLen: session.siteSeed.length,
-      siteIsSeparate: A.hex(session.siteSeed) !== A.hex(session.entropy),
-      siteMaterialIsSeed: siteMaterial().material === session.siteSeed,
-      derivation: siteMaterial().derivation,
       phraseRoundTrip: await mnemonicFromEntropy(session.entropy),
       prfSealed: !!rec.prfSealed, recoverySealed: !!rec.recoverySealed,
       codeShown: document.getElementById("codeOut").textContent.trim().length >= 16,
@@ -173,13 +164,11 @@ async function newPage() {
       noPrf: document.getElementById("noPrf").style.display,
       log: document.getElementById("log").textContent.slice(-500) };
   });
-  check("existing FID adopted, encrypted backup sealed, site seed separate",
+  check("existing FID adopted, encrypted backup sealed",
     imported.custody === "0x9858effd232b4033e47d90003d41ec34ecaeda94" &&
     imported.source === "seed-import" &&
     imported.path === "m/44'/60'/0'/0/0" &&
-    imported.entropyLen === 16 && imported.siteSeedLen === 32 &&
-    imported.siteIsSeparate && imported.siteMaterialIsSeed &&
-    imported.derivation === "site-seed-v1" &&
+    imported.entropyLen === 16 &&
     imported.phraseRoundTrip === phrase12 &&
     (imported.prfSealed || imported.noPrf === "block") && imported.recoverySealed && imported.codeShown &&
     !imported.phraseInStorage && !imported.logHasPhrase,

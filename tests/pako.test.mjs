@@ -63,7 +63,7 @@ const consent = Pako.grantConsent(byPass.core,
 const released = Pako.releaseItem(byPass, "stupid-trust", family.id, "read", now);
 check("release with consent", released.payload.secret === "s3cret" &&
   released.consent_id === consent.id);
-try { Pako.releaseItem(byPass, "croptop", family.id, "read", now);
+try { Pako.releaseItem(byPass, "example-app", family.id, "read", now);
   check("release to other app refused", false);
 } catch (e) { check("release to other app refused", e.code === "revoked"); }
 
@@ -71,8 +71,8 @@ try { Pako.releaseItem(byPass, "croptop", family.id, "read", now);
 const unknownBefore = JSON.stringify(
   env.items.find(i => i.app === "com.example.unknown"));
 await Pako.addItem(env, byPass,
-  { app: "croptop", type: "pem", version: 1, label: "Peel site",
-    payload: { pem: "-----BEGIN-----" } }, now + 10);
+  { app: "example-app", type: "thing", version: 1, label: "Example thing",
+    payload: { secret: "opaque" } }, now + 10);
 Pako.revokeConsent(byPass.core, consent.id, now + 10);
 Pako.revokeSigner(byPass.core, "sgn_phone", now + 10);
 await Pako.reseal(env, byPass, { now: now + 10 });
@@ -80,7 +80,7 @@ check("unknown extension preserved encrypted",
   JSON.stringify(env.items.find(i => i.app === "com.example.unknown")) === unknownBefore);
 const reopened = await Pako.unlock(env,
   { kind: "password", secret: "correct horse battery staple 42" });
-check("add item roundtrip", reopened.items.some(i => i.label === "Peel site"));
+check("add item roundtrip", reopened.items.some(i => i.label === "Example thing"));
 check("revoked consent/signer persist",
   reopened.core.consents[0].revoked && reopened.core.signers[0].revoked);
 try { Pako.releaseItem(reopened, "stupid-trust", family.id, "read", now + 20);
@@ -113,7 +113,7 @@ check("rotate keeps bundle id + owner",
 const afterRotate = await Pako.unlock(rotated,
   { kind: "password", secret: "new passphrase after recovery 99" });
 check("rotate items survive, signers revoked",
-  afterRotate.items.some(i => i.label === "Peel site") &&
+  afterRotate.items.some(i => i.label === "Example thing") &&
   afterRotate.core.signers.every(s => s.revoked));
 await Pako.unlock(rotated,
   { kind: "password", secret: "correct horse battery staple 42" })

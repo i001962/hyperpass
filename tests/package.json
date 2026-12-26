@@ -10,7 +10,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@noble/post-quantum": "^0.8.0",
     "playwright-core": "^1.66.1"
   }
 }

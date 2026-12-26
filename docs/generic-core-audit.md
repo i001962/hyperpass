@@ -1,65 +1,49 @@
 # Generic-core audit (2026-12-26)
 
-Kevin: no backward compat for partner interop. Core stays
-generic; partner meaning lives in the partner app.
+Kevin: no backward compat. The site cousin is deleted. Core is
+generic identity/consent/app-key only; partner meaning lives in
+the partner app.
 
-## Removed this slice
+## Deleted
 
-- Legacy bridge pair `croptop:review` / `croptop:result` from
-  auth.html. Bridge is `hyperpass:review` / `hyperpass:result`
-  only. Hosts still sending the legacy pair get no reply.
-- Client-facing `X-Croptop-*` push headers renamed `X-Site-*`
-  in auth.html, composer, README. The Worker site-push relay
-  translates to the site host's own header names at the host
-  boundary (`cloudflare/src/site-push.js`), so publishing keeps
-  working while clients see a generic protocol.
-- SDK: removed site-address (`k51…`) to partner-host URL
-  candidate generation; published-site escape is explicit opts,
-  canonical, or og:url only. Example app names generic.
-- Copy: Settings site-key export/import, help, DESIGN, README
-  no longer name a partner app or its CLI.
+- Site cousin entire: hosted composer, starter render/files,
+  hello page, site-key derivation/export/import, bound co-signer,
+  ML-DSA site material, Settings "Your site", profile-link
+  auto-set, seed-import site seed, backup site/bound fields.
+- `site.publish` scope, delegation certs, sealed site leaf,
+  publish oracle, and Worker delegation endpoints.
+- Existing-item detection that derived a site key from the
+  bundle. First-seal is generic now: copy another sealed item,
+  paste an opaque item, create new, or import an app-key file.
+  An app that wants an existing key sealed supplies the bytes
+  through its own flow; Hyperpass does not derive them.
+- Result metadata no longer carries a site address.
+
+## Kept: generic IPNS host adapter
+
+`cloudflare/src/ipns-record.js` + `ipns-host.js`, routes
+`/api/ipns-record`, `/api/ipns-host/push`,
+`/api/ipns-host/keys/<name>`. No host, tuple, or header names in
+repo; deployment config supplies them, unset fails closed.
+Caller signs; Hyperpass holds no IPNS keys. See
+`docs/ipns-host-adapter.md`.
 
 ## Invariant
 
-`tests/generic-core.test.mjs` fails if partner names, partner
-host, `planet.json`, partner headers, or legacy bridge pairs
-appear in core modules, SDK, consent/Pako docs, README, help,
-index, or examples; auth.html additionally bans partner copy
-and legacy pairs while allowing site-cousin vocabulary.
+`tests/generic-core.test.mjs` scans the whole tracked tree and
+fails on partner names/hosts, partner file formats, partner
+headers/bridge pairs, `site.publish`, site-cousin vocabulary
+(site key/seed, starter, hello page, hosted composer route),
+outside the ban-list definitions themselves. IPNS/k51 vocabulary
+is allowed only in the adapter, its tests, and its doc.
 
-## Remaining vocabulary, classified
+## Consequences (by design, no backward compat)
 
-Tracked-tree grep after this slice (lines): partner name 285,
-PEM 110, k51 77, adopt 286. All remaining partner-name lines
-are in the allowlisted site-cousin boundary or tests:
-
-- `site-key.js`, `site-bound.js`, `site-delegation.js`,
-  `site-mldsa.js`, `site-starter.js`, `site-starter/`,
-  `site-hello/`, `composer/`: the site cousin itself (IPNS
-  site key, bound co-signer, starter render, publish). Its
-  host protocol tuples/headers are host-defined; renaming the
-  signed tuple would break host verification, so translation
-  happens at the Worker boundary instead.
-- `cloudflare/src/site-push.js`, `site-hello.js`,
-  `site-delegation.js`: host adapter + delegation oracle.
-- `docs/site-*.md`, `docs/site-key-vectors.json`: site-cousin
-  derivation/resolver docs.
-- `auth.html`: site-cousin sections (site publish, bound-site
-  import, site link) inside the account surface.
-- `tests/*`: fixtures and the generic-pairing ban list itself.
-- PEM/k51: site-key file format and IPNS names in the site
-  cousin; core app-key payloads stay opaque bytes.
-- adopt: internal identifier (`adoptReq`, `stepAdopt`) for the
-  approve surface, plus site-import copy. Not partner interop;
-  renaming is churn with regression risk, left as-is.
-
-## Your call
-
-- Deleting the site cousin entirely (site publish, starter,
-  composer, bound co-signer) is a product decision, not an
-  interop cleanup. It is generic IPNS publishing today with a
-  host adapter; nothing in consent/app-key/Pako core depends
-  on it.
-- `site-starter/` still ships partner-format starter files
-  (planet.json, partner scripts). Replacing the starter format
-  is a site-cousin redesign slice.
+- Published pages and delegations that relied on the cousin or
+  `site.publish` stop working through Hyperpass.
+- Stored IPNS records under the old namespace lapse until
+  callers re-POST to `/api/ipns-record`.
+- Profile URLs already set remain user data, unchanged.
+- Old bundles/backups containing site fields: account recovery
+  still opens them; site fields are ignored and dropped on
+  re-seal. Nothing site-shaped is read, shown, or exported.

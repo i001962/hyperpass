@@ -18,21 +18,16 @@ for (const [file, src] of Object.entries(copy)) {
     `${file}: bundle in user copy`);
   assert(!/Passphrase \(|Unlock with passphrase|Set a passphrase|Set passphrase|change passphrase|your passphrase|the passphrase|a passphrase|passphrase set/i.test(src),
     `${file}: passphrase in user copy`);
-  assert(!/site key PEM|site-key PEM|Export site key \(PEM\)|PEM are saved|PEM saved/i.test(src),
-    `${file}: PEM in user copy`);
+  assert(!/\bPEM\b/.test(src), `${file}: PEM in user copy`);
 }
 
 const help = copy["help.html"];
 for (const term of ["Passkey", "Encrypted backup", "Backup password",
-  "Recovery code", "Seed phrase", "Private key", "Site key file"])
+  "Recovery code", "Seed phrase", "Private key"])
   assert(help.includes(`<dt>${term}</dt>`), `help glossary: ${term}`);
-assert(help.includes("One locked file with account and site recovery"));
-assert(help.includes("Normal site recovery is inside encrypted backup"));
+assert(help.includes("One locked file with account recovery"));
 assert(copy["auth.html"].includes("Save your backup"));
-// Renamed Croptop site: stable app id may stay "your-site", display
-// name comes from og:site_name/title (SDK) and planet name (starter).
-assert(read("hyperpass.js").includes('og:site_name'));
-assert(read("site-starter/index.html").includes('appName:"__HP_NAME__"'));
+// Renamed caller page: display name comes from og:site_name/title.
 assert(!copy["auth.html"].includes("gets scoped, expiring permission either way"));
 assert(!copy["auth.html"].includes("settingsBackupFileDownload"));
 assert(help.includes("Not needed for everyday sign-in"));
@@ -90,11 +85,11 @@ try {
     overflow: document.documentElement.scrollWidth > innerWidth,
     glossaryBottom: document.querySelector("dl").getBoundingClientRect().bottom,
   }));
-  assert.equal(layout.terms, 7);
+  assert.equal(layout.terms, 6);
   assert.equal(layout.overflow, false);
   assert(layout.glossaryBottom <= 844, `glossary bottom ${layout.glossaryBottom}`);
   assert.deepEqual(errors, []);
-  const shotDir = path.join(process.env.HOME, "workspace/your_files/croptop-extensions");
+  const shotDir = path.join(process.env.HOME, "workspace/your_files/hyperpass-help");
   fs.mkdirSync(shotDir, { recursive: true });
   await page.screenshot({ path: path.join(shotDir, "hyperpass-help-glossary-mobile.png") });
 } finally {

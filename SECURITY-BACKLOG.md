@@ -49,8 +49,7 @@ private keys are non-extractable Ed25519 CryptoKeys in IndexedDB with
 pub/scopes/expiry metadata; plaintext localStorage seeds and the
 session-cache seed are imported once and deleted, sealed signer leaves
 v3 carry a signer reference only (legacy v2 leaves migrate on open and
-re-seal v3), composer incrementor JWK migrates the same way, and
-revoke deletes local signer records. Unsupported/missing IndexedDB
+re-seal v3), revoke deletes local signer records. Unsupported/missing IndexedDB
 fails closed to memory-only + reissue on consent, never plaintext.
 CSP script-src drops 'unsafe-inline' for build-computed SHA-256 hashes
 of inline scripts; style attributes remain style-src-attr

@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "019923f342f01c053025f1fc863efecec9f9be9f2da19ad05d18c088396b4b01";
+  let authHash = "0f9925193fe6c53c747e606ce46a09aea57abf08c4bd4ee7218db41da7c747db";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -35,9 +35,9 @@
   }
   // Display name for "Continue to <site>": explicit appName wins,
   // else the page's own site name/title. A renamed site
-  // keeps its stable app id (grants/signer reuse) while planet
+  // keeps its stable app id (grants/signer reuse) while its display
   // name changes; without this fallback auth humanized the stale
-  // slug ("your-site" -> "Your Site" on Banny Fan Club).
+  // app slug.
   // Display only; grants stay keyed by app id + proven origin.
   function callerDisplayName(opts) {
     const named = opts && (opts.appName || opts.appDisplayName);
@@ -49,7 +49,7 @@
       const raw = String(fromMeta ||
           String(document.title || "").split(/\s+[|\u2013\u2014-]\s+/)[0])
         .replace(/[<>"]/g, "").trim().slice(0, 64);
-      if (raw && !/^(your site|untitled|home|index|sign into hypersnap)$/i.test(raw))
+      if (raw && !/^(untitled|home|index|sign into hypersnap)$/i.test(raw))
         return raw;
     } catch (e) {}
     return null;
@@ -330,7 +330,7 @@
   // opts win, else canonical/og:url. Display / escape only;
   // never an origin or grant input.
   function publishedUrlFor(req) {
-    const candidates = [req && (req.publishedUrl || req.siteUrl)];
+    const candidates = [req && (req.publishedUrl)];
     try {
       const canon = document.querySelector('link[rel="canonical"]');
       if (canon) candidates.push(canon.href);
@@ -903,8 +903,7 @@
       "reaction.remove": "Remove your likes and recasts",
       "link.follow": "Follow accounts for you",
       "link.unfollow": "Unfollow accounts for you",
-      "profile.update": "Update your profile",
-      "site.publish": "Publish your site" };
+      "profile.update": "Update your profile" };
     const custody = sess.custody || "";
     const short = custody ? custody.slice(0, 6) + "\u2026" +
       custody.slice(-4) : "";
@@ -1211,7 +1210,7 @@
             scopes: opts.scopes || [],
             durationDays: opts.durationDays,
             walletConnect: opts.walletConnect,
-            sitePublish: opts.sitePublish || null,
+            publishedUrl: opts.publishedUrl || null,
             prompt: "select_account" });
             (opts.onConnect || ui.onConnect)?.(idn);
           } catch (e) { (opts.onError || ui.onError)?.(e);
@@ -1251,7 +1250,7 @@
               icon: opts.icon || null, scopes: opts.scopes || [],
               durationDays: opts.durationDays,
               walletConnect: opts.walletConnect,
-              sitePublish: opts.sitePublish || null, prompt });
+              prompt });
               (opts.onConnect || ui.onConnect)?.(idn);
             } catch (e) { (opts.onError || ui.onError)?.(e); }
             render(window.Hyperpass.session());
@@ -1614,11 +1613,7 @@
         const cur = connectInflight;
         const covered = cur.app === app &&
           (prompt === null || prompt === cur.prompt) &&
-          scopes.every(x => cur.scopes.includes(x)) &&
-          (!scopes.includes("site.publish") ||
-            (opts.sitePublish && cur.sitePublish &&
-              opts.sitePublish.incrementorPub ===
-                cur.sitePublish.incrementorPub));
+          scopes.every(x => cur.scopes.includes(x));
         if (covered) {
           if (!opts.pendingAction ||
               JSON.stringify(opts.pendingAction) ===
@@ -1634,7 +1629,6 @@
           window.Hyperpass.connect(opts));
       }
       const entry = { app, scopes, prompt,
-        sitePublish: opts.sitePublish || null,
         pendingAction: opts.pendingAction || null, promise: null };
       entry.promise = window.Hyperpass.__connectOnce(opts)
         .finally(() => { if (connectInflight === entry)
@@ -1656,7 +1650,7 @@
       // Existing wallet guest pass: silent reuse through the same
       // connect() door as passkey. Explicit switch/create prompts
       // still show the unified chooser.
-      if (!effectivePrompt && !scopes0.includes("site.publish")) {
+      if (!effectivePrompt) {
         const w = window.Hyperpass.walletSession(app0);
         const covered = scopes0.every(x =>
           (w && w.scopes || []).includes(x) ||
@@ -1696,7 +1690,7 @@
       // Carry the sealed signer leaf from the stored session: it is
       // the consent proof that survives auth-origin partitioned
       // storage losing grants/session. Without it, reconnecting
-      // re-asked every scope (your-site permissions loop). Auth
+      // re-asked every scope (permissions loop). Auth
       // validates app + proven origin + signer liveness before
       // trusting it; a leaf for another account/app is ignored
       // there, and explicit chooser/create prompts skip it.
@@ -1738,9 +1732,9 @@
         displayName: (opts && typeof opts.displayName === "string")
           ? opts.displayName.slice(0, 64) : null,
         scopes: (opts && opts.scopes) || [],
-        sitePublish: (opts && opts.sitePublish) || null,
         pendingAction: (opts && opts.pendingAction) || null,
         placement: (opts && opts.placement) || null,
+        publishedUrl: (opts && opts.publishedUrl) || null,
         rememberedWalletAccounts: rememberedWalletAccounts(app0),
         activeIdentity: (() => { const a = reconcileIdentity(app0);
           return a ? { fid: String(a.fid), byo: !!a.byo,
@@ -1782,7 +1776,7 @@
       rememberIdentity(identity, app0);
       try {
         // Account switch: drop the previous account's stored
-        // session (sealed signer leaf, site delegation) before
+        // session (sealed signer leaf) before
         // storing the new one, so no request can ever carry a
         // leaf minted for the old FID.
         const prev = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
@@ -1841,9 +1835,7 @@
     async __requestOnce(req) {
       const sess = window.Hyperpass.session();
       const app = req.app || (sess && sess.app) || location.hostname;
-      if (sess && sess.byo && sess.app === app &&
-          req.type !== "site.publish" &&
-          req.type !== "site.publish.revoke") {
+      if (sess && sess.byo && sess.app === app) {
         const needed = Array.isArray(req.scopes) && req.scopes.length
           ? req.scopes : [req.type];
         const covered = needed.every(x =>
@@ -1865,30 +1857,8 @@
         }
         return window.Hyperpass.walletRequest({ ...req, app });
       }
-      // Site-publish leaf + cert ride along from the cached
-      // identity, like the sealed app signer. The app page holds
-      // ciphertext only; the oracle opens it on the auth origin.
-      const siteFields = identity => ({
-        sealedSiteLeaf: identity && identity.sitePublish &&
-          identity.sitePublish.sealedLeaf,
-        siteDelegation: identity && identity.sitePublish &&
-          identity.sitePublish.delegation });
-      if (req.type === "site.publish.revoke") {
-        const result = await popupRequest({ ...req, app, ...siteFields(sess) });
-        if (memoryIdentity) delete memoryIdentity.sitePublish;
-        try {
-          const stored = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-          if (stored && stored.identity) {
-            delete stored.identity.sitePublish;
-            localStorage.setItem(SESSION_KEY, JSON.stringify(stored));
-            emitChange();
-          }
-        } catch (e) {}
-        return result;
-      }
       if (!opaqueContext()) {
-        try { return await iframeRequest({ ...req, app, ...siteFields(sess),
-          sealedAppSigner: sess && sess.sealedAppSigner,
+        try { return await iframeRequest({ ...req, app, sealedAppSigner: sess && sess.sealedAppSigner,
           sealedAppSignerApp: sess && sess.app }); }
         catch (e) {
           if (!String(e.message).startsWith("consent-required")) throw e;
@@ -1900,7 +1870,7 @@
       // partition third-party iframe storage by top-level site. Fall
       // back to the popup, which signs with the same scoped vault
       // signer in first-party storage and closes itself.
-      try { return await popupRequest({ ...req, app, ...siteFields(sess),
+      try { return await popupRequest({ ...req, app,
         sealedAppSigner: sess && sess.sealedAppSigner,
         sealedAppSignerApp: sess && sess.app }); }
       catch (e) {
@@ -1910,15 +1880,10 @@
       }
       const identity = await window.Hyperpass.connect({ app,
         scopes: Array.isArray(req.scopes) && req.scopes.length ? req.scopes : [req.type],
-        sitePublish: req.sitePublish || (sess && sess.sitePublish &&
-          sess.sitePublish.delegation && sess.sitePublish.delegation.cert
-          ? { incrementorPub:
-              sess.sitePublish.delegation.cert.incrementorPub } : null),
         pendingAction: req });
       if (identity && identity.pendingResult) return identity.pendingResult;
       try {
-        return await popupRequest({ ...req, app, ...siteFields(identity),
-          sealedAppSigner: identity && identity.sealedAppSigner,
+        return await popupRequest({ ...req, app, sealedAppSigner: identity && identity.sealedAppSigner,
           sealedAppSignerApp: app });
       } catch (e) {
         if (String(e.message).startsWith("consent-required"))

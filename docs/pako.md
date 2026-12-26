@@ -21,7 +21,7 @@ consents, passkey recovery, app extensions. Library: `pako.js`
   carried into the next Hyperpass export untouched.
 - Custody seed is a sealed extension (`hyperpass/custody-seed`,
   export_policy `sealed-only`), never plaintext export by default.
-  PEM/site keys are extensions, not core.
+  App-specific keys are extensions, not core.
 
 ## Wire envelope
 

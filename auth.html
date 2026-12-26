@@ -63,10 +63,9 @@ input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
 #confirmText{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hp-fg);font-size:15px;margin-top:0}
 summary{cursor:pointer;color:var(--hp-muted);margin:14px 0}
 details:not([open])>:not(summary){display:none!important}
-#settingsSiteDetails{margin:0}
 #settingsXDetails{margin:10px 0 0}
 /* One disclosure affordance for every top-level Settings row. */
-#settingsXDetails>summary,#settingsSiteDetails>summary,
+#settingsXDetails>summary,
 #settingsBackupDetails>summary,#settingsPermissions>summary,
 #settingsCustody>summary{display:flex;align-items:center;gap:8px;
  margin:0;padding:2px 0;color:var(--hp-fg);font-size:16px;
@@ -79,9 +78,8 @@ details:not([open])>:not(summary){display:none!important}
  transform:rotate(0deg);transform-origin:center;transition:transform .15s}
 #stepKeys details[open]>summary::before{transform:rotate(90deg)}
 #settingsXDetails>summary>span:first-of-type,
-#settingsSiteDetails>summary>span:first-of-type,
 #settingsBackupDetails>summary>span:first-of-type{flex:1}
-#settingsSiteSummaryMeta,#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 #accountSwitch{margin:14px 0 4px}
@@ -133,18 +131,11 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 #settingsPfpEditor{background:var(--hp-surface2);border-radius:14px;padding:4px 14px 10px;margin:8px 0}
 #settingsPfpEditor .row{display:flex;gap:8px}
 #settingsPfpEditor .row button{width:auto;flex:1}
-#settingsSiteLink{display:block;text-decoration:none;color:var(--hp-fg);padding:10px 0 2px}
-#settingsSiteTitle{font-weight:500}
-#settingsSiteAddr{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin-top:2px}
-#settingsSiteAddrPlain{display:block;color:var(--hp-muted);font-size:12px;font-family:ui-monospace,Menlo,monospace;margin:2px 0}
 .settingsSection{border-top:1px solid var(--hp-border);padding:18px 0 8px;margin-top:18px}
 .settingsSection:first-child{border-top:none;padding-top:0;margin-top:0}
 .settingsSection>h2,.settingsSection>details>summary{font-size:16px;font-weight:500;color:var(--hp-fg);margin:0 0 8px}
 .settingsSection>details{margin:0}
 .settingsSection>details>summary{cursor:pointer;padding:2px 0}
-#settingsSiteLink{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0}
-#settingsSiteLink .siteMeta{min-width:0}
-#settingsSiteLink .siteChevron{color:var(--hp-muted);font-size:22px;line-height:1;flex:none}
 .profilePreview{display:flex;align-items:center;gap:14px;margin:16px 0}
 .profilePreview .acctAvatar{width:64px;height:64px;font-size:22px}
 .profilePreviewName{font-size:18px;font-weight:500;overflow-wrap:anywhere}
@@ -238,7 +229,7 @@ and unlock there, or use your recovery code below.</p>
 <button id="passUnlock">Continue with backup password</button>
 </div>
 <div id="recoverFileBox" style="display:none">
-<p>Choose your one encrypted backup file. It contains your account and site recovery. You will still open it with your recovery code or backup password.</p>
+<p>Choose your one encrypted backup file. It contains your account recovery. You will still open it with your recovery code or backup password.</p>
 <button id="importFilePick" class="secondary">Choose encrypted backup file</button>
 <input id="importFile" type="file" accept=".json,application/json" style="display:none">
 <details><summary>Paste encrypted backup instead</summary>
@@ -252,7 +243,7 @@ and unlock there, or use your recovery code below.</p>
 <div id="seedImportBox">
 <p><b>Bring your existing FID</b></p>
 <p>Paste it only here, on <b id="seedImportOrigin">Hyperpass</b>. We check it on this device and show the FID it controls before anything is saved. If that FID already exists, importing adopts it; no new FID is created.</p>
-<p>Copies of this phrase elsewhere keep working, so anyone who still has it controls the account. Your site gets a separate key in your encrypted backup; the phrase alone will not restore your site.</p>
+<p>Copies of this phrase elsewhere keep working, so anyone who still has it controls the account.</p>
 <form autocomplete="off"><textarea id="seedPhrase" rows="4" placeholder="12 or 24 words, separated by spaces" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea></form>
 <button id="seedImportPreview">Check phrase and show account</button>
 <button id="seedImportCancelTop" class="quiet">Cancel import</button>
@@ -333,18 +324,10 @@ you: choose your own name and picture.</p>
 </div>
 <div id="stepHome" style="display:none">
 
-<div id="siteBox" style="display:none">
-<p><b id="siteBoxTitle">Site</b><br><span id="siteNote">Made from your account keys. Not published yet.</span></p>
-<textarea id="siteName" rows="2" readonly autocomplete="off" spellcheck="false"
- style="font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;resize:none"></textarea>
-<button id="copySiteName" class="secondary" disabled>Copy site link</button>
-<button id="publishSite" style="display:none">Create my site</button>
-<button id="openSite" class="secondary" style="display:none">View site</button>
-</div>
 <div id="guestAccessCard" class="accessCard" style="display:none">
 <span class="accessBadge">Guest pass</span>
 <h2>This device has limited access</h2>
-<p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup, passkey, and site key are not on this device.</p>
+<p id="guestAccessText">You can use your Hypersnap ID here. Your encrypted backup and passkey are not on this device.</p>
 <button id="homeFullAccess" class="secondary">This is my device — add full access</button>
 </div>
 <div id="backupReminder" style="display:none;background:var(--hp-warn-bg);border:1px solid var(--hp-border);border-radius:12px;padding:12px;margin:10px 0"><p style="margin:0 0 8px"><b>You're set up. Save your backup so you can recover</b> if you lose this device. Save it somewhere you trust, not only here.</p><button id="backupOpenHome">Save your backup</button></div>
@@ -520,40 +503,6 @@ no server record, anyone can re-check it.</p>
 <button id="menuVerify" class="quiet">Verify my X account</button><button id="reverify" class="quiet" style="display:none">Re-verify X account</button>
 </details>
 </div>
-<div id="settingsSite" class="settingsSection">
-<details id="settingsSiteDetails"><summary><span>Your site</span><span id="settingsSiteSummaryMeta"></span></summary>
-<a id="settingsSiteLink" href="#" target="_blank" rel="noopener" style="display:none"><span class="siteMeta"><span id="settingsSiteTitle">Site</span><span id="settingsSiteAddr"></span></span><span class="siteChevron" aria-hidden="true">›</span></a>
-<span id="settingsSiteAddrPlain" style="display:none"></span>
-<p id="settingsSiteNote">Create a page to share.</p>
-<a id="settingsOpenComposer" class="buttonLink" href="/composer/" style="display:none">Write on your site</a>
-<p id="settingsSiteState" aria-live="polite" style="display:none"></p>
-<button id="settingsSetProfileUrl" class="secondary" style="display:none">Use this site as your profile link</button>
-<button id="settingsPublishSite" style="display:none">Create my site</button>
-<button id="settingsSiteSetup" style="display:none">Create my site</button>
-<button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to create your site</button>
-<details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
-<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to another app or a command-line tool.</p>
-<button id="settingsCopySiteKey" class="secondary">Copy site key</button>
-<button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
-<button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
-<button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
-<div id="settingsImportFull" style="display:none">
-<p>If this site is bound to a second key another app holds, the site composer cannot publish until Hyperpass holds it too. Export both site keys as a .pem file from that app, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
-<button id="settingsImportFullPick">Choose .pem file</button>
-<input id="settingsImportFullFile" type="file" accept=".pem,.txt,text/plain,application/x-pem-file" style="display:none">
-<details id="settingsImportFullPaste"><summary>Paste instead</summary>
-<textarea id="settingsImportFullText" rows="6" placeholder="Paste the full site key backup" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
-<button id="settingsImportFullGo" class="secondary">Import pasted backup</button></details>
-<p id="settingsImportFullNote" aria-live="polite"></p>
-</div>
-<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open site import instructions</button>
-<div id="settingsAdoptHelp" style="display:none">
-<p>When another app imports your site, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file. With the site.pem file, do not open it and copy from it; pass the file itself to the importing app.</p>
-<p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
-</div>
-</details>
-</details>
-</div>
 <div id="settingsBackupRow" class="settingsSection">
 <details id="settingsBackupDetails"><summary id="settingsBackupSummary"><span>Backup</span><span id="settingsBackupSummaryMeta"></span></summary>
 <p id="settingsBackupIntro">One encrypted file for recovery. Hyperpass cannot open it.</p>
@@ -574,8 +523,7 @@ no server record, anyone can re-check it.</p>
 </div>
 <div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div>
-<div id="siteDelegationList"></div>
-<p id="siteDelegationNote" aria-live="polite"></p></details></div>
+</details></div>
 <div class="settingsSection"><details id="settingsCustody"><summary>Passkey and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
@@ -645,7 +593,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1505";
+const APP_VERSION = "v2026.12.26-1513";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -684,7 +632,7 @@ async function authCapability() {
   return { usable: blocked.length === 0, blocked, passkey };
 }
 function publishedEscapeUrl() {
-  const raw = sdkReq && (sdkReq.publishedUrl || sdkReq.siteUrl);
+  const raw = sdkReq && (sdkReq.publishedUrl);
   try {
     const u = new URL(raw);
     if (u.protocol === "https:" &&
@@ -709,14 +657,14 @@ async function showSandboxBlockIfNeeded() {
   note.appendChild(document.createElement("br"));
   note.appendChild(document.createTextNode(
     "This window cannot use your passkey or saved ID. " +
-    "Open the published site to sign in."));
+    "Open the published page to sign in."));
   const url = publishedEscapeUrl();
   if (url) {
     const row = document.createElement("p");
     row.style.cssText = "display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 0";
     const a = document.createElement("a");
     a.href = url; a.target = "_blank"; a.rel = "noopener";
-    a.textContent = "Open published site";
+    a.textContent = "Open published page";
     a.style.cssText = "font-weight:600";
     const copy = document.createElement("button");
     copy.type = "button"; copy.className = "secondary";
@@ -771,15 +719,13 @@ function wipeCustodyBuffers(s) {
   if (s.custodyPriv) { s.custodyPriv.fill(0); s.custodyPriv = null; }
   s.custodyWiped = true;
   if (s.entropy) { s.entropy.fill(0); s.entropy = null; }
-  if (s.siteSeed) { s.siteSeed.fill(0); s.siteSeed = null; }
 }
 function wipeCustody(reason) {
   if (custodyTimer) { clearTimeout(custodyTimer); custodyTimer = null; }
-  if (session && (session.custodyPriv || session.entropy || session.siteSeed)) {
+  if (session && (session.custodyPriv || session.entropy)) {
     wipeCustodyBuffers(session);
     log("custody keys cleared from memory (" + reason +
       "). Confirm with your passkey for custody actions.");
-    renderSiteName();
   }
 }
 function armCustodyTimer() {
@@ -805,7 +751,6 @@ function rememberAccount(r, touch) {
     ? Date.now() : (existing.at || 0);
   list.unshift({ fid: r.fid || null, custody: r.custody,
     credentialId: r.credentialId || null, guest: !!r.guest && !r.credentialId,
-    siteName: r.siteName || null, siteDerivation: r.siteDerivation || null,
     at });
   try { localStorage.setItem("hp-accounts", JSON.stringify(list.slice(0, 8))); } catch (e) {}
 }
@@ -1211,8 +1156,6 @@ window.addEventListener("message", e => {
 let sdkStage = null; // consent | passkey | account-options
 let pairingRecovery = false; // approving device recovering same ID first
 let walletEligibleNow = false;
-let siteUnlockWait = false; // consent saved, waiting on bundle unlock
-let siteRevokeConfirmedFor = null; // cert ids already confirmed
 // Create intent: prompt:"create_account" from the app, or the
 // switcher's Create a new ID. Never silently reuse an existing
 // passkey/FID for it; the user explicitly creates a separate ID
@@ -2334,422 +2277,6 @@ async function openSealedAppSigner(app, scope, leafOverride, leafApp) {
       issuedAt: data.issuedAt || null };
   } catch (e) { vaultReason = "sealed-open-failed " + e.message; log("vault: sealed open failed " + e.message); return null; }
 }
-// Site-publish delegation (scope site.publish). Not a Hypersnap
-// message type: no KEY_ADD, never in SCOPE_NUM. On grant the auth
-// origin derives the site key from the bundle, signs a delegation
-// cert naming the app's incrementor public key, and seals a
-// site-key leaf to the vault keypair (same pattern as the app
-// signer leaf, separate type and AAD). The app holds the cert and
-// the sealed leaf ciphertext; publishing runs here in the silent
-// vault frame, so the composer never sees the site key or PEM.
-// Revocation is enforced by the Worker registry, which the oracle
-// checks (sequence reservation) before every signature, so deleting
-// the local registry entry is not the only line of defense.
-function siteDelegationRegistry() {
-  try {
-    const list = JSON.parse(localStorage.getItem("hp-site-delegations") || "[]");
-    return Array.isArray(list) ? list : [];
-  } catch (e) { return []; }
-}
-function saveSiteDelegationRegistry(list) {
-  try { localStorage.setItem("hp-site-delegations", JSON.stringify(list)); }
-  catch (e) {}
-}
-// Bound-site material: the ML-DSA-65 seed + binding for a site
-// Croptop bound to its co-signer. Imported from the full site key
-// backup, stored sealed under a custody-derived key on this device,
-// and sealed into the delegation leaf so the silent oracle can
-// co-sign. Never returned to any app.
-function boundStorageKey(custody) { return "hp-site-bound:" + custody; }
-async function boundSealKey() {
-  return A.aesKeyFromSecret(session.custodyPriv, new Uint8Array(16),
-    "hyperpass-site-bound-v1");
-}
-async function storeBoundMaterial(mlDsaSeed, binding) {
-  const D = await import("./site-delegation.js");
-  const plain = A.enc.encode(JSON.stringify({
-    mlDsaSeed: D.b64url(mlDsaSeed), binding: D.b64std(binding) }));
-  const sealed = await A.seal(await boundSealKey(), plain,
-    "site-bound:" + session.custody);
-  plain.fill(0);
-  localStorage.setItem(boundStorageKey(session.custody),
-    JSON.stringify(sealed));
-}
-async function loadBoundMaterial() {
-  if (!session || !session.custodyPriv || !session.custody) return null;
-  try {
-    const raw = localStorage.getItem(boundStorageKey(session.custody));
-    if (!raw) return null;
-    const D = await import("./site-delegation.js");
-    const plain = await A.open(await boundSealKey(), JSON.parse(raw),
-      "site-bound:" + session.custody);
-    const j = JSON.parse(A.dec.decode(plain));
-    plain.fill(0);
-    return { mlDsaSeed: D.unb64(j.mlDsaSeed),
-      binding: D.unb64(j.binding) };
-  } catch (e) { return null; }
-}
-// ML-DSA seed for co-signing: imported backup first, else the
-// entropy-derived branch (matches only bindings Hyperpass created).
-async function boundMlDsaSeed() {
-  const imported = await loadBoundMaterial();
-  if (imported) return imported;
-  const mat = siteMaterial();
-  if (mat && !mat.label) {
-    const M = await import("./site-mldsa.js");
-    return { mlDsaSeed: await M.deriveMlDsaSeed(mat.material, 0),
-      binding: null };
-  }
-  return null;
-}
-async function sealSiteLeaf(seed, cert, certSig, app, vaultPubB64, bound) {
-  if (!vaultPubB64) return null;
-  const D = await import("./site-delegation.js");
-  const kp = await ecdhKeyPair();
-  const shared = await ecdhShared(kp.privateKey, vaultPubB64);
-  const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
-  const origin = callerOrigin();
-  const plain = A.enc.encode(JSON.stringify({ v: 1, type: "site.publish",
-    seed: D.b64url(seed), ipns: cert.ipns, app, origin,
-    exp: cert.expiresAt, incrementorPub: cert.incrementorPub,
-    cert, certSig, custody: session.custody, fid: session.fid,
-    ...(bound && bound.mlDsaSeed
-      ? { mlDsaSeed: D.b64url(bound.mlDsaSeed) } : {}) }));
-  return { sealed: await A.seal(key, plain, "vault:site:v1:" + app + "|" + origin),
-    pub: A.b64(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))) };
-}
-// Returns { data } on success, { consent: true } when the leaf is
-// absent or cannot open here (escalate to interactive), or
-// { error } for a leaf that opens but does not authorize this app.
-async function openSiteLeaf(app) {
-  const sealed = sdkReq && sdkReq.sealedSiteLeaf;
-  if (!sealed || !sealed.sealed || !sealed.pub) return { consent: true };
-  let data = null;
-  try {
-    const kp = await vaultKeyPair();
-    const shared = await ecdhShared(kp.privateKey, sealed.pub);
-    const key = await A.aesKeyFromSecret(shared, new Uint8Array(16), "hyperpass-vault-v1");
-    data = JSON.parse(A.dec.decode(await A.open(key, sealed.sealed,
-      "vault:site:v1:" + app + "|" + callerOrigin())));
-  } catch (e) { return { consent: true }; }
-  if (!data || data.type !== "site.publish" || !data.cert)
-    return { error: "site publishing permission is not valid here" };
-  if (data.app !== app)
-    return { error: "site publishing permission is for a different app" };
-  if (callerOrigin() === "unknown" || data.origin !== callerOrigin())
-    return { error: "site publishing permission is for a different site origin" };
-  if (data.exp < Date.now() || data.cert.expiresAt < Date.now())
-    return { error: "site publishing permission expired" };
-  return { data };
-}
-async function issueSiteDelegation(app, incrementorPub, expiresAt) {
-  const D = await import("./site-delegation.js");
-  const origin = callerOrigin();
-  if (origin === "unknown")
-    throw new Error("could not tell which site is asking to publish");
-  const registry = siteDelegationRegistry();
-  const existing = registry.find(x => x.app === app && x.origin === origin &&
-    x.incrementorPub === incrementorPub && x.cert &&
-    x.cert.expiresAt > Date.now() + 60000 &&
-    (!x.custody || !session.custody || x.custody === session.custody));
-  const boundNow = await boundMlDsaSeed();
-  if (existing && existing.sealedLeaf && sdkReq.vaultPub &&
-      existing.vaultPub === sdkReq.vaultPub &&
-      (!boundNow || existing.bound)) {
-    log("reusing site publishing delegation for " + app);
-    return { ipns: existing.ipns,
-      delegation: { cert: existing.cert, sig: existing.sig },
-      expiresAt: existing.cert.expiresAt, sealedLeaf: existing.sealedLeaf };
-  }
-  if (!siteMaterial() && !(await requireCustody()))
-    throw new Error("unlock-required");
-  const mat = siteMaterial();
-  if (!mat) throw new Error("set up your site key in Settings first");
-  const SK = await import("./site-key.js");
-  const seed = await SK.deriveSiteKeySeed(mat.material, 0, { label: mat.label });
-  try {
-    const key = await SK.siteKeyFromSeed(seed);
-    cacheSiteName(key.ipnsName, mat.derivation);
-    let cert, sig;
-    if (existing && existing.cert.ipns === key.ipnsName) {
-      cert = existing.cert; sig = existing.sig; // reseal, never extend
-    } else {
-      cert = { v: 1, id: A.hex(A.rand(16)), scope: "site.publish",
-        ipns: key.ipnsName, app, origin, incrementorPub,
-        issuedAt: Date.now(), expiresAt };
-      sig = await D.signCert(key.privateKey, cert);
-    }
-    const sealedLeaf = await sealSiteLeaf(seed, cert, sig, app,
-      sdkReq.vaultPub, boundNow);
-    const entry = { id: cert.id, app, origin, ipns: cert.ipns,
-      expiresAt: cert.expiresAt, incrementorPub, cert, sig,
-      sealedLeaf, vaultPub: sdkReq.vaultPub || null,
-      bound: !!boundNow,
-      custody: session.custody, fid: session.fid };
-    saveSiteDelegationRegistry(
-      registry.filter(x => !(x.app === app && x.origin === origin)).concat(entry));
-    try {
-      await relay("/api/site-delegation", { method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cert, sig }) });
-    } catch (e) {
-      // The cert signature is the authority and the first publish
-      // intent registers it; a relay hiccup must not fail connect.
-      log("site delegation register failed, will register on first publish: " + e.message);
-    }
-    log("site publishing delegation issued for " + app + " site " + truncSiteName(cert.ipns));
-    return { ipns: cert.ipns, delegation: { cert, sig },
-      expiresAt: cert.expiresAt, sealedLeaf };
-  } finally { seed.fill(0);
-    if (boundNow && boundNow.mlDsaSeed) boundNow.mlDsaSeed.fill(0); }
-}
-// Oracle: verify cert + incrementor intent, reserve the sequence
-// with the Worker (revocation + monotonic guard), then sign the
-// IPNS record and croptop-push message with the site key. Plain
-// errors for wrong site, expired, revoked, or bad intent;
-// consent-required only when no leaf can open in this frame.
-async function handleSitePublish(app) {
-  const D = await import("./site-delegation.js");
-  const SK = await import("./site-key.js");
-  const { cid, sequence, intent, intentSig } = sdkReq;
-  if (!intent || intent.cid !== cid || intent.sequence !== sequence)
-    throw new Error("publish intent does not match the content and sequence");
-  try {
-    const now = Date.now();
-    const hits = (JSON.parse(localStorage.getItem("hp-site-rate") || "[]"))
-      .filter(t => now - t < 60000);
-    if (hits.length >= 30) throw new Error("publishing too fast, wait a minute");
-    hits.push(now);
-    localStorage.setItem("hp-site-rate", JSON.stringify(hits));
-  } catch (e) { if (/too fast/.test(e.message)) throw e; }
-  const leaf = await openSiteLeaf(app);
-  if (leaf.error) throw new Error(leaf.error);
-  const cert = leaf.data ? leaf.data.cert
-    : sdkReq.siteDelegation && sdkReq.siteDelegation.cert;
-  const sig = leaf.data ? leaf.data.certSig
-    : sdkReq.siteDelegation && sdkReq.siteDelegation.sig;
-  if (!cert || !sig) {
-    if (SDK_SILENT) throw new Error("consent-required:site-leaf");
-    throw new Error("connect with site.publish permission first");
-  }
-  const origin = callerOrigin();
-  const authError = await D.authorizeIntent({ cert, sig, intent, intentSig,
-    app, origin: origin === "unknown" ? undefined : origin });
-  if (authError) throw new Error(authError);
-  try {
-    await relay("/api/site-publish-intent", { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cert, sig, intent, intentSig }) });
-  } catch (e) {
-    throw new Error(/fetch|network/i.test(e.message)
-      ? "could not check site publishing permission, try again" : e.message);
-  }
-  let seed = null;
-  try {
-    let key;
-    if (leaf.data) {
-      seed = D.unb64(leaf.data.seed);
-      if (!seed) throw new Error("site publishing permission is not valid here");
-      key = await SK.siteKeyFromSeed(seed);
-      if (!session || !session.fid)
-        session = { fid: leaf.data.fid, custody: leaf.data.custody };
-    } else {
-      if (SDK_SILENT) throw new Error("consent-required:site-leaf");
-      if (!siteMaterial() && !(await requireCustody()))
-        throw new Error("unlock your account to publish your site, then try again");
-      const mat = siteMaterial();
-      if (!mat) throw new Error("set up your site key in Settings first");
-      key = await SK.deriveSiteKey(mat.material, 0, { label: mat.label });
-    }
-    if (key.ipnsName !== cert.ipns)
-      throw new Error("site publishing permission is for a different site");
-    const time = Math.floor(Date.now() / 1000);
-    const validity = new Date(Date.now() + 30 * 86400e3)
-      .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
-    // Bound site: the intent names the binding hash and the app
-    // sends the binding bytes. Co-sign push + record with the
-    // ML-DSA key from the leaf (imported full backup) or, in the
-    // interactive frame, imported/derived material. A binding
-    // whose ML-DSA key we do not hold is a plain stop, not a 403
-    // from the host after the sequence is reserved.
-    if (intent.bindingHash || sdkReq.bindingB64) {
-      const B = await import("./site-bound.js");
-      const { ml_dsa65 } = await import("./ml-dsa65.js");
-      const binding = sdkReq.bindingB64 ? D.unb64(sdkReq.bindingB64) : null;
-      if (!binding || !intent.bindingHash ||
-          B.bytesToHex(await B.sha256(binding)) !== intent.bindingHash)
-        throw new Error("publish intent does not match the site binding");
-      const parsed = await B.verifyBinding(binding, ml_dsa65);
-      if (!parsed)
-        throw new Error("that site binding does not verify");
-      if (B.bytesToHex(parsed.edPublicKey) !==
-          B.bytesToHex(key.publicKey))
-        throw new Error("that site binding is for a different site");
-      let mlSeed = leaf.data && leaf.data.mlDsaSeed
-        ? D.unb64(leaf.data.mlDsaSeed) : null;
-      if (!mlSeed && !SDK_SILENT) {
-        const bound = await boundMlDsaSeed();
-        mlSeed = bound && bound.mlDsaSeed;
-      }
-      if (!mlSeed)
-        throw new Error("This site was published from Croptop and " +
-          "is bound to a second key Hyperpass does not hold yet. " +
-          "Import your full site key backup in Hyperpass Settings, " +
-          "Backup, then publish again.");
-      try {
-        const mlKey = ml_dsa65.keygen(mlSeed);
-        if (B.bytesToHex(mlKey.publicKey) !==
-            B.bytesToHex(parsed.mlDsaPublicKey))
-          throw new Error("This site was published from Croptop and " +
-            "is bound to a second key Hyperpass does not hold yet. " +
-            "Import your full site key backup in Hyperpass Settings, " +
-            "Backup, then publish again.");
-        const { edSig, mlSig } = await B.signBoundPush({
-          siteKey: key, mlDsa65: ml_dsa65,
-          mlDsaSecretKey: mlKey.secretKey, binding,
-          ipns: cert.ipns, cid, sequence, time });
-        const envelope = await B.signBoundRecord({
-          siteKey: key, mlDsa65: ml_dsa65,
-          mlDsaSecretKey: mlKey.secretKey, ipns: cert.ipns, cid,
-          sequence, validity });
-        log("bound site publish co-signed for " + app +
-          " sequence " + sequence);
-        return { ipns: cert.ipns, cid, sequence, time,
-          recordB64: D.b64std(envelope),
-          pushSigB64: D.b64std(edSig),
-          mldsaSigB64: D.b64std(mlSig),
-          bindingB64: D.b64std(binding), delegationId: cert.id };
-      } finally { mlSeed.fill(0); }
-    }
-    const record = await SK.signIpnsRecord(key, {
-      value: "/ipfs/" + cid, validity, sequence, ttlNs: 300_000_000_000 });
-    const pushSig = new Uint8Array(await crypto.subtle.sign(
-      { name: "Ed25519" }, key.privateKey,
-      D.croptopPushMessage(cert.ipns, cid, sequence, time)));
-    log("site publish signed for " + app + " sequence " + sequence);
-    return { ipns: cert.ipns, cid, sequence, time,
-      recordB64: D.b64std(SK.ipnsRecordEnvelope(record)),
-      pushSigB64: D.b64std(pushSig), delegationId: cert.id };
-  } finally { if (seed) seed.fill(0); }
-}
-async function revokeSiteDelegations(entries) {
-  const D = await import("./site-delegation.js");
-  const SK = await import("./site-key.js");
-  if (!siteMaterial() && !(await requireCustody()))
-    throw new Error("unlock-required");
-  const mat = siteMaterial();
-  if (!mat) throw new Error("set up your site key in Settings first");
-  const key = await SK.deriveSiteKey(mat.material, 0, { label: mat.label });
-  for (const entry of entries)
-    if (key.ipnsName !== entry.ipns)
-      throw new Error("site publishing permission is for a different account's site");
-  for (const entry of entries) {
-    const revoke = { certId: entry.id, ipns: entry.ipns,
-      time: Math.floor(Date.now() / 1000) };
-    const revokeSig = await D.signRevoke(key.privateKey, revoke);
-    await relay("/api/site-delegation/revoke", { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...revoke, revokeSig }) });
-  }
-  const ids = entries.map(x => x.id);
-  saveSiteDelegationRegistry(
-    siteDelegationRegistry().filter(x => !ids.includes(x.id)));
-  try {
-    const grants = JSON.parse(localStorage.getItem("hp-grants") || "{}");
-    for (const k of Object.keys(grants))
-      if (entries.some(x => k.includes("|" + x.app + "|site.publish|")))
-        delete grants[k];
-    localStorage.setItem("hp-grants", JSON.stringify(grants));
-  } catch (e) {}
-  log("site publishing revoked: " + ids.join(", "));
-  return ids;
-}
-async function handleSitePublishRevoke(app) {
-  const origin = callerOrigin();
-  let entries = siteDelegationRegistry()
-    .filter(x => x.app === app && x.origin === origin);
-  if (!entries.length && sdkReq.siteDelegation && sdkReq.siteDelegation.cert) {
-    const cert = sdkReq.siteDelegation.cert;
-    entries = [{ id: cert.id, app, origin: cert.origin, ipns: cert.ipns,
-      cert, sig: sdkReq.siteDelegation.sig }];
-  }
-  if (!entries.length)
-    throw new Error("no site publishing permission for " + app);
-  const confirmKey = entries.map(x => x.id).join(",");
-  if (siteRevokeConfirmedFor !== confirmKey) {
-    const ok = await askConfirm("Stop " + app + " publishing your site (" +
-      truncSiteName(entries[0].ipns) + ")?\n\n" +
-      "It will need your permission again to publish.");
-    if (!ok) throw new Error("user rejected");
-    siteRevokeConfirmedFor = confirmKey;
-  }
-  let ids;
-  try {
-    ids = await revokeSiteDelegations(entries);
-  } catch (e) {
-    if (e.message !== "unlock-required") {
-      siteRevokeConfirmedFor = null;
-      throw e;
-    }
-    // Confirmed already; unlock resumes the revoke without
-    // asking again, same wait as delegation issuance.
-    log("unlock to finish stopping site publishing for " + app);
-    window.__sdkRetry = () => handleSdkReq();
-    siteUnlockWait = true;
-    sdkStage = "passkey";
-    showPanel("stepStart"); showStep();
-    $("otherWays").style.display = "";
-    $("otherWays").open = true;
-    sdkReady();
-    throw new Error("unlock-wait"); // dispatch returns, unlock reruns
-  }
-  siteRevokeConfirmedFor = null;
-  siteUnlockWait = false;
-  return { revoked: true, delegationId: ids[0], delegationIds: ids,
-    ipns: entries[0].ipns, app };
-}
-function renderSiteDelegations() {
-  const el = $("siteDelegationList");
-  if (!el) return;
-  const now = Date.now();
-  const all = siteDelegationRegistry()
-    .filter(x => x.cert && x.cert.expiresAt > now);
-  saveSiteDelegationRegistry(all);
-  const mine = all.filter(x => !session || !x.custody ||
-    !session.custody || x.custody === session.custody);
-  el.innerHTML = "";
-  if (!mine.length) return;
-  const head = document.createElement("p");
-  head.innerHTML = "<b>Site publishing</b>";
-  el.appendChild(head);
-  for (const entry of mine) {
-    const row = document.createElement("div");
-    const text = document.createElement("span");
-    // App and site strings are user-controlled: text, never markup.
-    text.textContent = entry.app + " can publish your site " +
-      truncSiteName(entry.ipns) + " until " +
-      new Date(entry.cert.expiresAt).toLocaleDateString() + " ";
-    const b = document.createElement("button");
-    b.textContent = "Revoke"; b.className = "secondary";
-    b.style.cssText = "width:auto;padding:6px 12px";
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        await revokeSiteDelegations([entry]);
-        $("siteDelegationNote").textContent =
-          "Stopped " + entry.app + " publishing your site.";
-      } catch (e) {
-        $("siteDelegationNote").textContent = e.message === "unlock-required"
-          ? "Unlock your account first, then revoke again."
-          : e.message;
-        b.disabled = false;
-      }
-      renderSiteDelegations();
-    };
-    row.append(text, b);
-    el.appendChild(row);
-  }
-}
 async function sdkApprove(app, scope, message) {
   if (sdkGranted(app, scope)) return true;
   if (SDK_SILENT) { sdkReply(null, "consent-required"); throw new Error("consent-required"); }
@@ -2970,8 +2497,7 @@ async function handleSdkReqInner() {
   }
   if (sdkReq.type === "identity.read" && !sdkReq.prompt &&
       (!session || !session.fid) && rememberedWalletAccounts().length &&
-      !(Array.isArray(sdkReq.scopes) &&
-        sdkReq.scopes.includes("site.publish"))) {
+      true) {
     // Disconnected wallet guest pass: show the chooser with its
     // Continue row instead of resurrecting it silently or hiding
     // it behind Use my wallet. Explicit tap reconnects.
@@ -2982,7 +2508,7 @@ async function handleSdkReqInner() {
     return;
   }
   if ((!session || !session.fid) &&
-      !(SDK_IFRAME && (sdkReq.sealedAppSigner || sdkReq.sealedSiteLeaf))) {
+      !(SDK_IFRAME && sdkReq.sealedAppSigner)) {
     if (SDK_SILENT) sdkReply(null, "consent-required");
     else { $("statusLine").textContent =
       "Sign in to continue. This browser has no saved Hyperpass session.";
@@ -2990,16 +2516,6 @@ async function handleSdkReqInner() {
     return;
   }
   const app = String(sdkReq.app || "an app").replace(/[<>"']/g, "").slice(0, 64);
-  if (sdkReq.type === "site.publish")
-    return sdkReply(await handleSitePublish(app));
-  if (sdkReq.type === "site.publish.revoke") {
-    if (SDK_SILENT) return sdkReply(null, "consent-required");
-    try { return sdkReply(await handleSitePublishRevoke(app)); }
-    catch (e) {
-      if (e.message === "unlock-wait") return; // no reply yet
-      throw e;
-    }
-  }
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
     // New FID created from an app (template, sdk-demo):
@@ -3038,36 +2554,7 @@ async function handleSdkReqInner() {
     }
     if (pendingSdkProfile && !scopes.includes("profile.update"))
       scopes.push("profile.update");
-    // site.publish is a delegation scope, not a Hypersnap message
-    // type: it never enters TYPE/KEY_ADD and consent names the site.
-    const siteWanted = scopes.includes("site.publish");
-    const incrementorPub = sdkReq.sitePublish && sdkReq.sitePublish.incrementorPub;
-    if (siteWanted) {
-      const D = await import("./site-delegation.js");
-      const pub = D.unb64(incrementorPub);
-      if (!pub || pub.length !== 32)
-        return sdkReply(null, "site.publish needs sitePublish.incrementorPub " +
-          "(base64url Ed25519 public key)");
-    }
-    let siteName = siteWanted ? cachedSiteName() : null;
-    if (siteWanted && !siteName && siteMaterial()) {
-      try {
-        const { deriveSiteName } = await import("./site-key.js");
-        const mat = siteMaterial();
-        siteName = (await deriveSiteName(mat.material, 0,
-          { label: mat.label })).ipnsName;
-        cacheSiteName(siteName, mat.derivation);
-      } catch (e) {}
-    }
-    if (siteWanted && !siteName) {
-      const known = siteDelegationRegistry().find(x => x.app === app &&
-        x.incrementorPub === incrementorPub && x.cert &&
-        x.cert.expiresAt > Date.now());
-      if (known) siteName = known.ipns;
-    }
     const LABEL = { "cast.publish":"Post casts for you",
-      "site.publish": "Publish your site" +
-        (siteName ? " (" + truncSiteName(siteName) + ")" : ""),
       "cast.recast":"Recast for you",
       "reaction.like":"Like posts for you",
       "reaction.remove":"Remove your likes",
@@ -3083,7 +2570,7 @@ async function handleSdkReqInner() {
     const guest = isGuestSession();
     const guestScopes = guest ? hsScopesReq.filter(x =>
       (session.guestScopes || []).includes(TYPE[x])) : [];
-    let guestCan = guest && !siteWanted &&
+    let guestCan = guest &&
       hsScopesReq.every(x => guestScopes.includes(x));
     // Sealed leaf = prior consent proof held by the app. Auth-origin
     // partitioned storage can lose grants/signer cache/session
@@ -3281,7 +2768,7 @@ async function handleSdkReqInner() {
     }
     if (pendingResume) {
       chosen = [...new Set([...pendingResume.scopes,
-        ...(siteWanted ? ["site.publish"] : [])])];
+        ])];
       chosenDays = pendingResume.days || Math.max(1, Math.ceil(
         (Math.min(...scopeState.map(x => x.exp)) - nowMs) / 86400000));
       log("resuming pending signer for " + app + ", consent already given");
@@ -3582,32 +3069,6 @@ async function handleSdkReqInner() {
       } catch (e) {}
       }
     }
-    let sitePublish = null;
-    if (chosen.includes("site.publish")) {
-      try {
-        sitePublish = await issueSiteDelegation(app, incrementorPub,
-          sdkGrantExpiry(app, "site.publish") ||
-            Date.now() + chosenDays * 86400000);
-      } catch (e) {
-        if (e.message !== "unlock-required") throw e;
-        // Consent and grants are already saved; unlock (passkey,
-        // passphrase, or recovery code) resumes here without
-        // re-asking, same as the KEY_ADD custody wait.
-        log("unlock to finish allowing site publishing for " + app);
-        window.__sdkRetry = () => handleSdkReq();
-        siteUnlockWait = true;
-        sdkStage = "passkey";
-        showPanel("stepStart"); showStep();
-        // A passkey without PRF cannot open the bundle; the
-        // recovery code and passphrase paths must stay reachable
-        // here or the consent the user just gave dead-ends.
-        $("otherWays").style.display = "";
-        $("otherWays").open = true;
-        sdkReady();
-        return;
-      }
-    }
-    siteUnlockWait = false;
     if (pendingSdkProfile) {
       // Write the user-chosen profile with the signer just issued
       // (profile.update was locked in consent for exactly this).
@@ -3655,7 +3116,6 @@ async function handleSdkReqInner() {
       displayName: profile.display || null, pfp: profile.pfp || null,
       url: profile.url || null, handle: profile.twitter || null,
       verified: xProofVerified(session.fid, profile.twitter), app, appSigner: appSignerMeta(appSigner),
-      sitePublish: sitePublish || undefined,
       pendingResult: await runPending(appSigner),
       sealedAppSigner: await sealAppSigner(appSigner, app, sdkReq.vaultPub) });
   }
@@ -3852,13 +3312,10 @@ function showStep() {
   $("seedPhraseDoor").style.display = seedDoor ? "" : "none";
   $("seedPhraseDoorNote").style.display = seedDoor ? "" : "none";
   // BYO wallet signer is app-local by design: the door only exists
-  // in an app sign-in request, never top-level account management,
-  // and never for site.publish (wallet cannot approve site keys).
+  // in an app sign-in request, never top-level account management.
   const walletEligible = !creating && !pairingRecovery &&
     sdkStage !== "passkey" && sdkReq &&
-    sdkReq.type === "identity.read" &&
-    !(Array.isArray(sdkReq.scopes) &&
-      sdkReq.scopes.includes("site.publish"));
+    sdkReq.type === "identity.read";
   walletEligibleNow = !!walletEligible;
   const walletDoor = walletEligible && stage === "stepStart" &&
     !$("otherWays").open;
@@ -4016,9 +3473,7 @@ function showStep() {
      stage === "stepPairing" || stage === "stepPairDone" ||
      stage === "stepAdopt" ||
      stage === "stepFullAccess") ? "none" : "";
-  $("statusLine").textContent = siteUnlockWait
-    ? "Unlock your account to finish. Your permission is already saved."
-    : !session ? ""
+  $("statusLine").textContent = !session ? ""
     : !session.fid ? "Keys ready. One step left: register."
     : "Signed in as " + accountName({ fid: session.fid }) +
       " · FID " + session.fid;
@@ -4030,9 +3485,9 @@ let profileSettingsLoaded = null; // {fid, display, pfp}
 let profileSettingsDirty = false;
 let ftueProfileDirty = false;
 let settingsInitialsChoice = false;
-// Profile-before-site is a hard FTUE constraint: a display name and
-// an explicit picture choice (picture URL or initials) must exist
-// before a starter site can be created. A picture on the node is
+// Profile gate: a display name and an explicit picture choice
+// (picture URL or initials) must exist before app consent finishes.
+// A picture on the node is
 // proof of choice; initials are remembered per FID on this device.
 function profileChoice(fid) {
   if (!fid) return null;
@@ -4067,7 +3522,7 @@ function currentProfile() {
       pfp: cached.pfp || "", url: cached.url || "" } : null;
   }
   // A just-saved local profile can beat a lagging node read when
-  // entering Settings. Site creation must use the name user chose.
+  // entering Settings. Settings must use the name user chose.
   const choice = session && session.fid ? profileChoice(session.fid) : null;
   return profile && choice && choice.display
     ? { ...profile, display: choice.display } : profile;
@@ -4113,18 +3568,6 @@ function validateFtueProfile() {
   $("profile").disabled = !ok;
   return ok;
 }
-async function requireProfileForSite() {
-  if (profileCompleteNow()) return true;
-  await refreshProfile();
-  if (profileCompleteNow()) return true;
-  syncFtueProfile(currentProfile());
-  showPanel("stepProfile");
-  $("ftueProfileNote").textContent =
-    "Finish your profile first. Your site will use this name and picture choice.";
-  $("displayName").focus();
-  return false;
-}
-
 function renderPairDone() {
   if (!session || !session.fid) return;
   const guest = isGuestSession();
@@ -4142,14 +3585,14 @@ function renderPairDone() {
     const words = scopeWordsFor(session.guestScopes);
     (words.length ? words : ["Sign for your Hypersnap ID"])
       .forEach(w => add(can, w));
-    ["Encrypted backup", "Passkey for this device", "Site key",
+    ["Encrypted backup", "Passkey for this device",
      "Custody and recovery changes"].forEach(w => add(cannot, w));
     $("pairPasskeyNote").textContent =
       "Nothing else moved to this device, and no backup is needed " +
       "here. Add full access only if this is your device and you " +
       "want it to unlock your account.";
   } else {
-    ["Encrypted backup unlocked", "Profile, site, and backup settings",
+    ["Encrypted backup unlocked", "Profile and backup settings",
      "Permissions and recovery"].forEach(w => add(can, w));
     add(cannot, hasPasskeyForSession()
       ? "Nothing required is missing"
@@ -4168,14 +3611,13 @@ function renderAccessState() {
     if (guest) $("guestAccessText").textContent =
       "Signed in as " + accountName({ fid: session.fid }) +
       " with a guest pass" + guestUntilText() +
-      ". Your encrypted backup, passkey, and site key are not on " +
+      ". Your encrypted backup and passkey are not on " +
       "this device, and no backup is needed here.";
   }
   if ($("settingsXDetails")) $("settingsXDetails").style.display = guest ? "none" : "";
   if ($("menuVerify") && guest) $("menuVerify").style.display = "none";
   if (!guest && typeof renderXSettings === "function") renderXSettings(lastXHandle);
   if (guest) {
-    $("siteBox").style.display = "none";
     $("backupReminder").style.display = "none";
   }
   const signed = $("settingsSignedIn");
@@ -4194,14 +3636,9 @@ function renderAccessState() {
   if ($("settingsSaveBackup"))
     $("settingsSaveBackup").style.display = guest ? "none" : "";
   if (guest) {
-    for (const id of ["settingsPublishSite", "settingsSiteSetup", "settingsOpenComposer",
-        "settingsSiteUnlock", "settingsSetProfileUrl", "settingsSiteAdvanced",
-        "showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
+    for (const id of ["showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
         "settingsRecoveryAdvanced", "exportKeys"])
       if ($(id)) $(id).style.display = "none";
-    $("settingsSiteNote").textContent =
-      "Your site key is not on this device. Add full access to manage your site here.";
-    $("settingsSiteNote").style.display = "";
     $("settingsBackupIntro").textContent =
       "No backup is needed here: your encrypted backup is not on this device. Make this your device to unlock it here, create a passkey, and save your backup.";
     $("settingsBackupNote").textContent = "";
@@ -4342,9 +3779,7 @@ function validPfpUrl(value) {
   return null;
 }
 // Profile link: Hypersnap USER_DATA_TYPE_URL (5), the FID phone-book
-// pointer. Resolver-agnostic https URL: Croptop/IPFS site today,
-// QNS or any host later, no storage migration. See
-// docs/site-resolver.md.
+// pointer. Any https URL the user chooses.
 function validProfileUrl(value) {
   if (!value) return null;
   if (value.length > 256) return "Profile link is too long.";
@@ -4359,9 +3794,7 @@ function displayProfileUrl(url) {
   try {
     const u = new URL(url);
     if (u.hostname.length > 32) {
-      const suffix = u.hostname.endsWith(".crop.top") ? ".crop.top" : "";
-      const host = suffix ? u.hostname.slice(0, -suffix.length) : u.hostname;
-      return host.slice(0, 10) + "…" + host.slice(-6) + suffix + u.pathname;
+      return u.hostname.slice(0, 10) + "…" + u.hostname.slice(-6) + u.pathname;
     }
   } catch (e) {}
   return url;
@@ -4505,7 +3938,6 @@ async function saveProfileSettings() {
       log("profile settings saved " + label);
       await sleep(1100);
     }
-    if (fields.some(f => f[0] === 5)) profileLinkNote = "";
     profileSettingsLoaded = { fid: session.fid, display: name, pfp, url };
     profileSettingsDirty = false;
     if (pfp) markProfileComplete(name, "url");
@@ -4520,7 +3952,7 @@ async function saveProfileSettings() {
     updateProfilePreview();
     note.textContent = profileDone
       ? "Profile saved. Apps may take a moment to show it."
-      : "Profile saved. Choose a picture or initials before creating your site.";
+      : "Profile saved. Choose a picture or initials to finish your profile.";
     const msg = { type: "hyperpass-profile-updated", fid: session.fid,
       displayName: name, pfp: pfp || null, url: url || null };
     try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
@@ -4541,93 +3973,10 @@ async function saveProfileSettings() {
       note.textContent = verified
         ? "Profile link saved and verified on Hypersnap."
         : "Profile link saved. Apps may take a moment to show it.";
-      renderSettingsSite();
     }
   } catch (e) {
     fail("Profile could not be saved: " + String(e.message || e).slice(0, 160));
   } finally { btn.disabled = false; }
-}
-// Default profile link is your own site. FTUE starter publish sets
-// USER_DATA_TYPE_URL to the k51 site automatically when the profile
-// link is empty, so apps can find the site from the FID. An existing
-// link is an explicit choice and is never overwritten automatically;
-// the one-tap Site button (force) is how the user changes it, and
-// the Profile editor accepts any https link later.
-async function writeProfileUrl(url, say) {
-  if (!session || !session.fid) throw new Error("unlock your account first");
-  let signerOk = !!(session.signerSeed && session.signerPub &&
-      session.deviceSignerLive !== false);
-  if (signerOk) {
-    try {
-      const live = (await readSigners(session.fid)).signers || [];
-      const mine = live.find(x => x.key === A.hex(session.signerPub));
-      signerOk = !!mine && (!mine.expiresAt || mine.expiresAt * 1000 > Date.now()) &&
-        (!mine.scopes || mine.scopes.includes(11));
-    } catch (e) { /* read failed: the submit decides */ }
-  }
-  if (!signerOk) {
-    if (!session.custodyPriv)
-      throw new Error("this device's permission to edit your profile " +
-        "has expired; save your profile once to renew it");
-    await ensureDeviceSigner(session, { say });
-    if (!session.signerSeed || !session.signerPub ||
-        session.deviceSignerLive === false)
-      throw new Error("this device could not renew its profile permission yet");
-  }
-  if (say) say("Setting your profile link to your site…");
-  await submitWithRateWait((await H.buildUserData({ network: NETWORK,
-    signerSeed: session.signerSeed, signerPub: session.signerPub,
-    fid: BigInt(session.fid), userDataType: 5, value: url })).message,
-    secs => { if (say) say("The network allows one update per minute. " +
-      "Waiting " + secs + " seconds, then setting your profile link… " +
-      "Keep this page open."); });
-  log("profile link set to site " + url);
-  if (profileSettingsLoaded &&
-      String(profileSettingsLoaded.fid) === String(session.fid))
-    profileSettingsLoaded = { ...profileSettingsLoaded, url };
-  const cached = cachedProfile(session.fid) || {};
-  rememberProfile(session.fid, { ...cached, url });
-  $("settingsProfileUrlInput").value = url;
-  updateProfilePreview();
-  const profile = currentProfile() || {};
-  const msg = { type: "hyperpass-profile-updated", fid: session.fid,
-    displayName: profile.display || null, pfp: profile.pfp || null, url };
-  try { if (window.parent !== window) window.parent.postMessage(msg, "*"); } catch (e) {}
-  try { if (window.opener) window.opener.postMessage(msg, "*"); } catch (e) {}
-  try { window.postMessage(msg, location.origin); } catch (e) {}
-  // Node readback: poll briefly, never clobber cache with a lagging read.
-  for (let i = 0; i < 4; i++) {
-    await sleep(700);
-    try {
-      const r = await nodeProfile(session.fid);
-      if (((r.profile && r.profile.url) || "") === url) return true;
-    } catch (e) {}
-  }
-  return false;
-}
-async function syncProfileLinkToSite(name, say, opts) {
-  const url = siteLinkUrl(name);
-  const force = !!(opts && opts.force);
-  // The node is the source of truth before any overwrite: a link set
-  // from another app/device must survive automatic FTUE sync.
-  let existing = currentProfile() ? currentProfile().url : undefined;
-  try {
-    const r = await nodeProfile(session.fid);
-    existing = (r.profile && r.profile.url) || "";
-    const cached = cachedProfile(session.fid) || {};
-    rememberProfile(session.fid, { ...cached, ...r.profile,
-      url: existing || null });
-    if (profileSettingsLoaded &&
-        String(profileSettingsLoaded.fid) === String(session.fid) &&
-        !profileSettingsDirty)
-      profileSettingsLoaded = { ...profileSettingsLoaded, url: existing };
-  } catch (e) { /* fall back to local profile state */ }
-  if (existing === url) return { status: "already", url };
-  if (existing && !force) return { status: "preserved", url, existing };
-  if (existing === undefined && !force)
-    return { status: "unknown", url };
-  const verified = await writeProfileUrl(url, say);
-  return { status: "set", url, verified };
 }
 // X storage, accurately: verification writes the lowercase handle
 // to Hypersnap UserData TWITTER (type 8) and posts a link cast with
@@ -4676,606 +4025,7 @@ async function refreshProfile() {
   showStep();
   applyPendingCast();
 }
-// Site address, derived from the unlocked bundle entropy. Shown
-// only on the account home, never in an app consent flow. The
-// pointer starts unpublished; one tap signs a record to the generic
-// hello page, and apps can later move it to a real site.
-const SITE_HELLO_CID = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
-const SITE_HELLO_CID_LEGACY = "bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
-function isHelloRecord() {
-  return siteRecord && (siteRecord.value === "/ipfs/" + SITE_HELLO_CID ||
-    siteRecord.value === "/ipfs/" + SITE_HELLO_CID_LEGACY);
-}
-function isLegacyHelloRecord() {
-  return siteRecord && siteRecord.value === "/ipfs/" + SITE_HELLO_CID_LEGACY &&
-    SITE_HELLO_CID !== SITE_HELLO_CID_LEGACY;
-}
 let pairingReq = null;
-let siteNameFor = null, siteRecord = null, siteRecordError = false;
-// Last profile-link sync result, appended by site renders so an
-// async host-bound re-render cannot erase it.
-let profileLinkNote = "";
-// Live host-bound signal, memory only: bound=true means the site
-// was published from Croptop (ML-DSA co-signer). Derived per
-// render from /api/host-keys, never stored, never sent anywhere.
-let siteHostBoundFor = null, siteHostBound = null;
-const LEGACY_SITE_LABEL = "hyperpass/site/ipns/legacy-custody/v1/0";
-function cachedSiteName() {
-  if (!session) return null;
-  if (session.siteName) return session.siteName;
-  const rec = load();
-  if (rec && rec.custody === session.custody && rec.siteName) return rec.siteName;
-  const known = knownAccounts().find(a => a.custody === session.custody);
-  return known && known.siteName || null;
-}
-function siteDerivation() {
-  const rec = load();
-  return (session && session.siteDerivation) ||
-    (rec && session && rec.custody === session.custody && rec.siteDerivation) || null;
-}
-function siteMaterial() {
-  if (!session) return null;
-  // Imported seed-phrase accounts carry a separate random site
-  // seed sealed in the encrypted backup. The phrase controls
-  // custody only; it must not silently control the site too.
-  if (session.siteSeed) return { material: session.siteSeed, label: null,
-    derivation: "site-seed-v1" };
-  if (session.entropy) return { material: session.entropy, label: null,
-    derivation: "entropy-v1" };
-  if (session.custodyPriv && siteDerivation() === "custody-legacy-v1")
-    return { material: session.custodyPriv, label: LEGACY_SITE_LABEL,
-      derivation: "custody-legacy-v1" };
-  return null;
-}
-// Site-cousin migration source for the generic app-key approve
-// panel. The site cousin owns the payload format; the generic
-// panel copies the bytes into the requested app namespace/item
-// with explicit consent and never learns what they mean. The
-// payload is the desktop-adopt shape, JSON {name, pem}: a raw
-// derived seed was a mismatch for adopt consumers that parse
-// {name, pem}, and the name lets the receiver verify the key
-// controls the site it claims before adopting.
-function vaultItemCandidates() {
-  if (!session) return [];
-  const out = [];
-  if (session.siteSeed) out.push({ material: session.siteSeed,
-    label: null, derivation: "site-seed-v1" });
-  if (session.entropy) out.push({ material: session.entropy,
-    label: null, derivation: "entropy-v1" });
-  // Legacy bundle (no entropy, no site seed): the site branch
-  // derives from custody under its own label. The derivation flag
-  // may never have been persisted (site set up before it was
-  // cached, or this browser only knows the public site address),
-  // so a known site address also makes custody a candidate; the
-  // derived name must match that address before anything is
-  // offered, so a wrong branch can never seal the wrong key.
-  if (session.custodyPriv &&
-      (siteDerivation() === "custody-legacy-v1" || cachedSiteName()))
-    out.push({ material: session.custodyPriv,
-      label: LEGACY_SITE_LABEL, derivation: "custody-legacy-v1" });
-  return out;
-}
-// Detect the existing site vault item across account shapes:
-// site-seed, entropy, and legacy-custody derivations. When the
-// account's site address is known, only a candidate deriving
-// exactly that address counts; a site whose key is not in this
-// vault (adopted elsewhere) detects as none, never as a
-// different key. Returns {name, derivation} or null.
-async function existingVaultItemInfo() {
-  const cached = cachedSiteName();
-  const { deriveSiteName } = await import("./site-key.js");
-  for (const cand of vaultItemCandidates()) {
-    const { ipnsName } = await deriveSiteName(cand.material, 0,
-      { label: cand.label });
-    if (cached && ipnsName !== cached) continue;
-    if (!cached && cand.derivation === "custody-legacy-v1" &&
-        siteDerivation() !== "custody-legacy-v1") continue;
-    // Heal the cached name/derivation so later surfaces (and the
-    // relay record) carry the shape that actually matched.
-    cacheSiteName(ipnsName, cand.derivation);
-    return { name: ipnsName, derivation: cand.derivation };
-  }
-  return null;
-}
-async function existingVaultItemBytes() {
-  const info = await existingVaultItemInfo();
-  if (!info) return null;
-  const cand = vaultItemCandidates().find(
-    c => c.derivation === info.derivation);
-  if (!cand) return null;
-  const { exportSiteKeyPem, parseSiteKeyPem } =
-    await import("./site-key.js");
-  const pem = await exportSiteKeyPem(cand.material, 0,
-    { label: cand.label });
-  const parsed = await parseSiteKeyPem(pem);
-  if (parsed.ipnsName !== info.name)
-    throw new Error("existing vault item does not match your site");
-  return { name: info.name, label: info.name,
-    bytes: A.enc.encode(JSON.stringify({ name: info.name, pem })) };
-}
-function cacheSiteName(name, derivation) {
-  if (!session || !name) return;
-  session.siteName = name;
-  if (derivation) session.siteDerivation = derivation;
-  const rec = load();
-  if (rec && rec.custody === session.custody &&
-      (rec.siteName !== name || (derivation && rec.siteDerivation !== derivation))) {
-    rec.siteName = name;
-    if (derivation) rec.siteDerivation = derivation;
-    save(rec); uploadBundle(rec);
-  }
-}
-function renderSiteState() {
-  const note = $("siteNote"), publish = $("publishSite"), open = $("openSite");
-  const display = currentProfile()?.display;
-  $("siteBoxTitle").textContent = display || "Site";
-  if (!siteRecord) {
-    note.textContent = profileCompleteNow()
-      ? "Create a page to share."
-      : "Finish your profile first; your site will use that name.";
-    publish.textContent = profileCompleteNow()
-      ? "Create my site" : "Complete profile first";
-    publish.style.display = ""; open.style.display = "none";
-  } else if (isHelloRecord()) {
-    note.textContent = "Your site is live.";
-    publish.textContent = profileCompleteNow()
-      ? "Update my site" : "Complete profile first";
-    publish.style.display = "";
-    open.style.display = "";
-  } else {
-    note.textContent = "Your site is live.";
-    publish.style.display = "none"; open.style.display = "";
-  }
-  if (siteRecord && profileLinkNote) note.textContent += profileLinkNote;
-  renderSettingsSite();
-}
-// Settings site row: same state as the account-home site box,
-// friendlier face. Published = tappable Croptop link + copy.
-// Unpublished = derived address + honest state + publish action,
-// never a link that pretends to be live.
-function siteLinkUrl(name) { return "https://" + name + ".crop.top/"; }
-function truncSiteName(name) {
-  return name.length > 18 ? name.slice(0, 10) + "…" + name.slice(-6) : name;
-}
-// Adopted state, honestly: we cannot know definitively whether
-// Site import into another app finished. Signals only: user confirms,
-// or the site record sequence/CID moved beyond the starter we
-// published. Labels say exactly that, never "Adopted" as proven
-// fact from sequence/CID alone. Persisted per FID + site address.
-function siteStateKey(name) {
-  return (session && session.fid || "") + "|" + name;
-}
-function loadSiteState(name) {
-  try {
-    const st = (JSON.parse(localStorage.getItem("hp-site-state") || "{}"))
-      [siteStateKey(name)] || {};
-    // Privacy minimization: only local user-action timestamps are
-    // kept (marked adopted, site key saved). Starter CID/sequence
-    // baselines from older builds are dropped, not read: updated
-    // state is derived live from the host/record instead, and no
-    // other-app info is stored server-side.
-    delete st.starterCid; delete st.starterSequence;
-    return st;
-  } catch (e) { return {}; }
-}
-function saveSiteState(name, patch) {
-  const all = (() => { try {
-    return JSON.parse(localStorage.getItem("hp-site-state") || "{}");
-  } catch (e) { return {}; } })();
-  const next = { ...(all[siteStateKey(name)] || {}), ...patch };
-  all[siteStateKey(name)] = next;
-  try { localStorage.setItem("hp-site-state", JSON.stringify(all)); }
-  catch (e) {}
-  return next;
-}
-function siteRecordCid() {
-  return siteRecord && siteRecord.value
-    ? String(siteRecord.value).replace(/^\/ipfs\//, "") : null;
-}
-function siteSignals(name) {
-  const st = loadSiteState(name);
-  // Derived live, not stored: host says bound (published from
-  // Croptop), or the public record no longer points at the hello
-  // starter and the user already saved the site key. Sequence/CID
-  // come from the signed public record read this render.
-  const updated = !!(siteRecord &&
-    ((siteHostBoundFor === name && siteHostBound === true) ||
-     (!isHelloRecord() && st.siteKeySavedAt &&
-      (siteRecord.sequence || 0) > 1)));
-  const rec = load();
-  const backupDone = !!(st.siteKeySavedAt ||
-    (rec && (backupComplete(rec) || backupState(rec).pemDone)));
-  const marked = !!st.markedAdoptedAt;
-  return { marked, updated, backupDone,
-    hidePrimary: marked || updated || backupDone };
-}
-function renderSettingsSite() {
-  const link = $("settingsSiteLink"), plain = $("settingsSiteAddrPlain"),
-    note = $("settingsSiteNote"), publish = $("settingsPublishSite"),
-    details = $("settingsSiteDetails"),
-    summaryMeta = $("settingsSiteSummaryMeta");
-  if (!link) return;
-  const name = $("siteName").value;
-  const derived = name && name.startsWith("k51");
-  // Completed setup disappears: published site + profile URL
-  // pointing at it collapses to a quiet Site summary. Anything
-  // still needing action stays open. Only auto-toggle on the
-  // state change, and never slam shut mid-interaction.
-  const setComplete = (complete, meta) => {
-    if (summaryMeta) summaryMeta.textContent = meta || "";
-    if (!details) return;
-    // Social-first: never auto-open site setup. Collapse
-    // only on transition to complete; if user reopens existing
-    // site, renders must not slam it shut.
-    if (details.dataset.complete !== String(!!complete)) {
-      details.dataset.complete = String(!!complete);
-      if (complete) details.open = false;
-    }
-  };
-  link.style.display = "none"; plain.style.display = "none";
-  publish.style.display = "none";
-  $("settingsOpenComposer").style.display = "none";
-  $("settingsSiteState").style.display = "none";
-  $("settingsSetProfileUrl").style.display = "none";
-  note.style.display = "";
-  if (!session) {
-    setComplete(false, "");
-    note.textContent = "Unlock to create or edit your site.";
-    return;
-  }
-  $("settingsSiteSetup").style.display = "none";
-  $("settingsSiteUnlock").style.display = "none";
-  if (!derived) {
-    setComplete(false, "");
-    if (session.entropyKnown && !session.entropy && !siteDerivation()) {
-      note.textContent = "Create a page to share.";
-      $("settingsSiteSetup").style.display = "";
-    } else {
-      note.textContent = "Unlock to create or edit your site.";
-      $("settingsSiteUnlock").style.display = "";
-    }
-    renderSettingsBackupRow();
-    return;
-  }
-  renderSettingsBackupRow();
-  if (siteRecordError) {
-    setComplete(false, "");
-    plain.textContent = truncSiteName(name); plain.style.display = "block";
-    note.textContent = "Could not check whether your site is published.";
-    return;
-  }
-  if (!siteRecord) {
-    setComplete(false, "");
-    plain.style.display = "none";
-    note.textContent = profileCompleteNow()
-      ? "Create a page to share."
-      : "Finish your profile first; your site will use that name.";
-    publish.textContent = profileCompleteNow()
-      ? "Create my site" : "Complete profile first";
-    publish.style.display = "";
-    return;
-  }
-  const display = currentProfile()?.display;
-  $("settingsSiteTitle").textContent = display || "Site";
-  $("settingsSiteAddr").textContent = truncSiteName(name);
-  link.href = siteLinkUrl(name); link.style.display = "flex";
-  $("settingsOpenComposer").style.display = "";
-  // Derive adopted/updated live from the host, memory only.
-  if (siteHostBoundFor !== name) {
-    siteHostBoundFor = name; siteHostBound = null;
-    relay("/api/host-keys/" + name)
-      .then(h => { if (siteHostBoundFor === name) {
-        siteHostBound = !!(h && h.bound); renderSettingsSite(); } })
-      .catch(() => { if (siteHostBoundFor === name) siteHostBound = false; });
-  }
-  const sig = siteSignals(name);
-  const stateEl = $("settingsSiteState");
-  stateEl.textContent = sig.marked ? "You marked adopted"
-    : sig.updated ? "Site updated since starter" : "";
-  const profileUrl = currentProfile()?.url || "";
-  const profileUrlSet = profileUrl === siteLinkUrl(name);
-  setComplete(profileUrlSet,
-    [display, truncSiteName(name)].filter(Boolean).join(" · "));
-  stateEl.style.display =
-    stateEl.textContent && !profileUrlSet ? "" : "none";
-  $("settingsSetProfileUrl").style.display = profileUrlSet ? "none" : "";
-  if (profileUrlSet) profileLinkNote = "";
-  note.textContent = profileUrlSet ? ""
-    : profileLinkNote ? profileLinkNote.trim()
-    : profileUrl ? "Your profile link points elsewhere."
-    : isHelloRecord() && !sig.updated && !sig.marked
-    ? "Your site is live."
-    : "";
-  note.style.display = note.textContent ? "" : "none";
-  if (isHelloRecord() && !sig.updated && !sig.marked) {
-    publish.textContent = profileCompleteNow()
-      ? "Update my site" : "Complete profile first";
-    publish.style.display = "";
-  }
-  // The site row itself is the open action. No separate Copy
-  // button; Backup collapses after backup/adopted signals.
-  renderSettingsBackupRow();
-}
-async function renderSiteName() {
-  const box = $("siteBox"), input = $("siteName"),
-    note = $("siteNote"), copy = $("copySiteName");
-  if (!session) {
-    box.style.display = "none"; input.value = ""; siteNameFor = null;
-    siteRecord = null; siteRecordError = false;
-    renderSettingsSite();
-    return;
-  }
-  box.style.display = "none"; // Social-first: site lives in Settings, never account home.
-  const mat = siteMaterial();
-  if (!mat) {
-    const cached = cachedSiteName();
-    if (cached) {
-      // Public address is cached in the account record: a restored
-      // signer-only session shows it, published or not. Publishing
-      // and PEM export re-confirm with the passkey first.
-      if (siteNameFor !== cached) {
-        siteNameFor = cached; input.value = cached; copy.disabled = false;
-        try { const rec = await relay("/api/site-record/" + cached);
-          siteRecord = rec && rec.published === false ? null : rec;
-          siteRecordError = false; }
-        catch (e) { siteRecord = null;
-          siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
-      }
-      renderSiteState();
-      return;
-    }
-    input.value = ""; copy.disabled = true;
-    $("publishSite").style.display = "none";
-    $("openSite").style.display = "none";
-    note.textContent = "Create a page to share.";
-    renderSettingsSite();
-    return;
-  }
-  const entropy = mat.material;
-  if (siteNameFor === entropy && input.value) { renderSettingsSite(); return; }
-  input.value = "Deriving…"; copy.disabled = true;
-  note.textContent = "Made from your account keys.";
-  try {
-    const { deriveSiteName } = await import("./site-key.js");
-    const { ipnsName } = await deriveSiteName(entropy, 0, { label: mat.label });
-    if (!session || siteMaterial()?.material !== entropy) return;
-    cacheSiteName(ipnsName, mat.derivation);
-    siteNameFor = entropy;
-    input.value = ipnsName; copy.disabled = false;
-    try { const rec = await relay("/api/site-record/" + ipnsName);
-      siteRecord = rec && rec.published === false ? null : rec;
-      siteRecordError = false; }
-    catch (e) { siteRecord = null;
-      // 404 = honestly unpublished; anything else = unknown.
-      siteRecordError = !/not published|relay 404/.test(String(e.message || e)); }
-    if (!session || siteMaterial()?.material !== entropy) return;
-    renderSiteState();
-  } catch (e) {
-    if (!session || siteMaterial()?.material !== entropy) return;
-    input.value = "";
-    note.textContent = "Could not derive your site address: " + e.message;
-    renderSettingsSite();
-  }
-}
-async function publishHelloSite() {
-  const btn = $("publishSite"), note = $("siteNote");
-  if (!session) return;
-  if (!(await requireProfileForSite())) return;
-  if (!siteMaterial() && !(await requireCustody())) return;
-  const mat = siteMaterial();
-  if (!mat) { note.textContent = "Set up your site key in Settings first."; return; }
-  const settingsBtn = $("settingsPublishSite");
-  btn.disabled = true; settingsBtn.disabled = true;
-  const startedAt = Date.now();
-  let phaseText = "Creating your site…";
-  const renderProgress = () => {
-    const secs = Math.round((Date.now() - startedAt) / 1000);
-    const label = "Publishing… " + secs + "s";
-    for (const b of [btn, settingsBtn]) {
-      b.innerHTML = '<span class="spinner" aria-hidden="true"></span>' + label;
-      b.setAttribute("aria-busy", "true");
-    }
-    note.textContent = phaseText + " (" + secs + "s)";
-    $("settingsSiteNote").textContent = note.textContent;
-  };
-  const say = t => { phaseText = t; renderProgress(); };
-  const ticker = setInterval(renderProgress, 1000);
-  let publishFailed = false, publishFinalNote = "";
-  profileLinkNote = "";
-  say(phaseText);
-  try {
-    const { deriveSiteKey, signIpnsRecord, ipnsRecordEnvelope } =
-      await import("./site-key.js");
-    const starter = await import("./site-starter.js");
-    const key = await deriveSiteKey(mat.material, 0, { label: mat.label });
-    cacheSiteName(key.ipnsName, mat.derivation);
-    // Per-user render: planet ipns = derived k51, fresh stable site
-    // id, display name, owner FID/app template settings, welcome post.
-    say("Loading your site…");
-    const manifest = await (await fetch("./site-starter/manifest.json")).json();
-    const bundle = new Map();
-    await Promise.all(manifest.files.map(async path => {
-      let r = await fetch("./site-starter/" + path);
-      if (!r.ok) r = await fetch("https://" + starter.STARTER_SOURCE_CID +
-        ".crop.top/" + path);
-      if (!r.ok) throw new Error("starter file missing: " + path);
-      bundle.set(path, new Uint8Array(await r.arrayBuffer()));
-    }));
-    say("Preparing your site…");
-    const display = currentProfile()?.display || "";
-    if (!display) throw new Error("finish your profile before creating your site");
-    const rendered = await starter.renderStarter(bundle, {
-      ipnsName: key.ipnsName, fid: session.fid, displayName: display });
-    // A site already published from Croptop carries identity files
-    // (.well-known/croptop/binding.cbor) and the host is bound to
-    // them: a push without the binding is refused 403 "bad
-    // signature". Preserve them byte for byte, or stop before the
-    // record moves to a folder the host will not serve.
-    say("Checking your site address…");
-    let host = null;
-    try { host = await relay("/api/host-keys/" + key.ipnsName); }
-    catch (e) { /* host check unreachable; identity fetch decides */ }
-    // Fresh site: host says not found / not bound, so there are no
-    // identity files to preserve. Do not fetch them: crop.top's
-    // 404 has no CORS header, so the browser logs a console error
-    // for an expected absence. Only a bound site (or an unreachable
-    // host check) needs the fetch.
-    const identityPaths = host && !host.bound ? [] :
-      [".well-known/croptop/binding.cbor",
-       ".well-known/croptop/succession.cbor"];
-    for (const path of identityPaths) {
-      try {
-        const r = await fetch("https://" + key.ipnsName + ".crop.top/" +
-          path, { cache: "no-store" });
-        if (r.ok)
-          rendered.files.set(path, new Uint8Array(await r.arrayBuffer()));
-        else if (host && host.bound && path.endsWith("binding.cbor"))
-          throw new Error("your site already carries a Croptop " +
-            "identity file that could not be loaded, so the starter " +
-            "page was not published over it. Publish from Croptop " +
-            "or the site composer instead.");
-      } catch (e) {
-        if (host && host.bound && path.endsWith("binding.cbor") &&
-            !rendered.files.has(path)) throw e;
-      }
-    }
-    say("Signing your site…");
-    const { cid, root } = await starter.unixfsFolderCid(rendered.files);
-    // Sequence must beat both our stored record and the host head.
-    let sequence = (siteRecord ? siteRecord.sequence : 0) + 1;
-    if (host && host.sequence >= sequence) sequence = host.sequence + 1;
-    const validity = new Date(Date.now() + 30 * 86400e3)
-      .toISOString().replace(/\.\d{3}Z$/, ".000000000Z");
-    // Bound host: Ed25519 alone is refused 403. Co-sign with the
-    // ML-DSA key when we hold the matching one; otherwise stop
-    // plainly before the record moves.
-    const binding = rendered.files.get(
-      ".well-known/croptop/binding.cbor") || null;
-    let boundHeaders = {}, envelope = null;
-    if (host && host.bound) {
-      if (!binding) throw new Error("your site is bound in Croptop " +
-        "and its identity file could not be loaded, so the starter " +
-        "page was not published over it.");
-      const B = await import("./site-bound.js");
-      const { ml_dsa65 } = await import("./ml-dsa65.js");
-      const parsed = await B.verifyBinding(binding, ml_dsa65);
-      const bound = await boundMlDsaSeed();
-      const mlKey = bound && ml_dsa65.keygen(bound.mlDsaSeed);
-      if (!parsed || !mlKey || B.bytesToHex(mlKey.publicKey) !==
-          B.bytesToHex(parsed.mlDsaPublicKey)) {
-        if (bound && bound.mlDsaSeed) bound.mlDsaSeed.fill(0);
-        throw new Error("This site was published from Croptop and " +
-          "is bound to a second key Hyperpass does not hold yet. " +
-          "Import your full site key backup in Settings under " +
-          "Backup, or publish from Croptop or the composer.");
-      }
-      try {
-        const time = Math.floor(Date.now() / 1000);
-        const { edSig, mlSig } = await B.signBoundPush({
-          siteKey: key, mlDsa65: ml_dsa65,
-          mlDsaSecretKey: mlKey.secretKey, binding,
-          ipns: key.ipnsName, cid, sequence, time });
-        envelope = await B.signBoundRecord({
-          siteKey: key, mlDsa65: ml_dsa65,
-          mlDsaSecretKey: mlKey.secretKey, ipns: key.ipnsName, cid,
-          sequence, validity });
-        const b64 = b => { let bin = "";
-          for (let i = 0; i < b.length; i += 0x8000)
-            bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
-          return btoa(bin); };
-        boundHeaders = { "X-Site-Time": String(time),
-          "X-Site-Sig": b64(edSig),
-          "X-Site-Binding": b64(binding),
-          "X-Site-Sig-MLDSA": b64(mlSig) };
-      } finally { bound.mlDsaSeed.fill(0); }
-    }
-    if (!envelope) {
-      const record = await signIpnsRecord(key, {
-        value: "/ipfs/" + cid, validity, sequence,
-        ttlNs: 300_000_000_000 });
-      envelope = ipnsRecordEnvelope(record);
-    }
-    let recordBin = "";
-    for (let i = 0; i < envelope.length; i += 0x8000)
-      recordBin += String.fromCharCode(...envelope.subarray(i, i + 0x8000));
-    const recordB64 = btoa(recordBin);
-    // Host push signed for crop.top (the host verifies against its
-    // own hostname; signing another domain is the old 403). Relayed
-    // through our Worker because crop.top sends no CORS headers.
-    let hostNote = "";
-    say("Sending your site files…");
-    try {
-      const time = Math.floor(Date.now() / 1000);
-      const sig = new Uint8Array(await crypto.subtle.sign(
-        { name: "Ed25519" }, key.privateKey,
-        starter.hostPushMessage("crop.top", key.ipnsName, cid, sequence, time)));
-      const form = new FormData();
-      for (const [path, bytes] of rendered.files)
-        form.append("file:" + path, new Blob([bytes]), path.split("/").pop());
-      form.append("block:" + cid, new Blob([root.block]), cid);
-      await relay("/api/site-push", { method: "POST", body: form, headers: {
-        "X-Site-Ipns": key.ipnsName, "X-Site-Cid": cid,
-        "X-Site-Seq": String(sequence), "X-Site-Time": String(time),
-        "X-Site-Sig": btoa(String.fromCharCode(...sig)),
-        "X-Site-Record": recordB64, ...boundHeaders } });
-    } catch (e) {
-      hostNote = " Host storage refused (" + e.message + "); the link " +
-        "is published but may be slow until you adopt the site in Croptop.";
-    }
-    say("Publishing your site link…");
-    siteRecord = await relay("/api/site-record", { method: "POST",
-      body: JSON.stringify({ name: key.ipnsName, record: recordB64 }) });
-    // Default profile link: point the FID at the new site unless the
-    // user already chose a different link. Never fail the publish
-    // over the profile write; the one-tap Site button can redo it.
-    let linkNote = "";
-    try {
-      say("Setting your profile link to your site…");
-      const link = await syncProfileLinkToSite(key.ipnsName, say);
-      linkNote = link.status === "set"
-        ? (link.verified
-          ? " Profile link set to your site and verified on Hypersnap."
-          : " Profile link set to your site. Apps may take a moment to show it.")
-        : link.status === "already"
-        ? " Your profile link already points to your site."
-        : link.status === "preserved"
-        ? " Your profile link still points to your existing link. " +
-          "Change it any time in Settings."
-        : " Profile link not set yet. Use \u201cUse this site as your " +
-          "profile link\u201d in Settings.";
-    } catch (e) {
-      linkNote = " Profile link not set yet (" +
-        String(e.message || e).slice(0, 120) + "). Use \u201cUse this " +
-        "site as your profile link\u201d in Settings.";
-    }
-    // No starter baseline stored: adopted/updated derives live
-    // from host bound + public record, marked state stays local.
-    profileLinkNote = linkNote;
-    publishFinalNote = hostNote;
-    renderSiteState();
-    note.textContent += publishFinalNote;
-    $("settingsSiteNote").textContent = note.textContent;
-  } catch (e) {
-    publishFailed = true;
-    note.textContent = "Publish failed: " + e.message;
-    $("settingsSiteNote").textContent = note.textContent;
-  } finally {
-    clearInterval(ticker);
-    btn.disabled = false; settingsBtn.disabled = false;
-    btn.removeAttribute("aria-busy");
-    settingsBtn.removeAttribute("aria-busy");
-    if (publishFailed) {
-      // Restore button labels without overwriting the failure note.
-      const label = !profileCompleteNow() ? "Complete profile first"
-        : siteRecord ? "Update my site" : "Create my site";
-      btn.textContent = label; settingsBtn.textContent = label;
-    } else { renderSiteState(); renderSettingsSite();
-      if (publishFinalNote) {
-        note.textContent += publishFinalNote;
-        $("settingsSiteNote").textContent = note.textContent;
-      } }
-  }
-}
 function setSession(s, how) {
   if (session && session !== s) wipeCustodyBuffers(session);
   session = s;
@@ -5310,7 +4060,7 @@ function setSession(s, how) {
   if (s) pairingRecovery = false;
   showStep();
   if (s && pairingReq) showPanel("stepPairing");
-  renderSiteName(); renderBackupReminder();
+  renderBackupReminder();
   applyPendingCast();
   if (s && s.fid && s.custodyPriv) void syncDirectory();
   if (s && s.fid) { void signalPasskeyName(); refreshProfile(); handleSdkReq();
@@ -5385,7 +4135,6 @@ async function bundleFromKeys(custodyPriv, entropy, extra) {
   const custody = A.custodyAddress(custodyPriv);
   const j = { v: 2, custodyPriv: A.hex(custodyPriv) };
   if (entropy) j.entropy = A.hex(entropy);
-  if (extra && extra.siteSeed) j.siteSeed = A.hex(extra.siteSeed);
   if (extra && extra.custodySource) j.custodySource = extra.custodySource;
   if (extra && extra.derivationPath) j.derivationPath = extra.derivationPath;
   if (extra && extra.directory && extra.directory.id && extra.directory.key)
@@ -5394,7 +4143,7 @@ async function bundleFromKeys(custodyPriv, entropy, extra) {
 }
 function bundleFromSession() {
   return bundleFromKeys(session.custodyPriv, session.entropy, {
-    siteSeed: session.siteSeed, custodySource: session.custodySource,
+    custodySource: session.custodySource,
     derivationPath: session.derivationPath, directory: session.directory });
 }
 const DEVICE_SCOPES = [1,2,3,4,5,6,11]; // no verify scope; custody actions need passkey
@@ -5614,7 +4363,6 @@ async function sessionFromBundle(plain, meta) {
   const s = { custodyPriv: A.unhex(j.custodyPriv),
            signerSeed: legacySigner, signerRef: legacyRef,
            entropy: j.entropy ? A.unhex(j.entropy) : null,
-           siteSeed: j.siteSeed ? A.unhex(j.siteSeed) : null,
            custodySource: j.custodySource || null,
            derivationPath: j.derivationPath || null,
            directory: j.directory && /^[A-Za-z0-9_-]{16,64}$/.test(j.directory.id) &&
@@ -5623,7 +4371,7 @@ async function sessionFromBundle(plain, meta) {
            custody: meta.custody,
            signerPub: meta.signerPub ? A.unhex(meta.signerPub) : null,
            fid: meta.fid || null, legacyBundle: !!j.signerSeed, entropyKnown: true,
-           siteName: meta.siteName || null, siteDerivation: meta.siteDerivation || null };
+           };
   // App connect / pairing approval first: an existing sealed
   // permission may need no KEY_ADD at all, and the app signer
   // being approved gets the one KEY_ADD/minute slot. Unlocking to
@@ -5645,10 +4393,10 @@ $("create").onclick = async () => {
   try {
     if (!originGuard())
       throw new Error("Passkeys cannot run in this window. Open " +
-        "the published site in Safari or Chrome and try again.");
+        "the published page in Safari or Chrome and try again.");
     if (!navigator.credentials || !navigator.credentials.create)
       throw new Error("This browser does not offer passkey creation. " +
-        "Open the published site in Safari or Chrome and try again.");
+        "Open the published page in Safari or Chrome and try again.");
     // A new ID sits beside existing ones: remember the old account
     // in the registry, never replace its keys.
     rememberAccount(load());
@@ -5710,11 +4458,11 @@ $("create").onclick = async () => {
     const msg = e.name === "NotAllowedError"
       ? "Passkey creation was cancelled or blocked, so no ID was " +
         "created. Tap Create again and confirm the passkey. If " +
-        "you are inside an app browser, open the published site " +
+        "you are inside an app browser, open the published page " +
         "in Safari or Chrome first."
       : e.name === "SecurityError"
       ? "This browser blocked passkey creation in this window, " +
-        "so no ID was created. Open the published site in Safari " +
+        "so no ID was created. Open the published page in Safari " +
         "or Chrome and tap Create again."
       : "New passkey was not created. " +
         String(e.message || e).slice(0, 180) +
@@ -6034,7 +4782,7 @@ function renderAccountSwitch() {
     nm.textContent = (i === 0 ? "Continue as " : "") + name +
       (isWallet ? " via wallet" : "");
     const fd = document.createElement("span"); fd.className = "acctFid";
-    // No profile/site URL in the chooser row: a k51 address is long,
+    // No profile URL in the chooser row: a long address is noise,
     // unrecognizable, and overflowed the row. Name + FID + access
     // level identify the account; the link lives in Settings.
     const idKind = a.fid && Number(a.fid) < 4294967296
@@ -6551,16 +5299,13 @@ $("seedImportConfirm").onclick = async () => {
       if (retry && retry.credentialId === credentialId) prf = retry.prf;
       else if (retry && retry.prf) retry.prf.fill(0);
     }
-    // Separate random site seed, sealed only in the encrypted
-    // backup. The imported phrase alone cannot restore the site.
-    const siteSeed = A.rand(32);
-    const extra = { siteSeed, custodySource: "seed-import",
+    const extra = { custodySource: "seed-import",
       derivationPath: pending.derivationPath || "m/44'/60'/0'/0/0" };
     const { custody, plain } = await bundleFromKeys(
       pending.custodyPriv, pending.entropy, extra);
     const device = await ensureDeviceSigner({
       custodyPriv: pending.custodyPriv, entropy: pending.entropy,
-      siteSeed, custodySource: extra.custodySource,
+      custodySource: extra.custodySource,
       derivationPath: extra.derivationPath,
       custody, fid: pending.fid });
     const salt = A.rand(16), code = A.recoveryCode();
@@ -6581,7 +5326,7 @@ $("seedImportConfirm").onclick = async () => {
     save(rec);
     const fid = pending.fid;
     const sessionKeys = { custodyPriv: pending.custodyPriv,
-      entropy: pending.entropy, siteSeed,
+      entropy: pending.entropy,
       custodySource: extra.custodySource,
       derivationPath: extra.derivationPath,
       signerSeed: device.signerSeed, signerPub: device.signerPub,
@@ -7026,7 +5771,6 @@ $("profile").onclick = async () => {
       pfp: pfp || null, bio: bio || cached.bio || null });
     void signalPasskeyName();
     renderProfileSettings({ display: name, pfp });
-    renderSiteState();
     note.textContent = "Profile saved.";
     showStep();
   } catch (e) {
@@ -7046,13 +5790,6 @@ async function encryptedBackupFileText() {
     recoveryGen: rec.recoveryGen || 1,
     backup: { ...(rec.backup || {}), fileSavedAt: exportedAt,
       fileStaleAt: null } };
-  // One artifact: account + site recovery. The encrypted backup
-  // already seals custody and site material; include the sealed
-  // Croptop bound-site material too when this device holds it.
-  try {
-    const bound = localStorage.getItem(boundStorageKey(rec.custody));
-    if (bound) record.siteBoundSealed = JSON.parse(bound);
-  } catch (e) {}
   const checksum = A.hex(new Uint8Array(await crypto.subtle.digest(
     "SHA-256", A.enc.encode(JSON.stringify(record)))));
   return JSON.stringify({ type: "hyperpass-encrypted-backup", version: 1,
@@ -7168,9 +5905,6 @@ async function importEncryptedBackupText(text, expectedCustody) {
     throw new Error("That backup file belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
   save(rec);
   try {
-    if (rec.siteBoundSealed)
-      localStorage.setItem(boundStorageKey(rec.custody),
-        JSON.stringify(rec.siteBoundSealed));
   } catch (e) {}
   if (!expectedCustody) localStorage.removeItem("hs-session");
   const note = $("importNote");
@@ -7325,7 +6059,6 @@ document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
 if (location.hash.includes("account=1"))
   document.querySelectorAll(".backHome").forEach(b => b.style.display = "none");
 async function loadSigners() {
-  renderSiteDelegations();
   const el = $("signerList"); if (!el) return;
   if (!session || !session.fid) {
     el.textContent = "Unlock your account to see permissions.";
@@ -7541,28 +6274,6 @@ $("settingsUrlRemove").onclick = () => {
   $("settingsProfileNote").textContent =
     "Your profile link will be removed when you save.";
 };
-$("settingsSetProfileUrl").onclick = async () => {
-  const name = $("siteName").value, btn = $("settingsSetProfileUrl");
-  if (!name || !name.startsWith("k51") || btn.disabled) return;
-  btn.disabled = true;
-  profileLinkNote = "";
-  const say = t => { $("settingsSiteNote").textContent = t;
-    $("settingsProfileNote").textContent = t; };
-  say("Setting your profile link to your site…");
-  try {
-    const link = await syncProfileLinkToSite(name, say, { force: true });
-    profileLinkNote = link.status === "already"
-      ? " Your profile link already points to your site."
-      : link.verified
-      ? " Profile link set to your site and verified on Hypersnap."
-      : " Profile link set to your site. Apps may take a moment to show it.";
-    renderSettingsSite();
-    $("settingsProfileNote").textContent = profileLinkNote.trim();
-  } catch (e) {
-    say("Profile link could not be set: " +
-      String(e.message || e).slice(0, 160));
-  } finally { btn.disabled = false; }
-};
 $("settingsNameBtn").onclick = () => setNameEditor(!nameEditorOpen);
 $("settingsNameCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { display: "" };
@@ -7583,7 +6294,6 @@ $("settingsPfpCancel").onclick = () => {
   setPfpEditor(false);
   $("settingsAvatarBtn").focus();
 };
-$("settingsPublishSite").onclick = publishHelloSite;
 $("settingsPfpRemove").onclick = () => {
   $("settingsPfpUrl").value = "";
   settingsInitialsChoice = true;
@@ -7620,7 +6330,6 @@ function showPanel(id) {
     const xd = $("settingsXDetails");
     if (xd) xd.open = false;
     renderSettingsBackupRow();
-    renderSiteName();
     if (session && session.fid) {
       const cached = cachedProfile(session.fid);
       if (cached) {
@@ -7765,7 +6474,7 @@ async function approvePairingSigner(id) {
   const r = await relay("/api/pairing-signer/" + id);
   if (r.status !== "pending") { log("pairing request " + r.status); return; }
   pairingReq = { id, ...r };
-  const ctx = (r.context || "an app").replace(/k51[0-9a-z]{20,}/, m => m.slice(0, 12) + "…");
+  const ctx = (r.context || "an app").replace(/[0-9a-z]{32,}/, m => m.slice(0, 12) + "…");
   if (r.kind === "device") {
     // Sender claims with an ephemeral ECDH public key. Receiver
     // derives the same SAS from senderPub; sender must type the
@@ -8052,7 +6761,7 @@ $("pairingDeny").onclick = async () => {
 {
   // Pairing approval entry: #pairing-approve=<id> direct link, or
   // ?request=<id> from a host sign-in bridge. Extra query params
-  // (site, extension) are context only, never trusted for consent.
+  // Caller context is display only, never trusted for consent.
   const q = new URLSearchParams(location.search);
   const id = location.hash.startsWith("#pairing-approve=")
     ? location.hash.slice("#pairing-approve=".length)
@@ -8076,7 +6785,7 @@ if (new URLSearchParams(location.search).get("bridge") === "1" &&
         !/^[0-9a-f]{48}$/.test(String(d.request || ""))) return;
     bridgeCtx = { nonce: d.nonce, origin: e.origin, action: d.action,
       resultType,
-      site: d.site, extension: d.extension, postId: d.postId,
+      context: d.context, extension: d.extension, postId: d.postId,
       account: d.account || null };
     if (d.action === "settings") { showPanel("stepKeys"); return; }
     approvePairingSigner(d.request)
@@ -8159,19 +6868,6 @@ $("fullFile").onchange = async () => {
   $("fullFile").value = "";
 };
 $("menuVerify").onclick = () => { showPanel("stepVerify"); verifyState(); };
-$("copySiteName").onclick = async () => {
-  const input = $("siteName");
-  if (!input.value) return;
-  const link = location.origin + "/site/" + input.value;
-  try { await navigator.clipboard.writeText(link); }
-  catch (e) { input.value = link; input.select(); document.execCommand("copy"); }
-  $("siteNote").textContent = "Site link copied: " + link;
-};
-$("publishSite").onclick = publishHelloSite;
-$("openSite").onclick = () => {
-  const name = $("siteName").value;
-  if (name) window.open("/site/" + name, "_blank");
-};
 $("menuKeys").onclick = () => { showPanel("stepKeys"); loadSigners(); };
 $("menuLock").onclick = () => { wipeCustody("locked"); setSession(null);
   log("locked, keys wiped from memory"); };
@@ -8294,10 +6990,6 @@ async function savePakoBundle(noteEl) {
   const now = Math.floor(Date.now() / 1000);
   const carried = await pakoCarriedItems(rec.custody, prf, password);
   const record = { ...rec };
-  try {
-    const bound = localStorage.getItem(boundStorageKey(rec.custody));
-    if (bound) record.siteBoundSealed = JSON.parse(bound);
-  } catch (e) {}
   const bundleId = Pako.newId("bnd");
   const env = await Pako.create({
     bundle_id: bundleId, now,
@@ -8324,7 +7016,7 @@ async function savePakoBundle(noteEl) {
         label: "Custody", export_policy: "sealed-only",
         payload: { v: 2, custodyPriv: A.hex(session.custodyPriv),
           ...(session.entropy ? { entropy: A.hex(session.entropy) } : {}),
-          ...(session.siteSeed ? { siteSeed: A.hex(session.siteSeed) } : {}) } },
+          } },
       { app: "hyperpass", type: "encrypted-backup-record", version: 1,
         label: "Hyperpass backup", export_policy: "allow",
         payload: { record } },
@@ -8410,9 +7102,6 @@ async function importPakoText(env, expectedCustody) {
     throw new Error("That bundle does not match its owner. Nothing was imported.");
   save(rec);
   try {
-    if (rec.siteBoundSealed)
-      localStorage.setItem(boundStorageKey(rec.custody),
-        JSON.stringify(rec.siteBoundSealed));
     localStorage.setItem(pakoEnvelopeKey(rec.custody), JSON.stringify(env));
   } catch (e) {}
   if (!expectedCustody) localStorage.removeItem("hs-session");
@@ -8459,10 +7148,10 @@ async function renderDelegations() {
           await Consent.revokeDelegation(appKeyOpened.core, signer.id);
           appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
           appKeyStoreEnvelope();
+          renderDelegations();
           note.textContent = "Revoked " + signer.app +
             ". Future use is stopped; copies already released " +
             "cannot be recalled.";
-          renderDelegations();
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(revoke);
@@ -8478,8 +7167,8 @@ async function renderDelegations() {
             signerId: signer.id, until });
           appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
           appKeyStoreEnvelope();
-          note.textContent = "Renewed " + signer.app + " for 30 days.";
           renderDelegations();
+          note.textContent = "Renewed " + signer.app + " for 30 days.";
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(renew);
@@ -8609,13 +7298,10 @@ function renderSettingsBackupRow() {
   if (!guest) {
     $("settingsBackupIntro").textContent = done
       ? "Backup saved. One encrypted file for recovery. Hyperpass cannot open it."
-      : "You're set up. Save your backup so you can recover if you lose this device. One encrypted file contains your account and site recovery. Hyperpass cannot open it.";
+      : "You're set up. Save your backup so you can recover if you lose this device. One encrypted file contains your account recovery. Hyperpass cannot open it.";
     $("settingsSaveBackup").textContent = b.fileStaleAt
       ? "Save your updated backup" : "Save your backup";
   }
-  for (const id of ["settingsCopySiteKey", "settingsExportTxt",
-      "settingsExportPem"])
-    if ($(id)) $(id).disabled = !(cachedSiteName() || siteMaterial());
   renderBackupReminder();
 }
 function renderBackupReminder() {
@@ -8653,154 +7339,6 @@ async function openBackup() {
   showPanel("stepBackup"); renderBackupStep();
   $("stepBackup").scrollIntoView({ behavior: "smooth", block: "start" });
 }
-// Settings site key: copy for app import paste, site-key.txt for
-// TextEdit, site.pem for CLI. Verified parse + k51 match before any
-// copy or download. Two-tap arm so a stray tap never puts the key on
-// the clipboard. Clipboard is not auto-cleared: the user still has to
-// paste it, so the status says to clear it after.
-let settingsKeyArmed = null;
-async function settingsSiteKey(action) {
-  const note = $("keysNote");
-  const btns = { copy: $("settingsCopySiteKey"), txt: $("settingsExportTxt"),
-    pem: $("settingsExportPem") };
-  const labels = { copy: "Copy site key", txt: "Export site-key.txt",
-    pem: "Export site.pem (CLI)" };
-  const reset = () => { settingsKeyArmed = null;
-    for (const k in btns) btns[k].textContent = labels[k]; };
-  if (!session) return;
-  if (settingsKeyArmed !== action) {
-    reset(); settingsKeyArmed = action;
-    btns[action].textContent = "Tap again: " + labels[action].toLowerCase();
-    note.textContent = "Anyone with this key can publish as your site. Tap again to continue.";
-    setTimeout(() => { if (settingsKeyArmed === action) reset(); }, 10000);
-    return;
-  }
-  reset();
-  try {
-    if (!siteMaterial() && !(await requireCustody())) return;
-    const { pem, ipnsName } = await verifiedSiteKeyPem();
-    const short = ipnsName.slice(0, 12) + "…";
-    if (action === "copy") {
-      await navigator.clipboard.writeText(pem);
-      note.textContent = "Copied and verified against your site address " + short +
-        ". Paste the whole text where you save it. Clear your clipboard after pasting.";
-    } else {
-      const name = action === "txt" ? "site-key.txt" : "site.pem";
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([pem],
-        { type: action === "txt" ? "text/plain" : "application/x-pem-file" }));
-      a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      note.textContent = "Downloaded " + name + ", verified against your site address " +
-        short + ". " + (action === "pem"
-          ? "Pass the file itself to the importing app for " + ipnsName +
-            " --key ~/Downloads/site.pem. Do not open it and copy the middle line; for console paste use Copy site key, all three lines."
-          : "Store it somewhere you trust.");
-    }
-    saveSiteState(ipnsName, { siteKeySavedAt: Date.now() });
-    renderSettingsSite();
-  } catch (e) { note.textContent = "Site key export failed: " + e.message; }
-}
-$("settingsAdoptOpen").onclick = () => {
-  const help = $("settingsAdoptHelp");
-  const open = help.style.display === "none";
-  help.style.display = open ? "" : "none";
-  $("settingsAdoptOpen").setAttribute("aria-expanded", String(open));
-};
-$("settingsCopySiteKey").onclick = () => settingsSiteKey("copy");
-$("settingsExportTxt").onclick = () => settingsSiteKey("txt");
-$("settingsExportPem").onclick = () => settingsSiteKey("pem");
-$("settingsImportFullOpen").onclick = () => {
-  const box = $("settingsImportFull");
-  const open = box.style.display === "none";
-  box.style.display = open ? "" : "none";
-  $("settingsImportFullOpen").setAttribute("aria-expanded", String(open));
-};
-async function importFullSiteKeyBackup(text) {
-  const note = $("settingsImportFullNote");
-  const pick = $("settingsImportFullPick");
-  const go = $("settingsImportFullGo");
-  pick.disabled = true; go.disabled = true;
-  note.textContent = "Checking that site key backup…";
-  try {
-    if (!String(text || "").trim())
-      throw new Error("Choose the exported .pem file, or paste the full site key backup instead.");
-    if (!(await requireCustody()))
-      throw new Error("Unlock your account first, then choose the .pem file again.");
-    const B = await import("./site-bound.js");
-    const { ml_dsa65 } = await import("./ml-dsa65.js");
-    const SK = await import("./site-key.js");
-    const parsed = B.parseFullSiteKeyBackup(text);
-    try {
-      const edKey = await SK.siteKeyFromSeed(parsed.edSeed);
-      const mat = siteMaterial();
-      if (!mat) throw new Error("Set up your site key first, then import this backup.");
-      const mine = await SK.deriveSiteKey(mat.material, 0,
-        { label: mat.label });
-      if (edKey.ipnsName !== mine.ipnsName)
-        throw new Error("That backup is for a different site (" +
-          edKey.ipnsName.slice(0, 18) + "…), not this account's site.");
-      const binding = await B.verifyBinding(parsed.binding, ml_dsa65);
-      if (!binding)
-        throw new Error("That backup's site binding does not verify. Export both site keys again.");
-      const mlKey = ml_dsa65.keygen(parsed.mlDsaSeed);
-      if (B.bytesToHex(mlKey.publicKey) !==
-          B.bytesToHex(binding.mlDsaPublicKey))
-        throw new Error("The second key in that backup does not match its site binding. Export both site keys again.");
-      await storeBoundMaterial(parsed.mlDsaSeed, parsed.binding);
-      // Existing delegations reseal with the bound material on
-      // their next connect; mark them stale for that check.
-      saveSiteDelegationRegistry(siteDelegationRegistry()
-        .map(x => ({ ...x, bound: false })));
-      markBackupFileStale();
-      note.textContent = "Imported. Save your backup again so the one file contains it. Then sign in to the site composer again and Publish.";
-      log("full site key backup imported for " + mine.ipnsName);
-    } finally {
-      parsed.edSeed.fill(0); parsed.mlDsaSeed.fill(0);
-    }
-  } catch (e) { note.textContent = e.message; }
-  finally {
-    text = "";
-    $("settingsImportFullText").value = "";
-    $("settingsImportFullFile").value = "";
-    pick.disabled = false; go.disabled = false;
-  }
-}
-$("settingsImportFullPick").onclick = () =>
-  $("settingsImportFullFile").click();
-$("settingsImportFullFile").onchange = async () => {
-  const input = $("settingsImportFullFile");
-  const file = input.files && input.files[0];
-  if (!file) return;
-  try {
-    if (file.size > 262144)
-      throw new Error("That file is too large to be a site key backup. Choose the exported .pem file.");
-    await importFullSiteKeyBackup(await file.text());
-  } catch (e) {
-    $("settingsImportFullNote").textContent = e.message;
-    input.value = "";
-    $("settingsImportFullText").value = "";
-  }
-};
-$("settingsImportFullGo").onclick = () =>
-  importFullSiteKeyBackup($("settingsImportFullText").value);
-$("settingsSiteUnlock").onclick = async () => {
-  if (await requireCustody()) renderSiteName();
-};
-$("settingsSiteSetup").onclick = async () => {
-  if (!session) return;
-  if (!session.custodyPriv && !(await requireCustody())) return;
-  if (session.entropy) { renderSiteName(); return; }
-  // Legacy bundle, proven no entropy after unlock: derive the site
-  // branch from the custody key with its own domain label. Same
-  // custody (seed phrase recovery included) -> same address, forever.
-  // Only runs when no entropy branch exists, so a published entropy
-  // site address can never be replaced by this path.
-  session.siteDerivation = "custody-legacy-v1";
-  siteNameFor = null;
-  await renderSiteName();
-  log("site key set up from account key (legacy derivation)");
-};
 $("backupOpenHome").onclick = openBackup;
 $("backupPassSet").onclick = async () => {
   const a = $("backupPassphrase").value, b = $("backupPassphrase2").value;
@@ -8883,30 +7421,23 @@ $("backupCodeCheck").onclick = async () => {
 // seal stores opaque bytes as a Pako extension item.
 let appKeyEnv = null, appKeyOpened = null, appKeyItems = null,
   appKeySelectedId = null;
-// Existing site vault item detected for the unlocked account:
-// undefined = not checked yet, null = none matches, else
-// {name, derivation}. Detection derives public names only; the
-// payload bytes are produced on the Seal tap, never held here.
-let appKeyVaultInfo;
 function appKeyExit() {
   adoptReq = null; adoptError = null; adoptState = "consent";
   adoptNoteText = ""; appKeyEnv = null; appKeyOpened = null;
   appKeyItems = null; appKeySelectedId = null;
-  appKeyVaultInfo = undefined;
   history.replaceState(null, "", location.pathname);
   showPanel(session && session.fid ? "stepHome" : "stepStart");
   showStep();
 }
 // Result metadata contract (docs/ftue-pairing-states.md): the
-// sealed body stays opaque; meta names fid/profile/site/item and
+// sealed body stays opaque; meta names fid/profile/app/item and
 // the consent proof ids so the requesting app can finish setup
-// (apply its own theme/template layer) without another round trip.
+// without another round trip.
 function appKeyResultMeta(extra) {
   const profile = currentProfile();
   return { v: 1, fid: session && session.fid ? String(session.fid) : null,
     profile: profile ? { display: profile.display || null,
       pfp: profile.pfp || null, url: profile.url || null } : null,
-    site: appKeyVaultInfo && appKeyVaultInfo.name || cachedSiteName(),
     app: adoptReq.app, item: adoptReq.item,
     label: adoptReq.label, ...(extra || {}) };
 }
@@ -8946,7 +7477,6 @@ async function appKeyUnlockAccount(account) {
   if (a && session && session.custody === a.custody &&
       session.custodyPriv) { renderAdopt(); return; }
   appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
-  appKeyVaultInfo = undefined;
   const ok = await unlockWithPasskey(
     a && a.credentialId ? a.credentialId : "discoverable", false,
     null, a && !a.credentialId ? a.custody : null).catch(() => false);
@@ -9037,7 +7567,6 @@ async function appKeyOpenEnvelope() {
     }
   } finally { prf.fill(0); }
   appKeyRefreshItems();
-  appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
 }
 function appKeyRefreshItems() {
   appKeyItems = !adoptReq ? [] :
@@ -9189,35 +7718,6 @@ async function appKeyCopyExisting(item) {
     "Sealed a copy as " + adoptReq.app + " / " + adoptReq.item +
     ". The original stays where it was. Tap Approve to release the copy.");
 }
-async function appKeyCopyVault() {
-  let item = null;
-  try {
-    item = await existingVaultItemBytes();
-    // Custody buffers wipe after 5 minutes; a slow first-seal
-    // decision re-confirms with the passkey instead of failing.
-    if (!item && await requireCustody()) {
-      appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
-      item = await existingVaultItemBytes();
-    }
-  } catch (e) {
-    adoptNoteText = String(e.message || e).slice(0, 240);
-    showStep(); return;
-  }
-  if (!item) {
-    appKeyVaultInfo = null;
-    adoptNoteText = "No existing vault item matches this " +
-      "account's site. Paste an item to seal, or create a new one.";
-    showStep(); return;
-  }
-  appKeyVaultInfo = { name: item.name,
-    derivation: appKeyVaultInfo && appKeyVaultInfo.derivation };
-  await appKeySealCopy(item.bytes, item.label,
-    "Sealed a copy of your existing vault item (" +
-    truncSiteName(item.name) + ") as " + adoptReq.app +
-    " / " + adoptReq.item + ". Your vault is unchanged. " +
-    "Tap Approve to release the copy permanently; that copy " +
-    "cannot be taken back.");
-}
 async function appKeyCreate() {
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
@@ -9243,8 +7743,7 @@ async function appKeyImportFile(file) {
     appKeyEnv = env;
     appKeyStoreEnvelope();
     appKeyRefreshItems();
-    appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
-    adoptNoteText = appKeyItems.length
+      adoptNoteText = appKeyItems.length
       ? "App-key file imported. Choose the key, then Approve."
       : "That file has no " + adoptReq.item + " item for " +
         adoptReq.app + ". Seal an item first instead.";
@@ -9423,35 +7922,17 @@ function renderAdopt() {
     primary.disabled = adoptState === "sending";
     primary.onclick = appKeyApprove;
   } else {
-    // First-seal / migration: no matching item yet. Seal one
-    // first, then return here to Approve. Sources, in order:
-    // existing vault item, another sealed item, pasted opaque
-    // payload, brand-new random item, imported app-key file.
+    // First-seal: no matching item yet. Seal one first, then
+    // return here to Approve. Sources: another sealed item,
+    // pasted opaque payload, brand-new random item, imported file.
     const others = appKeyOtherItems();
-    const hasVault = appKeyVaultInfo ? true
-      : appKeyVaultInfo === null ? false : !!siteMaterial();
     site.textContent = "Searched " + appKeyAccountText() +
       " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
-      " item yet. A site or vault does not create this item " +
-      "automatically. Seal an item first, then approve. " +
-      (hasVault
-        ? "Your existing vault item" +
-          (appKeyVaultInfo && appKeyVaultInfo.name
-            ? " (" + truncSiteName(appKeyVaultInfo.name) + ")" : "") +
-          " can be copied into " +
-          adoptReq.app + " / " + adoptReq.item +
-          "; your vault stays unchanged."
-        : others.length
-          ? "Copy one of your other sealed items, or paste an item to seal."
-          : "Paste an item to seal, or create a new one. " +
-            "If this account has no site yet, create your profile " +
-            "and site in Settings first, then return here: the " +
-            "existing vault item will be offered for sealing.");
-    if (hasVault) {
-      primary.textContent = "Seal existing vault item";
-      primary.disabled = false;
-      primary.onclick = appKeyCopyVault;
-    } else if (others.length) {
+      " item yet. Seal an existing item first, then approve. " +
+      (others.length
+        ? "Copy one of your other sealed items, or paste an item to seal."
+        : "Paste an item to seal, or create a new one.");
+    if (others.length) {
       primary.textContent = "Seal a copy of an existing item";
       primary.disabled = false;
       primary.onclick = () => appKeyCopyExisting(others[0]);
@@ -9499,7 +7980,7 @@ function renderAdopt() {
     };
     pasteBox.append(pasteSummary, pasteLabel, pasteText, pasteBtn);
     extra.appendChild(pasteBox);
-    if (hasVault || others.length) {
+    if (others.length) {
       const create = document.createElement("button");
       create.className = "secondary";
       create.textContent = "Create a brand-new item instead";
@@ -9538,8 +8019,7 @@ function adoptFromHash() {
     adoptReq = { pending: true };
     adoptError = null; adoptState = "consent"; adoptNoteText = "";
     appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
-    appKeyVaultInfo = undefined;
-    (async () => {
+      (async () => {
       try {
         const m = await import("./app-key.js");
         const rec = await relay("/api/app-key-handoff/" + id);
@@ -9575,7 +8055,6 @@ function adoptFromHash() {
   adoptReq = { pending: true };
   adoptError = null; adoptState = "consent"; adoptNoteText = "";
   appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
-  appKeyVaultInfo = undefined;
   import("./app-key.js").then(m => {
     const parsed = m.parseAppKeyFragment(location.hash);
     if (parsed.error && parsed.error !== "none") {
@@ -9603,18 +8082,8 @@ $("adoptImportFile").onchange = e => {
   if (f) appKeyImportFile(f);
   e.target.value = "";
 };
-async function verifiedSiteKeyPem() {
-  const mat = siteMaterial();
-  if (!mat) throw new Error("set up your site key in Settings first");
-  const { exportSiteKeyPem, parseSiteKeyPem, deriveSiteName } = await import("./site-key.js");
-  const pem = await exportSiteKeyPem(mat.material, 0, { label: mat.label });
-  const parsed = await parseSiteKeyPem(pem);
-  const { ipnsName } = await deriveSiteName(mat.material, 0, { label: mat.label });
-  if (parsed.ipnsName !== ipnsName) throw new Error("site key does not match your site address");
-  return { pem, ipnsName };
-}
 $("backupSkip").onclick = async () => {
-  if (!(await askConfirm("Skip saving your backup for now?\n\nIf this device and its passkey are lost before you save the one encrypted backup file, your account and site can be lost. Hyperpass cannot reset them. A reminder stays until you save it."))) return;
+  if (!(await askConfirm("Skip saving your backup for now?\n\nIf this device and its passkey are lost before you save the one encrypted backup file, your account can be lost. Hyperpass cannot reset them. A reminder stays until you save it."))) return;
   backupSkippedThisFlow = true;
   markBackup({ skippedAt: new Date().toISOString() });
   showPanel("stepHome"); showStep(); renderBackupReminder();
@@ -9686,7 +8155,7 @@ $("exportKeys").onclick = async () => {
   $("keysNote").textContent = session.entropy
     ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Hypersnap client recovers this custody account. Keep it secret." +
       (session.custodySource === "seed-import"
-        ? " This account was imported from a seed phrase and its site uses a separate site key sealed in your encrypted backup, so the phrase alone does not restore your site. Save your backup: the one encrypted file contains account and site recovery."
+        ? " Save your backup: the one encrypted file contains account recovery."
         : "")
     : "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. This account predates standard derivation: " +
       "the phrase encodes the custody key directly, so MetaMask will show a different address. " +
@@ -9857,7 +8326,7 @@ async function startDevicePass() {
       await deleteSignerRecord(tempRef);
       if (devicePassTempRef === tempRef) devicePassTempRef = null;
       localStorage.removeItem("hs-session");
-      setSession({ custodyPriv: null, entropy: null, siteSeed: null,
+      setSession({ custodyPriv: null, entropy: null,
         signerSeed: saved.privateKey, signerRef: ref,
         signerPub: A.unhex(saved.pub), custody: st.custody,
         fid: st.fid, access: "guest", devicePass: true,

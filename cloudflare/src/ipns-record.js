@@ -1,11 +1,10 @@
 // IPNS record intake: verify a signed record against the public key
 // inside its k51 name, store it, and push it to delegated routing.
-// The signature is the authorization; anyone holding the site key
-// (the account owner, or an app they gave a record-signing path) can
+// The signature is the authorization; anyone holding the IPNS key can
 // move the pointer. Sequence must increase so old records cannot be
 // replayed over newer ones.
 
-const DELEGATED = "https://delegated-ipfs.dev/routing/v1/ipns/";
+const DEFAULT_ROUTING = "https://delegated-ipfs.dev/routing/v1/ipns/";
 
 export function publicKeyFromIpnsName(name) {
   if (!/^k51[0-9a-z]+$/.test(name)) return null;
@@ -85,9 +84,9 @@ export function parseRecordData(bytes) {
   return out;
 }
 
-export async function verifySiteRecord(name, envelope) {
+export async function verifyIpnsRecord(name, envelope) {
   const publicKey = publicKeyFromIpnsName(name);
-  if (!publicKey) return { error: "bad site name" };
+  if (!publicKey) return { error: "bad ipns name" };
   let fields, data;
   try {
     fields = parseEnvelope(envelope);
@@ -112,12 +111,14 @@ export async function verifySiteRecord(name, envelope) {
     const key = await crypto.subtle.importKey("raw", publicKey, { name: "Ed25519" }, false, ["verify"]);
     ok = await crypto.subtle.verify({ name: "Ed25519" }, key, fields[8][0], toSign);
   } catch { ok = false; }
-  if (!ok) return { error: "signature does not match site name" };
+  if (!ok) return { error: "signature does not match ipns name" };
   return { value, sequence, validity };
 }
 
-export async function pushToRouting(name, envelope) {
-  const r = await fetch(DELEGATED + name, {
+export async function pushToRouting(name, envelope, env = {}, fetchImpl = fetch) {
+  const base = String(env.IPNS_ROUTING_BASE || DEFAULT_ROUTING);
+  if (!/^https:\/\//.test(base)) return false;
+  const r = await fetchImpl(base.replace(/\/?$/, "/") + name, {
     method: "PUT",
     headers: { "content-type": "application/vnd.ipfs.ipns-record" },
     body: envelope,

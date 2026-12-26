@@ -55,44 +55,6 @@ const server = http.createServer((req, res) => {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "no directory" }));
   }
-  if (u.pathname.startsWith("/api/site-record/")) {
-    if (state.siteRecord) return json({ published: true, ...state.siteRecord });
-    // Fresh site: expected state, Worker answers 200 published:false.
-    return json({ published: false, sequence: 0 });
-  }
-  if (u.pathname.startsWith("/api/host-keys/"))
-    return json({ found: false, bound: false, sequence: 0 });
-  if (u.pathname === "/api/site-push" && req.method === "POST") {
-    const chunks = []; req.on("data", c => chunks.push(c));
-    return req.on("end", async () => {
-      if (state.sitePushDelayMs)
-        await new Promise(r => setTimeout(r, state.sitePushDelayMs));
-      const raw = Buffer.concat(chunks).toString("latin1");
-      state.sitePush = { headers: req.headers, raw,
-        planetIpns: (raw.match(/"ipns":\s*"(k51[0-9a-z]+)"/) || [])[1],
-        ownerFid: (raw.match(/"hyperpassOwnerFid":\s*"(\d+)"/) || [])[1] };
-      json({ cid: req.headers["x-site-cid"],
-        sequence: Number(req.headers["x-site-seq"]), files: 31 });
-    });
-  }
-  if (u.pathname === "/api/site-record" && req.method === "POST") {
-    let b = ""; req.on("data", c => b += c);
-    return req.on("end", () => {
-      const body = JSON.parse(b);
-      state.siteRecord = { name: body.name, sequence: 1,
-        value: "/ipfs/bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" };
-      state.siteRecordPost = body;
-      json(state.siteRecord);
-    });
-  }
-  if (u.pathname.startsWith("/api/site-delegation") ||
-      u.pathname === "/api/site-publish-intent") {
-    let b = ""; req.on("data", c => b += c);
-    return req.on("end", () => {
-      state.siteDelegation = { path: u.pathname, body: b };
-      json({ ok: true, sequence: 1 });
-    });
-  }
   if (u.pathname === "/api/submit") {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => { state.submits.push(b); json({ ok: true, hash: "0xabc" }); });
@@ -183,8 +145,8 @@ const server = http.createServer((req, res) => {
       state.directSubmits.push(body.toString("hex"));
       state.submits.push(JSON.stringify({ message: body.toString("hex") }));
       const urlWrite = body.toString("latin1")
-        .match(/https:\/\/[a-z0-9.-]+\.[a-z]{2,}\//);
-      if (urlWrite && body.toString("latin1").includes("crop.top"))
+        .match(/https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[A-Za-z0-9._~\/-]*)?/);
+      if (urlWrite && body.toString("latin1").includes("example.com"))
         state.profileUrl = urlWrite[0];
       const mode = state.submitPlan.length ? state.submitPlan.shift()
         : state.submitMode;
@@ -330,7 +292,7 @@ check("FTUE two doors, passkey-help collapsed",
     !mobile.otherWaysOpen && mobile.summary === "Can't use your passkey here?",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/chooser-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/chooser-mobile.png" });
   // Mobile Banny Dec 23: Create tap looked dead when passkey
   // creation rejected, because showStep cleared the error hint.
   await pM.evaluate(() => {
@@ -357,7 +319,7 @@ check("FTUE two doors, passkey-help collapsed",
     createFail.createText === "Create my Hypersnap ID" &&
     createFail.createEnabled, JSON.stringify(createFail));
   await pM.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/create-failed-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/create-failed-mobile.png" });
   await pM.click("#otherWays summary");
   const other = await pM.evaluate(() => ({
     open: document.getElementById("otherWays").open,
@@ -387,7 +349,7 @@ check("FTUE two doors, passkey-help collapsed",
     recoverMethods.file === "none" && recoverMethods.seedClosed,
     JSON.stringify(recoverMethods));
   await pM.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-cant-use-passkey-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-cant-use-passkey-mobile.png" });
   await pM.click("#haveElsewhere");
   await pM.waitForFunction(() =>
     document.getElementById("stepDevicePass").style.display === "block" &&
@@ -410,7 +372,7 @@ check("FTUE two doors, passkey-help collapsed",
     /Waiting for your other device/.test(receiverUx.codeLabel),
     JSON.stringify(receiverUx));
   await pM.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-handoff-receiver-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-handoff-receiver-mobile.png" });
   await ctxM.close();
 }
 
@@ -444,7 +406,7 @@ if (regEnabled) {
     state.submits.length + " submits");
   console.log("LOG2", await page.evaluate(() =>
     (document.getElementById("log")?.textContent || "").slice(-400)));
-  // FTUE hard order: profile name + picture choice before site.
+  // FTUE hard order: profile name + picture choice first.
   await page.waitForFunction(() =>
     session && session.fid &&
     document.getElementById("stepProfile")?.style.display !== "none",
@@ -453,23 +415,15 @@ if (regEnabled) {
     profile: document.getElementById("stepProfile").style.display,
     home: document.getElementById("stepHome").style.display,
     initials: document.getElementById("ftuePfpInitialsChoice").checked,
-    publishLabel: document.getElementById("publishSite").textContent,
     text: document.getElementById("stepProfile").innerText }));
-  check("FTUE social profile, initials choice explicit, no site setup",
+  check("FTUE social profile, initials choice explicit",
     ftueProfile.profile !== "none" && ftueProfile.home === "none" &&
-    ftueProfile.initials && ftueProfile.publishLabel === "Complete profile first" &&
-    /how people see you when you post/.test(ftueProfile.text) && !/creating your site/.test(ftueProfile.text) &&
+    ftueProfile.initials &&
+    /how people see you when you post/.test(ftueProfile.text) &&
     /Use my initials/.test(ftueProfile.text) &&
     /Use a picture link/.test(ftueProfile.text), JSON.stringify(ftueProfile));
-  await page.evaluate(() => document.getElementById("publishSite").click());
-  await page.waitForTimeout(500);
-  check("site publish blocked until profile complete",
-    !state.sitePush && await page.evaluate(() =>
-      document.getElementById("stepProfile").style.display !== "none" &&
-      /Finish your profile first/.test(
-        document.getElementById("ftueProfileNote").textContent)));
   await page.screenshot({ path: path.join(ROOT, "..", "your_files",
-    "croptop-extensions", "hyperpass-ftue-profile.png") });
+    "hyperpass-harness", "hyperpass-ftue-profile.png") });
   await page.fill("#displayName", "Banny");
   await page.click("#profile");
   await page.waitForFunction(() =>
@@ -511,89 +465,16 @@ if (regEnabled) {
   await page.click("#confirmYes");
   await page.waitForFunction(() =>
     document.getElementById("stepHome")?.style.display !== "none");
-  await page.waitForFunction(() =>
-    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || ""),
-    null, { timeout: 10000 }).catch(() => {});
-  check("site address derived silently, not promoted on home", await page.evaluate(() =>
-    /^k51[0-9a-z]{50,}$/.test(document.getElementById("siteName")?.value || "") &&
-    !document.getElementById("siteBox").checkVisibility() &&
-    !/Create my site|Publish starter/.test(document.getElementById("stepHome").innerText)));
+  check("home and Settings have no site cousin", await page.evaluate(() =>
+    !document.getElementById("site"+"Box") &&
+    !document.getElementById("settings"+"Site") &&
+    !/Your s[i]te|Create my s[i]te/.test(document.body.innerText)));
   await page.click("#menuKeys");
   await page.waitForFunction(() =>
     document.getElementById("stepKeys")?.style.display !== "none");
-  const siteIntent = await page.evaluate(() => ({
-    open: document.getElementById("settingsSiteDetails").open,
-    meta: document.getElementById("settingsSiteSummaryMeta").textContent,
-    publishVisible: document.getElementById("settingsPublishSite").checkVisibility(),
-  }));
-  check("site deferred collapsed under profile in Settings", !siteIntent.open &&
-    siteIntent.meta === "" && !siteIntent.publishVisible,
-    JSON.stringify(siteIntent));
-  await page.evaluate(() => {
-    document.getElementById("settingsSiteDetails").open = true;
-    document.getElementById("settingsSite").scrollIntoView();
-  });
-  await page.waitForFunction(() =>
-    document.getElementById("settingsPublishSite")?.checkVisibility(),
-    null, { timeout: 5000 }).catch(() => {});
-  check("create site offered only after opening Your site", await page.evaluate(() =>
-    document.getElementById("settingsPublishSite").checkVisibility() &&
-    document.getElementById("settingsPublishSite").textContent === "Create my site" &&
-    !/Optional/.test(document.getElementById("settingsSiteNote").textContent)));
-  // Fresh publish UX: progress phases + spinner + elapsed while the
-  // host push is slow, and no identity-file fetch for a fresh site
-  // (its CORS-masked 404 was console noise).
-  state.sitePushDelayMs = 2500;
-  const identityFetches = [];
-  const onReq = r => { if (/binding\.cbor|succession\.cbor/.test(r.url()))
-    identityFetches.push(r.url()); };
-  page.on("request", onReq);
-  await page.click("#settingsPublishSite");
-  await page.waitForTimeout(1200);
-  const publishing = await page.evaluate(() => ({
-    note: document.getElementById("settingsSiteNote").textContent,
-    btn: document.getElementById("settingsPublishSite").textContent,
-    spinner: Boolean(document.querySelector("#settingsPublishSite .spinner")),
-    disabled: document.getElementById("settingsPublishSite").disabled,
-    busy: document.getElementById("settingsPublishSite").getAttribute("aria-busy"),
-  }));
-  check("starter publish shows phase, spinner, elapsed",
-    publishing.disabled && publishing.spinner && publishing.busy === "true" &&
-    /Publishing… \d+s/.test(publishing.btn) &&
-    /site|link|address/.test(publishing.note) &&
-    /\(\d+s\)/.test(publishing.note),
-    JSON.stringify(publishing));
-  await page.waitForFunction(() =>
-    document.getElementById("settingsSiteLink").href.includes(".crop.top/") &&
-    !document.getElementById("settingsPublishSite").disabled,
-    null, { timeout: 45000 }).catch(() => {});
-  page.off("request", onReq);
-  state.sitePushDelayMs = 0;
-  check("fresh publish fetches no identity files",
-    identityFetches.length === 0, identityFetches.join(","));
-  console.log("siteNote", await page.evaluate(() =>
-    document.getElementById("settingsSiteNote").textContent));
-  check("starter publish pushes per-user folder and posts record",
-    Boolean(state.siteRecordPost?.record) &&
-    Boolean(state.sitePush?.headers["x-site-sig"]) &&
-    state.sitePush.planetIpns === state.sitePush.headers["x-site-ipns"] &&
-    state.sitePush.ownerFid === String(state.fid) &&
-    /"name":\s*"Banny"/.test(state.sitePush.raw) &&
-    !/"name":\s*"Your site"/.test(state.sitePush.raw) &&
-    state.sitePush.headers["x-site-cid"] !==
-      "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" &&
-    await page.evaluate(() =>
-      document.getElementById("settingsSiteLink").href.includes(".crop.top/") &&
-      document.getElementById("settingsOpenComposer").href.endsWith("/composer/")),
-    JSON.stringify({ push: state.sitePush && { ipns: state.sitePush.planetIpns,
-      hdr: state.sitePush.headers["x-site-ipns"],
-      fid: state.sitePush.ownerFid, cid: state.sitePush.headers["x-site-cid"] },
-      record: Boolean(state.siteRecordPost?.record),
-      rawNames: [...(state.sitePush?.raw || "").matchAll(/"name"\s*:\s*"[^"]*"/g)].map(m => m[0]).slice(0,10),
-      dom: await page.evaluate(() => ({
-        link: document.getElementById("settingsSiteLink").href,
-        composer: document.getElementById("settingsOpenComposer").href,
-        note: document.getElementById("settingsSiteNote").textContent })) }));
+  await page.screenshot({ path: process.env.HOME +
+    "/workspace/your_files/hyperpass-harness/settings-no-site.png",
+    fullPage: true });
 }
 
 // 3. No raw seed in app-origin storage keys naming.
@@ -655,13 +536,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.getElementById("stepBackup").style.display !== "none" &&
       document.getElementById("backupSave").style.display !== "none",
       null, { timeout: 10000 });
-    check("backup opens at Save your backup, no password/site-key step",
+    check("backup opens at Save your backup, no password step",
       await page.evaluate(() =>
         document.getElementById("backupSaveFile").textContent.trim() ===
           "Save your backup" &&
         !document.getElementById("backupPasswordOptional").open));
     await page.screenshot({ path: process.env.HOME +
-      "/workspace/your_files/croptop-extensions/hyperpass-backup-ftue.png" });
+      "/workspace/your_files/hyperpass-harness/hyperpass-backup-ftue.png" });
     await page.click("#backupSkip");
     await page.waitForTimeout(300);
     await page.evaluate(() => document.getElementById("confirmYes").click());
@@ -702,7 +583,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const backupPath = "/tmp/hyperpass-harness-backup.json";
     await dl.saveAs(backupPath);
     const wrapper = JSON.parse(fs.readFileSync(backupPath, "utf8"));
-    check("one file contains account+site recovery and saved stamp",
+    check("one file contains account recovery and saved stamp",
       wrapper.type === "hyperpass-encrypted-backup" &&
       !!wrapper.record.recoverySealed && !!wrapper.record.passphraseSealed &&
       !!wrapper.record.backup.fileSavedAt && !wrapper.record.backup.fileStaleAt,
@@ -791,7 +672,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ch.statusHidden && ch.headline === "Choose an account");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/chooser-signin.png" });
+    "/workspace/your_files/hyperpass-harness/chooser-signin.png" });
   // I have an ID (select_account): intent carries through. Existing
   // accounts are the only visible door; Create is parked inside
   // collapsed Other ways, never re-asked beside Use existing.
@@ -827,7 +708,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(ih));
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/i-have-id.png" });
+    "/workspace/your_files/hyperpass-harness/i-have-id.png" });
   await page.evaluate(() => { sdkReq = null; sdkStage = null; });
   await page.evaluate(() => startCreateNew());
   await page.waitForTimeout(300);
@@ -852,7 +733,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ci.intro.includes("signed in as PublicProof") && ci.statusHidden, ci.intro);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/chooser-create.png" });
+    "/workspace/your_files/hyperpass-harness/chooser-create.png" });
   await page.click("#unlock");
   await page.waitForTimeout(300);
   check("create intent Use existing returns to account chooser",
@@ -871,7 +752,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.evaluate(() => {
     selectChooser = true; selectChooserDone = false;
     sdkReq = { type: "identity.read", prompt: "select_account",
-      app: "your-site", appName: "Banny Fan Club",
+      app: "example-app", appName: "Banny Fan Club",
       scopes: ["cast.publish"] };
     sdkStage = "account-options";
     showPanel("stepStart"); showStep();
@@ -901,7 +782,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));
   await pS.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/i-have-id-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/i-have-id-mobile.png" });
   await pS.evaluate(() => {
     selectChooser = false; selectChooserDone = true;
     sdkReq = null; sdkStage = null; showStep();
@@ -924,7 +805,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // 4. Root is marketing only: primary tries the canonical SDK
 // demo, secondary manages the ID on /auth. No divergent account
-// UI (profile editor, composer, signer lists) on the landing.
+// UI (profile editor, signer lists) on the landing.
 {
   const ctx2 = await browser.newContext();
   const p2 = await ctx2.newPage();
@@ -940,7 +821,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     manageText: document.getElementById("manageId").textContent.trim(),
     manageHref: document.getElementById("manageId").closest("a").getAttribute("href"),
     manageSecondary: document.getElementById("manageId").classList.contains("secondary"),
-    accountUi: ["idPage","composer","editDetails","appsSection","devicesSection"]
+    accountUi: ["idPage","editDetails","appsSection","devicesSection"]
       .filter(id => document.getElementById(id)),
     og: document.querySelector('meta[property="og:description"]').content }));
   check("root landing: sdk-demo primary, /auth secondary, no account UI",
@@ -1053,7 +934,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     sdkBtn.color === "rgb(20, 20, 20)", JSON.stringify(sdkBtn));
   check("SDK button default label Connect with Hypersnap",
     sdkBtn.text === "Connect with Hypersnap", JSON.stringify(sdkBtn));
-  // Published Croptop fork: configure() first (label Connect), then
+  // Published caller page: configure() first (label Connect), then
   // baked template render() paints its own legacy pill into #hpbar.
   // SDK heals exact legacy label without touching click handler;
   // signed-in chip text and non-template buttons untouched.
@@ -1130,7 +1011,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     JSON.stringify(caller));
   // Google-connect copy: slug humanizes, caller prominent, and a
   // new ID is a Hypersnap ID in the Hyperpass, never an
-  // ID for the calling site.
+  // ID for the calling app.
   const slugPayload = Buffer.from(JSON.stringify({ id: "t2",
     type: "identity.read", app: "split-bankr-bot",
     prompt: "create_account", scopes: ["cast.publish"],
@@ -1279,15 +1160,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("sdk request parsed before SDK_SILENT derived",
     auth.indexOf("\nreadSdkReq();") > -1 &&
     auth.indexOf("\nreadSdkReq();") < auth.indexOf("const SDK_SILENT"));
-  check("site.publish consent plain words naming short k51",
-    auth.includes('"Publish your site"') &&
-    auth.includes("truncSiteName(siteName)") &&
-    auth.includes('chosen.includes("site.publish")') &&
-    !auth.includes('"site.publish": 1'));
-  check("site.publish revoke is interactive in SDK",
-    sdk.includes('req.type === "site.publish.revoke"') &&
-    sdk.includes("sealedSiteLeaf"));
+  check("no site-publish scope or delegation in auth/SDK",
+    !auth.includes("site"+".publish") && !sdk.includes("site"+".publish") &&
+    !auth.includes("settings"+"Site") && !sdk.includes("sealed"+"SiteLeaf"));
 }
+
 // Modal connect, real browser, fresh profile (incognito equivalent):
 // provider create/sign-in UI must stay open inside the frame, and the
 // connect promise must not reject consent-required.
@@ -1630,13 +1507,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("profile link rejects non-https",
     /Profile link must start with https/.test(invalidUrl) &&
     state.submits.length === submitsBefore, invalidUrl);
-  state.profileUrl = "https://k51example.crop.top/";
+  state.profileUrl = "https://example.com/me";
   const saved = await pP.evaluate(async () => {
     checkPfpImage = async () => true;
     document.getElementById("settingsDisplayName").value = "New Name";
     document.getElementById("settingsPfpUrl").value = "https://example.com/me.png";
     document.getElementById("settingsProfileUrlInput").value =
-      "https://k51example.crop.top/";
+      "https://example.com/me";
     await saveProfileSettings();
     await new Promise(r => setTimeout(r, 300));
     return { note: document.getElementById("settingsProfileNote").textContent,
@@ -1648,9 +1525,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     state.submits.length === submitsBefore + 3, saved.note);
   check("profile settings updates cache + notifies host",
     saved.cached && saved.cached.display === "New Name" &&
-    saved.cached.url === "https://k51example.crop.top/" &&
+    saved.cached.url === "https://example.com/me" &&
     saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name" &&
-    saved.msgs[0].url === "https://k51example.crop.top/",
+    saved.msgs[0].url === "https://example.com/me",
     JSON.stringify(saved));
   // Avatar tap opens picture editor; URL hidden until then.
   const editorBefore = await pP.evaluate(() => ({
@@ -1694,153 +1571,30 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     document.getElementById("settingsPfpEditor").style.display !== "none");
   check("avatar editor keyboard accessible (Enter opens)", editorKeys);
   await pP.click("#settingsPfpCancel");
-  const shotDirP = path.join(ROOT, "..", "your_files", "croptop-extensions");
+  const shotDirP = path.join(ROOT, "..", "your_files", "hyperpass-harness");
   fs.mkdirSync(shotDirP, { recursive: true });
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-avatar-badge.png") });
-  // Site row: unpublished is honest, publish flips to live link.
-  state.siteRecord = null;
-  await pP.evaluate(async () => {
-    session.entropy = A.rand(32);
-    await renderSiteName();
-  });
-  await pP.waitForFunction(() =>
-    document.getElementById("settingsPublishSite").style.display !== "none");
-  const siteDeferred = await pP.evaluate(() => ({
-    open: document.getElementById("settingsSiteDetails").open,
-    meta: document.getElementById("settingsSiteSummaryMeta").textContent,
-    publishVisible: document.getElementById("settingsPublishSite").checkVisibility() }));
-  check("existing settings site stays collapsed until intent",
-    !siteDeferred.open && siteDeferred.meta === "" &&
-    !siteDeferred.publishVisible, JSON.stringify(siteDeferred));
-  await pP.evaluate(() => {
-    document.getElementById("settingsSiteDetails").open = true;
-    document.getElementById("settingsSite").scrollIntoView();
-  });
-  const siteUnpub = await pP.evaluate(() => ({
-    link: document.getElementById("settingsSiteLink").style.display,
-    copyButton: !!document.getElementById("settingsSiteCopy"),
-    publish: document.getElementById("settingsPublishSite").style.display,
-    addr: document.getElementById("settingsSiteAddrPlain").textContent,
-    note: document.getElementById("settingsSiteNote").textContent }));
-  check("settings site unpublished: no fake link/address, create offered",
-    siteUnpub.link === "none" && !siteUnpub.copyButton &&
-    siteUnpub.publish !== "none" && !siteUnpub.addr &&
-    !/Optional/.test(siteUnpub.note),
-    JSON.stringify(siteUnpub));
-  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-site-row.png") });
-  const submitsBeforePublish = state.submits.length;
-  await pP.click("#settingsPublishSite");
-  await pP.waitForFunction(() =>
-    document.getElementById("settingsSiteLink").style.display !== "none");
-  const sitePub = await pP.evaluate(() => ({
-    href: document.getElementById("settingsSiteLink").href,
-    title: document.getElementById("settingsSiteTitle").textContent,
-    addr: document.getElementById("settingsSiteAddr").textContent,
-    copyButton: !!document.getElementById("settingsSiteCopy"),
-    publish: document.getElementById("settingsPublishSite").style.display,
-    composer: document.getElementById("settingsOpenComposer").href,
-    composerVisible: document.getElementById("settingsOpenComposer").checkVisibility(),
-    note: document.getElementById("settingsSiteNote").textContent }));
-  check("settings site published: tap-open link, display name title, no copy button",
-    /^https:\/\/k51[a-z0-9]+\.crop\.top\/$/.test(sitePub.href) &&
-    sitePub.title === "New Name" && sitePub.addr.includes("…") &&
-    !sitePub.copyButton && sitePub.publish !== "none" &&
-    sitePub.composer.endsWith("/composer/") && sitePub.composerVisible &&
-    !/verified on Hypersnap/.test(sitePub.note), JSON.stringify(sitePub));
-  // Automatic profile link: existing external link is an explicit
-  // choice, starter publish must not overwrite it.
-  await pP.waitForFunction(() =>
-    /profile link/i.test(document.getElementById("settingsSiteNote").textContent),
-    null, { timeout: 15000 });
-  const preserved = await pP.evaluate(() => ({
-    note: document.getElementById("settingsSiteNote").textContent,
-    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
-    btnInSite: document.getElementById("settingsSite")
-      .contains(document.getElementById("settingsSetProfileUrl")),
-    btnVisible: document.getElementById("settingsSetProfileUrl")
-      .checkVisibility() }));
-  check("starter publish preserves existing external profile link, one-tap in Site",
-    /still points to your existing link/.test(preserved.note) &&
-    preserved.profileUrlText === "https://k51example.crop.top/" &&
-    state.profileUrl === "https://k51example.crop.top/" &&
-    state.submits.length === submitsBeforePublish &&
-    preserved.btnInSite && preserved.btnVisible,
-    JSON.stringify(preserved));
-  // Empty profile link: next starter publish sets it automatically
-  // to the site and verifies by node readback.
-  state.profileUrl = "";
-  await pP.evaluate(() => {
-    profileSettingsLoaded = { ...profileSettingsLoaded, url: "" };
-    document.getElementById("settingsProfileUrlInput").value = "";
-    updateProfilePreview(); renderSettingsSite();
-  });
-  const submitsBeforeAuto = state.submits.length;
-  await pP.evaluate(() => { document.getElementById("settingsSiteDetails").open = true; });
-  await pP.click("#settingsPublishSite");
-  await pP.waitForFunction(href =>
-    document.getElementById("settingsProfileUrlInput").value === href &&
-    !document.getElementById("settingsSiteDetails").open,
-    sitePub.href, { timeout: 15000 });
-  const autoLink = await pP.evaluate(() => ({
-    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
-    siteOpen: document.getElementById("settingsSiteDetails").open,
-    summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
-    note: document.getElementById("settingsSiteNote").textContent,
-    linkVisible: document.getElementById("settingsSiteLink").checkVisibility(),
-    btnVisible: document.getElementById("settingsSetProfileUrl")
-      .checkVisibility() }));
-  check("starter publish auto-sets profile link, Site collapses quiet",
-    autoLink.profileUrlText.includes("…") && autoLink.profileUrlText.endsWith(".crop.top/") &&
-    state.profileUrl === sitePub.href &&
-    state.submits.length === submitsBeforeAuto + 1 && !autoLink.btnVisible &&
-    !autoLink.siteOpen && !autoLink.linkVisible && !autoLink.note &&
-    autoLink.summaryMeta.includes("New Name") &&
-    autoLink.summaryMeta.includes("k51"),
-    JSON.stringify(autoLink));
-  // One tap known site into FID URL: external link replaced only on tap.
-  state.profileUrl = "https://example.com/me";
-  await pP.evaluate(() => {
-    profileSettingsLoaded = { ...profileSettingsLoaded,
-      url: "https://example.com/me" };
-    document.getElementById("settingsProfileUrlInput").value =
-      "https://example.com/me";
-    updateProfilePreview(); renderSettingsSite();
-  });
-  const submitsBeforeTap = state.submits.length;
-  await pP.evaluate(() => { document.getElementById("settingsSiteDetails").open = true; });
-  await pP.click("#settingsSetProfileUrl");
-  await pP.waitForFunction(href =>
-    document.getElementById("settingsProfileUrlInput").value === href &&
-    !document.getElementById("settingsSiteDetails").open,
-    sitePub.href, { timeout: 15000 });
-  const tapLink = await pP.evaluate(() => ({
-    profileUrlText: document.getElementById("settingsProfileUrl").textContent,
-    siteOpen: document.getElementById("settingsSiteDetails").open,
-    note: document.getElementById("settingsSiteNote").textContent,
-    btnVisible: document.getElementById("settingsSetProfileUrl")
-      .checkVisibility() }));
-  check("one-tap Use this site as profile link replaces external, Site collapses",
-    tapLink.profileUrlText.includes("…") && tapLink.profileUrlText.endsWith(".crop.top/") &&
-    state.profileUrl === sitePub.href &&
-    state.submits.length === submitsBeforeTap + 1 && !tapLink.btnVisible &&
-    !tapLink.siteOpen && !tapLink.note,
-    JSON.stringify(tapLink));
+  check("Settings has no site cousin section", await pP.evaluate(() =>
+    !document.getElementById("settings"+"Site") &&
+    !document.getElementById("site"+"Box") &&
+    !/Your s[i]te|Create my s[i]te/.test(
+      document.getElementById("stepKeys").innerText)));
   await pP.evaluate(() => document.getElementById("profileSettings")
     .scrollIntoView({ block: "start" }));
   await pP.locator("#profileSettings").screenshot({ path:
-    path.join(shotDirP, "hyperpass-profile-site-link-desktop.png") });
+    path.join(shotDirP, "hyperpass-profile-link-desktop.png") });
   await pP.setViewportSize({ width: 390, height: 844 });
   await pP.evaluate(() => document.getElementById("profileSettings")
     .scrollIntoView({ block: "start" }));
   await pP.locator("#profileSettings").screenshot({ path:
-    path.join(shotDirP, "hyperpass-profile-site-link-mobile.png") });
+    path.join(shotDirP, "hyperpass-profile-link-mobile.png") });
   await pP.setViewportSize({ width: 1280, height: 720 });
-  await ctxP.route(sitePub.href, route => route.fulfill({
-    status: 200, contentType: "text/html", body: "<h1>Site</h1>" }));
+  await ctxP.route("https://example.com/me", route => route.fulfill({
+    status: 200, contentType: "text/html", body: "<h1>Me</h1>" }));
   const popupPromise = ctxP.waitForEvent("page");
   await pP.click("#settingsProfileUrlLink");
-  const sitePopup = await popupPromise;
-  await sitePopup.waitForURL(sitePub.href, { timeout: 10000 });
+  const linkPopup = await popupPromise;
+  await linkPopup.waitForURL("https://example.com/me", { timeout: 10000 });
   const profileLinkTap = await pP.evaluate(() => {
     const link = document.getElementById("settingsProfileUrlLink");
     return { href: link.href, title: link.title,
@@ -1851,12 +1605,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       pencilLabel: document.getElementById("settingsUrlBtn")
         .getAttribute("aria-label") };
   });
-  await sitePopup.close();
-  await ctxP.unroute(sitePub.href);
-  check("profile site link tap opens full URL new tab, editor stays closed",
-    profileLinkTap.href === sitePub.href &&
-    profileLinkTap.title === sitePub.href &&
-    profileLinkTap.aria.includes(sitePub.href) &&
+  await linkPopup.close();
+  await ctxP.unroute("https://example.com/me");
+  check("profile link tap opens full URL new tab, editor stays closed",
+    profileLinkTap.href === "https://example.com/me" &&
+    profileLinkTap.title === "https://example.com/me" &&
+    profileLinkTap.aria.includes("https://example.com/me") &&
     profileLinkTap.target === "_blank" &&
     profileLinkTap.rel.includes("noopener") &&
     !profileLinkTap.editorOpen &&
@@ -1870,14 +1624,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     focused: document.activeElement.id,
     expanded: document.getElementById("settingsUrlBtn")
       .getAttribute("aria-expanded") }));
-  check("profile site link pencil opens editor with full URL",
-    profileLinkEdit.editorOpen && profileLinkEdit.input === sitePub.href &&
+  check("profile link pencil opens editor with full URL",
+    profileLinkEdit.editorOpen &&
+    profileLinkEdit.input === "https://example.com/me" &&
     profileLinkEdit.focused === "settingsProfileUrlInput" &&
     profileLinkEdit.expanded === "true",
     JSON.stringify(profileLinkEdit));
   await pP.click("#settingsUrlCancel");
   const settingsOrder = await pP.evaluate(async () => {
-    const ids = ["profileSettings", "settingsSite", "settingsBackupRow",
+    const ids = ["profileSettings", "settingsBackupRow",
       "settingsPermissions", "settingsCustody"];
     const tops = ids.map(id => document.getElementById(id)
       .getBoundingClientRect().top + window.scrollY);
@@ -1889,7 +1644,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       resealInCustody: document.getElementById("settingsCustody")
         .contains(document.getElementById("reseal")),
       chevrons: await (async () => {
-        const ids = ["settingsXDetails", "settingsSiteDetails",
+        const ids = ["settingsXDetails",
           "settingsBackupDetails", "settingsPermissions", "settingsCustody"];
         const read = () => ids.map(id => {
           const summary = document.getElementById(id).querySelector(":scope > summary");
@@ -1901,8 +1656,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
             gap: style.gap, summaryFontSize: style.fontSize,
             summaryFontWeight: style.fontWeight };
         });
-        const nestedIds = ["settingsSiteAdvanced",
-          "settingsImportFullPaste", "recoveryCheckBox",
+        const nestedIds = ["recoveryCheckBox",
           "settingsRecoveryAdvanced"];
         const readNested = () => nestedIds.map(id => {
           const summary = document.getElementById(id)
@@ -1920,7 +1674,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
           document.getElementById(id).open = false; });
         await new Promise(r => setTimeout(r, 220));
         const closed = read();
-        document.getElementById("settingsImportFull").style.display = "block";
         ids.forEach(id => { document.getElementById(id).open = true; });
         await new Promise(r => setTimeout(r, 220));
         const nestedClosed = readNested();
@@ -1931,18 +1684,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         const nestedOpen = readNested();
         [...ids, ...nestedIds].forEach(id => {
           document.getElementById(id).open = false; });
-        document.getElementById("settingsImportFull").style.display = "none";
         return { closed, open, nestedClosed, nestedOpen };
       })() };
   });
-  check("settings order profile/x site backup permissions custody",
+  check("settings order profile/x backup permissions custody, no site",
     settingsOrder.tops.every((v, i, a) => i === 0 || v > a[i - 1]) &&
     settingsOrder.headings[0] === "Profile" &&
     settingsOrder.headings.findIndex(h => h.startsWith("X account")) <
-      settingsOrder.headings.findIndex(h => h.startsWith("Your site")) &&
-    settingsOrder.headings.findIndex(h => h.startsWith("Your site")) <
       settingsOrder.headings.findIndex(h => h.startsWith("Backup")) &&
-    !settingsOrder.headings.some(h => h === "Your siteOptional") &&
+    !settingsOrder.headings.some(h => h.startsWith("Your s"+"ite")) &&
     settingsOrder.resealInCustody &&
     /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
     /Add another passkey|Create a passkey/.test(settingsOrder.resealText) &&
@@ -1970,7 +1720,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-organized.png"), fullPage: true });
   // Settings Backup is its own section with one primary action.
-  // Site-key exports are advanced Site tools, collapsed by default.
   const backupIdle = await pP.evaluate(() => {
     document.getElementById("settingsBackupDetails").open = true;
     document.getElementById("settingsBackupRow")
@@ -1981,11 +1730,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       primaryClass: document.getElementById("settingsSaveBackup").className,
       primaryText: document.getElementById("settingsSaveBackup").textContent.trim(),
       order: [...row.querySelectorAll("button")].map(b => b.id),
-      advancedOpen: document.getElementById("settingsSiteAdvanced").open,
-      advancedHidden: ["settingsCopySiteKey","settingsExportTxt",
-        "settingsExportPem","settingsImportFullOpen","settingsAdoptOpen"]
-        .every(id => !vis(id)),
-      duplicateDoors: ["settingsSaveSiteKey","settingsBackupFileShare",
+      duplicateDoors: ["settingsBackupFileShare",
         "settingsBackupFileDownload","settingsBackupOpen"]
         .filter(id => document.getElementById(id)),
       upfront: document.getElementById("settingsBackupIntro").textContent,
@@ -1997,7 +1742,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
       ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako","settingsDelegations"]) &&
-    !backupIdle.advancedOpen && backupIdle.advancedHidden &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
     /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
@@ -2035,169 +1779,55 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pP.locator("#settingsBackupRow").screenshot({ path:
     process.env.HOME + "/workspace/your_files/hyperpass-pako/settings-pako-mobile.png" });
-  await pP.evaluate(() => {
-    document.getElementById("settingsSiteDetails").open = true;
-    document.getElementById("settingsSiteAdvanced").open = true;
+  // Review scoped app access: renew then revoke a delegation.
+  const scoped = await pP.evaluate(async () => {
+    const now = Math.floor(Date.now() / 1000);
+    appKeyEnv = await Pako.create({
+      owner: { type: "hypersnap-fid", fid: 4294967999,
+        custody: session.custody },
+      unlock: [{ kind: "password",
+        secret: "harness bundle password 1", iterations: 1000 }],
+      core: { signers: [], consents: [], receipts: [] }, items: [] });
+    appKeyOpened = await Pako.unlock(appKeyEnv,
+      { kind: "password", secret: "harness bundle password 1" });
+    await Consent.createDelegation(appKeyOpened.core, {
+      issuerPrivPkcs8: appKeyOpened.adminPriv,
+      issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+      app: "example-app", item: "thing", scopes: ["thing/read"],
+      until: now + 86400, fid: 4294967999 });
+    document.getElementById("settingsBackupDetails").open = true;
+    renderDelegations();
+    const before = document.getElementById("delegationList").textContent;
+    const renew = [...document.querySelectorAll("#delegationList button")]
+      .find(b => b.textContent === "Renew 30 days");
+    renew.click();
+    await new Promise(r => setTimeout(r, 800));
+    const afterRenew = document.getElementById("delegationList").textContent;
+    const renewNote = document.getElementById("pakoNote").textContent;
+    const revoke = [...document.querySelectorAll("#delegationList button")]
+      .find(b => b.textContent === "Revoke example-app");
+    revoke.click();
+    await new Promise(r => setTimeout(r, 800));
+    return { before, afterRenew, renewNote,
+      afterRevoke: document.getElementById("delegationList").textContent,
+      revokeNote: document.getElementById("pakoNote").textContent,
+      revoked: appKeyOpened.core.signers[0].revoked };
   });
-  const advancedSite = await pP.evaluate(() => ({
-    copy: document.getElementById("settingsCopySiteKey").checkVisibility(),
-    txt: document.getElementById("settingsExportTxt").checkVisibility(),
-    pem: document.getElementById("settingsExportPem").checkVisibility() }));
-  check("advanced site tools open only on demand",
-    advancedSite.copy && advancedSite.txt && advancedSite.pem,
-    JSON.stringify(advancedSite));
-  await pP.click("#settingsImportFullOpen");
-  const importPanel = await pP.evaluate(() => {
-    document.getElementById("settingsImportFull")
+  check("Review scoped app access renews then revokes",
+    /example-app: thing\/read/.test(scoped.before) &&
+    /Renewed example-app for 30 days/.test(scoped.renewNote) &&
+    /revoked/.test(scoped.afterRevoke) && scoped.revoked &&
+    /Future use is stopped/.test(scoped.revokeNote),
+    JSON.stringify(scoped));
+  await pP.evaluate(() => {
+    const d = document.getElementById("settingsDelegations")
+      .closest("details");
+    if (d) d.open = true;
+    document.getElementById("delegationList")
       .scrollIntoView({ block: "center" });
-    const pick = document.getElementById("settingsImportFullPick");
-    const file = document.getElementById("settingsImportFullFile");
-    return { pickVisible: pick.checkVisibility(),
-      pickPrimary: pick.className === "",
-      pickText: pick.textContent.trim(),
-      accept: file.accept,
-      pasteOpen: document.getElementById("settingsImportFullPaste").open,
-      pasteVisible: document.getElementById("settingsImportFullText")
-        .checkVisibility(),
-      copy: document.getElementById("settingsImportFull").innerText };
   });
-  check("full site key import: .pem picker primary, paste collapsed",
-    importPanel.pickVisible && importPanel.pickPrimary &&
-    importPanel.pickText === "Choose .pem file" &&
-    importPanel.accept.includes(".pem") &&
-    importPanel.accept.includes(".txt") &&
-    importPanel.accept.includes("text/plain") &&
-    !importPanel.pasteOpen && !importPanel.pasteVisible &&
-    /read on this device only/.test(importPanel.copy) &&
-    /save your backup again/.test(importPanel.copy),
-    JSON.stringify(importPanel));
-  await pP.locator("#settingsImportFull").screenshot({ path:
-    path.join(shotDirP, "hyperpass-site-key-import-desktop.png") });
-  await pP.setViewportSize({ width: 390, height: 844 });
-  await pP.evaluate(() => document.getElementById("settingsImportFull")
-    .scrollIntoView({ block: "center" }));
-  await pP.locator("#settingsImportFull").screenshot({ path:
-    path.join(shotDirP, "hyperpass-site-key-import-mobile.png") });
-  await pP.setViewportSize({ width: 1280, height: 720 });
-  await pP.evaluate(() => { session.custodyPriv = A.rand(32); });
-  await pP.setInputFiles("#settingsImportFullFile", {
-    name: "site.pem", mimeType: "application/x-pem-file",
-    buffer: Buffer.from("not a pem") });
-  await pP.waitForFunction(() =>
-    /not a full site key backup/.test(
-      document.getElementById("settingsImportFullNote").textContent));
-  const invalidFile = await pP.evaluate(() => ({
-    note: document.getElementById("settingsImportFullNote").textContent,
-    fileValue: document.getElementById("settingsImportFullFile").value,
-    textValue: document.getElementById("settingsImportFullText").value }));
-  check("full site key import: invalid .pem plain error, input cleared",
-    /export both site keys/.test(invalidFile.note) &&
-    !invalidFile.fileValue && !invalidFile.textValue,
-    JSON.stringify(invalidFile));
-  await pP.evaluate(() => {
-    document.getElementById("settingsImportFullPaste").open = true;
-    document.getElementById("settingsImportFullText").value = "paste secret";
-  });
-  await pP.click("#settingsImportFullGo");
-  await pP.waitForFunction(() =>
-    /not a full site key backup/.test(
-      document.getElementById("settingsImportFullNote").textContent) &&
-    document.getElementById("settingsImportFullText").value === "");
-  const validBackupText = await pP.evaluate(async () => {
-    const SK = await import("/site-key.js");
-    const M = await import("/site-mldsa.js");
-    const { ml_dsa65 } = await import("/ml-dsa65.js");
-    const mat = siteMaterial();
-    const siteKey = await SK.deriveSiteKey(mat.material, 0,
-      { label: mat.label });
-    const mlDsaKey = await M.deriveSiteMlDsaKey(mat.material, 0, ml_dsa65);
-    const binding = await M.createSiteBinding({ siteKey, mlDsaKey,
-      mlDsa65: ml_dsa65, created: 1797810074, sequence: 1 });
-    const edSeed = await SK.deriveSiteKeySeed(mat.material, 0,
-      { label: mat.label });
-    const mlSeed = await M.deriveMlDsaSeed(mat.material, 0);
-    const pemBlock = (label, der) => "-----BEGIN " + label + "-----\n" +
-      btoa(String.fromCharCode(...der)).replace(/(.{64})/g, "$1\n") +
-      "\n-----END " + label + "-----\n";
-    const text = pemBlock("PRIVATE KEY", new Uint8Array([
-        ...Uint8Array.from("302e020100300506032b657004220420"
-          .match(/../g), h => parseInt(h, 16)), ...edSeed])) +
-      pemBlock("PRIVATE KEY", new Uint8Array([...new Uint8Array(22),
-        ...mlSeed])) +
-      pemBlock("CROPTOP BINDING", binding.cbor);
-    edSeed.fill(0); mlSeed.fill(0);
-    return text;
-  });
-  await pP.evaluate(() => save({ fid: session.fid, custody: session.custody,
-    recoveryVerifiedAt: new Date().toISOString(),
-    backup: { fileSavedAt: new Date().toISOString(),
-      completedAt: new Date().toISOString() } }));
-  await pP.setInputFiles("#settingsImportFullFile", {
-    name: "site-key.txt", mimeType: "text/plain",
-    buffer: Buffer.from(validBackupText) });
-  await pP.waitForFunction(() =>
-    /^Imported\. Save your backup again/.test(
-      document.getElementById("settingsImportFullNote").textContent),
-    null, { timeout: 15000 });
-  const importedFile = await pP.evaluate(() => ({
-    note: document.getElementById("settingsImportFullNote").textContent,
-    fileValue: document.getElementById("settingsImportFullFile").value,
-    textValue: document.getElementById("settingsImportFullText").value,
-    boundStored: !!localStorage.getItem(
-      "hp-site-bound:" + session.custody),
-    backupStale: !!load()?.backup?.fileStaleAt,
-    saveLabel: document.getElementById("settingsSaveBackup").textContent }));
-  check("full site key import: valid file stores bound material, prompts updated backup, clears input",
-    importedFile.boundStored && importedFile.backupStale &&
-    importedFile.saveLabel === "Save your updated backup" &&
-    !importedFile.fileValue && !importedFile.textValue &&
-    /sign in to the site composer again and Publish/.test(importedFile.note),
-    JSON.stringify(importedFile));
-  const keyHelp = await pP.evaluate(() => {
-    document.getElementById("settingsAdoptOpen").click();
-    return document.getElementById("settingsAdoptHelp").textContent; });
-  check("site import instructions: all three lines, BEGIN/END, file itself",
-    /all three lines/.test(keyHelp) && /BEGIN and END/.test(keyHelp) &&
-    /middle line alone is not a key file/.test(keyHelp) &&
-    /pass the file itself/.test(keyHelp) &&
-    /Keychain cannot import/.test(keyHelp));
-  await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
-  await pP.click("#settingsCopySiteKey");
-  await pP.waitForFunction(() =>
-    /Anyone with this key can publish as your site\. Tap again/.test(
-      document.getElementById("keysNote").textContent));
-  await pP.click("#settingsCopySiteKey");
-  await pP.waitForFunction(() =>
-    /^Copied and verified/.test(
-      document.getElementById("keysNote").textContent),
-    null, { timeout: 10000 });
-  const keyCopied = await pP.evaluate(() => navigator.clipboard.readText());
-  const { parseSiteKeyPem: parseKey2 } = await import("../site-key.js");
-  const keyParsed = await parseKey2(keyCopied);
-  const siteK51 = (sitePub.href.match(/k51[a-z0-9]+/) || [])[0];
-  check("settings copy site key: clipboard PEM parses, k51 matches site, status warns clipboard",
-    keyParsed.ipnsName === siteK51 &&
-    /Clear your clipboard after pasting/.test(await pP.evaluate(() =>
-      document.getElementById("keysNote").textContent)));
-  const flatOpen = await pP.evaluate(() =>
-    ["settingsExportPem","settingsImportFullOpen","settingsAdoptOpen"]
-      .every(id => document.getElementById(id).checkVisibility()) &&
-    ["settingsSwitch","showQr","recoveryCheckBox"]
-      .every(id => document.getElementById("settingsCustody")
-        .contains(document.getElementById(id))));
-  check("advanced site tools; switch/device/recovery in Passkey and recovery", flatOpen);
-  for (const [btn, fname] of [["#settingsExportTxt", "site-key.txt"],
-      ["#settingsExportPem", "site.pem"]]) {
-    const dlP = pP.waitForEvent("download", { timeout: 10000 });
-    await pP.click(btn); await pP.click(btn);
-    const d = await dlP;
-    const fp = "/tmp/hyperpass-harness-" + fname;
-    await d.saveAs(fp);
-    const body = fs.readFileSync(fp, "utf8");
-    check("settings export " + fname + " filename and verified content",
-      d.suggestedFilename() === fname && body === keyCopied &&
-      (await parseKey2(body)).ipnsName === siteK51, d.suggestedFilename());
-  }
+  await pP.locator("#settingsBackupRow").screenshot({ path:
+    path.join(shotDirP, "hyperpass-review-scoped-access.png") });
   // Profile card: name top, signed-in dot with text label, FID once.
   const card = await pP.evaluate(() => {
     document.getElementById("settingsBackupDetails").open = true;
@@ -2210,16 +1840,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       fidCount: (keys.match(/FID 4294967999/g) || []).length,
       savePrimary: document.getElementById("settingsSaveBackup")
         .checkVisibility(),
-      exportAdvanced: document.getElementById("settingsSite")
-        .contains(document.getElementById("settingsSiteAdvanced")),
-      backupRow: ["settingsAdoptOpen","settingsCopySiteKey","settingsExportTxt","settingsExportPem"]
-        .every(id => document.getElementById(id).checkVisibility()) };
+      backupRow: !!document.getElementById("settingsDelegations") };
   });
   check("profile card: name, signed-in label, FID once, one backup primary",
     card.who === "New Name" && card.status === "Signed in" &&
     card.aria === "Signed in" && card.fid === "FID 4294967999" &&
-    card.fidCount === 1 && card.backupRow && card.savePrimary &&
-    card.exportAdvanced, JSON.stringify(card));
+    card.fidCount === 1 && card.backupRow && card.savePrimary,
+    JSON.stringify(card));
   await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-profile-card.png") });
   // Settings panel subtraction: X is a collapsed optional row, Backup
   // collapsed by default. A Hypersnap twitter field alone is a saved
@@ -2310,119 +1937,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-x-backup-mobile.png") });
   await pP.setViewportSize({ width: 1280, height: 720 });
-  // Adopted state, honest labels: starter+no backup keeps Save
-  // primary; backup done / sequence advanced / user marked hide
-  // the Save primary, export flat in collapsed Backup.
-  {
-    const HELLO = "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze";
-    const probeState = () => pP.evaluate(() => {
-      document.getElementById("settingsBackupDetails").open = true;
-      return {
-      save: document.getElementById("settingsSaveBackup").checkVisibility(),
-      saveClass: document.getElementById("settingsSaveBackup").className,
-      label: document.getElementById("settingsSiteState").textContent,
-      labelVis: document.getElementById("settingsSiteState").checkVisibility(),
-      markVis: !!document.getElementById("settingsMarkAdopted"),
-      linkVis: document.getElementById("settingsSiteLink").checkVisibility(),
-      siteOpen: document.getElementById("settingsSiteDetails").open,
-      summaryMeta: document.getElementById("settingsSiteSummaryMeta").textContent,
-      exportFlat: document.getElementById("settingsSite")
-        .contains(document.getElementById("settingsSiteAdvanced")),
-      backupInSite: document.getElementById("settingsSite")
-        .contains(document.getElementById("settingsBackupRow")),
-      backupOpen: document.getElementById("settingsBackupDetails").open,
-      backupIndent: document.getElementById("settingsBackupRow")
-        .style.marginLeft,
-      setProfileUrl: document.getElementById("settingsSite")
-        .contains(document.getElementById("settingsSetProfileUrl")),
-      profileUrlText: document.getElementById("settingsProfileUrl")
-        .textContent,
-      note: document.getElementById("settingsSiteNote").textContent }; });
-    const setRecord = (seq, cid) => pP.evaluate(({ seq, cid }) => {
-      const d = document.getElementById("settingsSiteDetails");
-      d.dataset.complete = ""; d.open = false;
-      document.getElementById("settingsSiteAdvanced").open = false;
-      siteRecord = { sequence: seq, value: "/ipfs/" + cid };
-      renderSettingsSite();
-    }, { seq, cid });
-    await pP.evaluate(() => {
-      localStorage.removeItem("hp-site-state");
-      localStorage.removeItem("hs-auth-v1");
-    });
-    await setRecord(1, HELLO);
-    const starter = await probeState();
-    check("adopted state starter+no backup: Save your backup primary, Backup separate",
-      starter.save && starter.saveClass === "" && !starter.labelVis &&
-      !starter.markVis && !starter.siteOpen && !starter.linkVis &&
-      starter.summaryMeta.includes("New Name") && !starter.note &&
-      starter.exportFlat &&
-      !starter.backupInSite && starter.setProfileUrl &&
-      starter.profileUrlText.includes("…") && starter.profileUrlText.endsWith(".crop.top/"),
-      JSON.stringify(starter));
-    await pP.evaluate(() => {
-      localStorage.setItem("hs-auth-v1", JSON.stringify({ fid: 4294967999,
-        custody: session.custody,
-        backup: { completedAt: new Date().toISOString(), pemDone: true } }));
-      renderSettingsSite();
-    });
-    await pP.evaluate(() => { document.activeElement.blur();
-      document.getElementById("settingsBackupDetails")
-        .dataset.hidePrimary = ""; renderSettingsSite(); });
-    const backedUp = await probeState();
-    check("adopted state backup done: Backup collapsed separate, no adopted claim",
-      backedUp.save && !backedUp.siteOpen && !backedUp.linkVis && !backedUp.note &&
-      backedUp.exportFlat && !backedUp.labelVis &&
-      !backedUp.backupInSite,
-      JSON.stringify(backedUp));
-    await pP.evaluate(() => {
-      localStorage.removeItem("hs-auth-v1");
-      localStorage.removeItem("hp-site-state");
-    });
-    await setRecord(1, HELLO);
-    // Live-derived updated signal: host bound (published from
-    // Croptop), memory only, no stored starter baseline.
-    await pP.evaluate(() => {
-      const name = document.getElementById("settingsSiteLink").href
-        .match(/k51[a-z0-9]+/)[0];
-      siteHostBoundFor = name; siteHostBound = true;
-    });
-    await setRecord(2, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi");
-    await pP.evaluate(() => { document.activeElement.blur();
-      document.getElementById("settingsBackupDetails")
-        .dataset.hidePrimary = ""; renderSettingsSite(); });
-    const advanced = await probeState();
-    check("adopted state sequence advanced: Site updated since starter, never Adopted",
-      advanced.label === "Site updated since starter" && !advanced.labelVis &&
-      !advanced.siteOpen && !advanced.note &&
-      advanced.exportFlat,
-      JSON.stringify(advanced));
-    // Legacy local mark only; no prominent adopt CTA in UI.
-    await pP.evaluate(() => {
-      const name = document.getElementById("settingsSiteLink").href
-        .match(/k51[a-z0-9]+/)[0];
-      saveSiteState(name, { markedAdoptedAt: Date.now() });
-      document.activeElement.blur();
-      document.getElementById("settingsBackupDetails")
-        .dataset.hidePrimary = "";
-      renderSettingsSite();
-    });
-    const marked = await probeState();
-    const persisted = await pP.evaluate(() =>
-      JSON.parse(localStorage.getItem("hp-site-state") || "{}"));
-    check("adopted state user marked: You marked adopted, persisted per site/FID",
-      marked.label === "You marked adopted" && !marked.markVis &&
-      !marked.siteOpen && !marked.note &&
-      marked.exportFlat &&
-      Object.keys(persisted).some(k =>
-        k.startsWith("4294967999|k51") && persisted[k].markedAdoptedAt &&
-        !persisted[k].starterCid && !persisted[k].starterSequence),
-      JSON.stringify({ marked, keys: Object.keys(persisted) }));
-    await pP.evaluate(() => {
-      localStorage.removeItem("hp-site-state");
-      localStorage.removeItem("hs-auth-v1");
-    });
-    await setRecord(1, HELLO);
-  }
   // Settings subtraction: profile card first, no heading block,
   // no Settings label, no in-frame Close (shell x is the one close).
   const subtracted = await pP.evaluate(() => {
@@ -2487,70 +2001,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     nameCancel.editor === "none" && nameCancel.save === "none" &&
     nameCancel.value === "New Name" && nameCancel.who === "New Name" &&
     nameCancel.focused === "settingsNameBtn", JSON.stringify(nameCancel));
-  // Hello starter page: Croptop download link + numbered steps.
-  const pHello = await ctxP.newPage();
-  pHello.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
-  await pHello.goto(base + "/site-hello/index.html");
-  const hello = await pHello.evaluate(() => ({
-    text: document.body.innerText,
-    links: [...document.querySelectorAll("a")].map(a => a.href),
-    steps: document.querySelectorAll("ol li").length }));
-  check("hello page: download link, numbered get-a-site steps, plain copy",
-    hello.links.includes("https://crop.top/9E6717AF-A8EF-4475-8FC8-CB3BC64E7846/") &&
-    hello.steps === 4 && /Your site is live/.test(hello.text) &&
-    /starter page holds your address/.test(hello.text) &&
-    /adopt the site in Croptop/.test(hello.text), JSON.stringify(hello.links));
-  await pHello.screenshot({ path: path.join(shotDirP, "hyperpass-hello.png") });
-  await pHello.close();
-  // Restored signer-only session: cached public k51 shows unpublished,
-  // never the false "predates" label.
-  state.siteRecord = null;
-  const restored = await pP.evaluate(async () => {
-    const name = document.getElementById("siteName").value;
-    session = { fid: 4294967999, custody: session.custody,
-      signerSeed: session.signerSeed, signerPub: session.signerPub,
-      custodyPriv: null, entropy: null, siteName: name };
-    siteNameFor = null;
-    await renderSiteName();
-    return { name, shown: document.getElementById("siteName").value,
-      addr: document.getElementById("settingsSiteAddrPlain").textContent,
-      note: document.getElementById("settingsSiteNote").textContent,
-      publish: document.getElementById("settingsPublishSite").style.display,
-      pemDisabled: document.getElementById("settingsExportPem").disabled };
-  });
-  check("restored session keeps cached site, no predates label",
-    restored.shown === restored.name && !restored.addr &&
-    !/Optional/.test(restored.note) && restored.publish !== "none" &&
-    !restored.pemDisabled, JSON.stringify(restored));
-  // True legacy bundle: proven no entropy after unlock -> setup derives
-  // deterministically from custody, binding cached, PEM enabled.
-  const legacy = await pP.evaluate(async () => {
-    localStorage.removeItem("hs-auth-v1");
-    session = { fid: 4294967999, custody: "0x00000000000000000000000000000000000000cd",
-      signerSeed: session.signerSeed, signerPub: session.signerPub,
-      custodyPriv: A.rand(32), entropy: null, entropyKnown: true };
-    siteNameFor = null;
-    document.getElementById("siteName").value = "";
-    await renderSiteName();
-    const setupShown = document.getElementById("settingsSiteSetup").style.display;
-    const pemBefore = document.getElementById("settingsExportPem").disabled;
-    await document.getElementById("settingsSiteSetup").onclick();
-    const name1 = document.getElementById("siteName").value;
-    const rec = JSON.parse(localStorage.getItem("hs-auth-v1") || "null");
-    siteNameFor = null; session.siteName = null;
-    await renderSiteName();
-    return { setupShown, pemBefore, name1,
-      name2: document.getElementById("siteName").value,
-      derivation: session.siteDerivation,
-      pemAfter: document.getElementById("settingsExportPem").disabled,
-      note: document.getElementById("settingsSiteNote").textContent };
-  });
-  check("legacy no-entropy: setup offered, PEM honest-disabled, deterministic k51",
-    legacy.setupShown !== "none" && legacy.pemBefore &&
-    /^k51[0-9a-z]{50,}$/.test(legacy.name1) && legacy.name1 === legacy.name2 &&
-    legacy.derivation === "custody-legacy-v1" && !legacy.pemAfter &&
-    !/Optional/.test(legacy.note), JSON.stringify(legacy));
-  await pP.screenshot({ path: path.join(shotDirP, "hyperpass-settings-legacy-site.png") });
   const xss = await pP.evaluate(async () => {
     const payload = "<img src=x onerror=window.__xss=1>";
     renderProfileSettings({ display: payload, pfp: "javascript:alert(1)" });
@@ -2604,7 +2054,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const ctxE = await browser.newContext();
   const pE = await ctxE.newPage();
   pE.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
-  const shotDir = path.join(ROOT, "..", "your_files", "croptop-extensions");
+  const shotDir = path.join(ROOT, "..", "your_files", "hyperpass-harness");
   fs.mkdirSync(shotDir, { recursive: true });
   await pE.goto(base + "/auth");
   await pE.waitForTimeout(600);
@@ -3118,7 +2568,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pDC.close();
 }
 
-{ // Permissions loop (2026-12-21, your-site Lola FID 460): consent
+{ // Permissions loop (2026-12-21, example-app Lola FID 460): consent
   // granted, then auth-origin partitioned storage loses grants /
   // signer cache / session (cross-origin iframe jar). The app still
   // holds the sealed signer leaf proving that consent. Reconnect
@@ -3549,16 +2999,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pD.close();
 }
 
-{ // Site composer hosted same-origin: page + modules load, sign-in
-  // button present, no pageerror (pageerror counts as failure).
+{ // Deleted cousin routes stay gone.
   const pC = await ctx.newPage();
-  pC.on("pageerror", e => { console.log("PAGEERROR composer", e.message); failures++; });
-  await pC.goto(base + "/composer/", { waitUntil: "load" });
-  await pC.waitForTimeout(800);
-  const composerOk = await pC.evaluate(() =>
-    Boolean(document.getElementById("signin")) &&
-    document.title === "Write on your site");
-  check("composer page loads at /composer/", composerOk);
+  const gone = [];
+  for (const route of ["/comp"+"oser/", "/site-"+"hello/", "/site-"+"key.js"]) {
+    const r = await pC.goto(base + route, { waitUntil: "load" });
+    gone.push([route, r.status()]);
+  }
+  check("deleted site cousin routes 404",
+    gone.every(([, status]) => status === 404), JSON.stringify(gone));
   await pC.close();
 }
 { // FID-switch pairing: signer claimed by the other known account
@@ -3764,7 +3213,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       JSON.stringify(["Continue with synced passkey"]),
     JSON.stringify(approverSignedOut));
   await pS.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-handoff-approver-signed-out-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-handoff-approver-signed-out-mobile.png" });
   // Legacy FID with no passkey on approver: recovery is a direct
   // door, Create/another-device are hidden, unlock returns here.
   await pS.click("#pairingRecover");
@@ -3784,7 +3233,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /return to approve/.test(pairingRecoveryUx.hint),
     JSON.stringify(pairingRecoveryUx));
   await pS.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-handoff-legacy-recovery-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-handoff-legacy-recovery-mobile.png" });
   await pS.evaluate(() => {
     const priv = new Uint8Array(32); priv[31] = 2;
     setSession({ fid: 4294967998, custody: A.custodyAddress(priv),
@@ -3831,7 +3280,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /Permissions: post/.test(approverUx.summary),
     JSON.stringify(approverUx));
   await pS.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-handoff-approver-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-handoff-approver-mobile.png" });
   const submitsBeforePass = state.submits.length;
   await pS.fill("#pairingSas", sas === "000000" ? "111111" : "000000");
   await pS.click("#pairingApprove");
@@ -3912,7 +3361,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !("sealed" in state.pairingDecision),
     JSON.stringify(state.pairingDecision));
   await pR.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-handoff-success-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-handoff-success-mobile.png" });
   const approverDone = await pS.evaluate(() => ({
     text: document.getElementById("pairingDone").textContent,
     go: document.getElementById("pairingDoneGo").style.display,
@@ -3942,7 +3391,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     guestHome.verify === "none" && guestHome.diagnostics === "none",
     JSON.stringify(guestHome));
   await pR.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-guest-home-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-guest-home-mobile.png" });
   await pR.reload({ waitUntil: "load" });
   await pR.waitForFunction(() =>
     document.getElementById("stepHome").style.display === "block" &&
@@ -4032,21 +3481,17 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pR.waitForTimeout(300);
   const guestSettings = await pR.evaluate(() => ({
     signed: document.getElementById("settingsSignedIn").textContent,
-    siteNote: document.getElementById("settingsSiteNote").textContent,
     backupIntro: document.getElementById("settingsBackupIntro").textContent,
     custodyFull: document.getElementById("settingsBackupFullAccess").style.display,
     saveBackup: document.getElementById("settingsSaveBackup").style.display,
-    advanced: document.getElementById("settingsSiteAdvanced").style.display,
     reseal: document.getElementById("reseal").style.display,
     exportKeys: document.getElementById("exportKeys").style.display,
     addDevice: document.getElementById("showQr").style.display }));
   check("guest settings hide custody-only actions",
     /Guest pass/.test(guestSettings.signed) &&
-    /site key is not on this device/.test(guestSettings.siteNote) &&
     /not on this device/.test(guestSettings.backupIntro) &&
     guestSettings.custodyFull !== "none" &&
     guestSettings.saveBackup === "none" &&
-    guestSettings.advanced === "none" &&
     guestSettings.reseal === "none" &&
     guestSettings.exportKeys === "none" &&
     guestSettings.addDevice === "none", JSON.stringify(guestSettings));
@@ -4069,7 +3514,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       ["Recovery code", "Backup password", "Backup file"]),
     JSON.stringify(fullUx));
   await pR.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-full-access-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-full-access-mobile.png" });
   // Wrong-account backup file must not replace the guest session.
   const wrongFile = await pR.evaluate(async () => {
     const rec = { credentialId: "wrong", custody: "0x" + "22".repeat(20),
@@ -4141,7 +3586,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /save your updated backup/.test(upgraded.backupNote),
     JSON.stringify(upgraded));
   await pR.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-full-access-ready-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-full-access-ready-mobile.png" });
   // Screenshot regression: full access + passkey ready, Save your
   // backup share is denied by the embedding browser. Success must
   // not sit over a raw Permission denied; download is the fallback.
@@ -4176,7 +3621,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     denied.primaryVisible && denied.saveVisible,
     JSON.stringify({ deniedName, ...denied }));
   await pR.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-full-access-share-denied-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-full-access-share-denied-mobile.png" });
   await pR.evaluate(() => {
     Object.defineProperty(navigator, "share", { configurable: true,
       value: async () => { throw new DOMException(
@@ -4203,8 +3648,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       fid: 4294967999, signerPub: "aa".repeat(32),
       recoverySealed: "sealed", salt: "AAAAAAAAAAAAAAAAAAAAAA==" };
     save(rec);
-    localStorage.setItem("hp-site-bound:" + rec.custody,
-      JSON.stringify({ sealed: "bound-test" }));
     const text = await encryptedBackupFileText();
     const parsed = await parseEncryptedBackupFile(text);
     let tamper = "";
@@ -4213,29 +3656,22 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       await parseEncryptedBackupFile(JSON.stringify(bad));
     } catch (e) { tamper = e.message; }
     localStorage.removeItem("hs-auth-v1");
-    localStorage.removeItem("hp-site-bound:" + rec.custody);
     const imported = await importEncryptedBackupText(text);
-    const boundRestored = localStorage.getItem(
-      "hp-site-bound:" + rec.custody);
     return { wrapper: JSON.parse(text).type,
       checksum: /^[0-9a-f]{64}$/.test(JSON.parse(text).checksum),
       parsedFid: parsed.fid, importedFid: imported.fid, tamper,
       picker: !!document.getElementById("importFile"),
-      boundInFile: JSON.parse(text).record.siteBoundSealed?.sealed,
-      boundRestored: boundRestored && JSON.parse(boundRestored).sealed,
       oneSaveButtons: ["backupSaveFile", "settingsSaveBackup", "pairSaveBackup"]
         .every(id => document.getElementById(id)) &&
         !document.getElementById("backupFileShare") &&
         !document.getElementById("settingsBackupFileDownload") };
   });
-  check("one backup file checksum + bound site roundtrip, one save action",
+  check("one backup file checksum roundtrip, one save action",
     backupFile.wrapper === "hyperpass-encrypted-backup" &&
     backupFile.checksum && backupFile.parsedFid === 4294967999 &&
     backupFile.importedFid === 4294967999 &&
     /checksum does not match/.test(backupFile.tamper) &&
-    backupFile.picker && backupFile.oneSaveButtons &&
-    backupFile.boundInFile === "bound-test" &&
-    backupFile.boundRestored === "bound-test",
+    backupFile.picker && backupFile.oneSaveButtons,
     JSON.stringify(backupFile));
   await ctxB.close();
 }
@@ -4307,7 +3743,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /did not confirm Face ID/.test(prfCases.noUv.hint),
     JSON.stringify(prfCases.noUv));
   await pP.screenshot({ path: process.env.HOME +
-    "/workspace/your_files/croptop-extensions/hyperpass-prf-recovery-mobile.png" });
+    "/workspace/your_files/hyperpass-harness/hyperpass-prf-recovery-mobile.png" });
   await ctxP.close();
 }
 
@@ -4336,7 +3772,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
           credentialId: "banny-cred", at: 2 }] }));
   });
   const req = Buffer.from(JSON.stringify({
-    type: "identity.read", id: "video1", app: "your-site",
+    type: "identity.read", id: "video1", app: "example-app",
     appName: "Banny Fan Club", scopes: ["cast.publish", "reaction.like"],
     prompt: "select_account" })).toString("base64url");
   await pV.goto(base + "/auth#sdk=" + req, { waitUntil: "load" });
@@ -4371,7 +3807,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 }
 
 { // Kevin Dec 23: switching among many passkey accounts that
-  // already granted this site must not re-ask scoped permissions.
+  // already granted this app must not re-ask scoped permissions.
   // Three accounts, live covering app signers granted under the
   // old app id, grants only under the old id, app renamed. Every
   // switch is silent: no consent, no passkey, no KEY_ADD. Then
@@ -4519,8 +3955,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 }
 
 
-// New FID from an app (Croptop): profile gate user-chosen name +
-// picture, neutral initials placeholder, no app/site branding
+// New FID from an app: profile gate user-chosen name +
+// picture, neutral initials placeholder, no app branding
 // default. Typed name prefills only; consent locks profile.update;
 // reply carries the chosen name and no picture.
 {
@@ -4540,8 +3976,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     Hyperpass.configure({ origin: location.origin, authHash: null,
       ui: { placement: "modal" } });
     window.__gate = "pending";
-    Hyperpass.connect({ app: "croptop-gate-test",
-      appName: "Croptop Gate Site", scopes: ["cast.publish"],
+    Hyperpass.connect({ app: "example-gate-test",
+      appName: "Example Gate App", scopes: ["cast.publish"],
       prompt: "create_account", displayName: "Typed Name" })
       .then(r => window.__gate = r)
       .catch(e => window.__gate = "error:" + e.message);
@@ -4587,12 +4023,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     pfpShown: document.getElementById("ftuePfpPreview").style.display,
     text: document.getElementById("stepProfile").innerText,
     result: "pending" }));
-  check("app-create profile gate: typed name prefill, neutral initials, no site branding default",
+  check("app-create profile gate: typed name prefill, neutral initials, no app branding default",
     gate.title === "Who are you?" && gate.name === "Typed Name" &&
     gate.preview === "Typed Name" && gate.initials === "TN" &&
     gate.initialsChecked && gate.pfpShown === "none" &&
     /Nothing is set for/.test(gate.text) &&
-    !/Croptop Gate Site/.test(gate.name + gate.preview),
+    !/Example Gate App/.test(gate.name + gate.preview),
     JSON.stringify(gate));
   const shotDirG = path.join(ROOT, "..", "your_files",
     "hyperpass-profile-gate");
@@ -4652,10 +4088,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const publicKey = btoa(bin).replace(/\+/g, "-")
       .replace(/\//g, "_").replace(/=+$/, "");
     window.__appKey = "pending";
-    Hyperpass.releaseAppKey({ app: "croptop-desktop",
-      item: "site-key", requestId: "harness-request-1", publicKey,
+    Hyperpass.releaseAppKey({ app: "example-desktop",
+      item: "thing-key", requestId: "harness-request-1", publicKey,
       expires: Date.now() + 300000,
-      purpose: "Add your site to Croptop on this Mac" })
+      purpose: "Add your thing to Example on this Mac" })
       .then(r => { window.__appKey = "resolved:" + !!r.ciphertext; })
       .catch(e => { window.__appKey = "rejected:" + e.message; });
   });
@@ -4666,7 +4102,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     document.getElementById("stepAdopt")?.style.display === "block" &&
     /Release this app key/.test(
       document.getElementById("authHeadline").textContent) &&
-    /Add your site to Croptop on this Mac/.test(
+    /Add your thing to Example on this Mac/.test(
       document.getElementById("adoptBody").textContent) &&
     /never shown/.test(document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
@@ -4697,10 +4133,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // Seal variant overlay + cancel.
   await pA.evaluate(() => {
     window.__appKey = "pending";
-    Hyperpass.sealAppKey({ app: "croptop-desktop", item: "site-key",
-      label: "Site key", payload: "AQID",
+    Hyperpass.sealAppKey({ app: "example-desktop", item: "thing-key",
+      label: "Thing key", payload: "AQID",
       requestId: "harness-request-2", expires: Date.now() + 300000,
-      purpose: "Save your site key" })
+      purpose: "Save your thing key" })
       .then(() => { window.__appKey = "resolved"; })
       .catch(e => { window.__appKey = "rejected:" + e.message; });
   });
@@ -4758,131 +4194,71 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 }
 
 
-{ // First-seal migration: existing site vault item detection across
-  // account shapes (entropy, legacy-custody with only the public
-  // site address cached, site-seed), payload is desktop-adopt
-  // {name, pem} JSON, and a cached site whose key is not in the
-  // vault detects as none instead of sealing the wrong key.
+{ // First-seal generic: copy another sealed item, paste/create/
+  // import offered; no derived existing item.
   const ctxV = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const pV = await ctxV.newPage();
-  pV.on("pageerror", e => { console.log("PAGEERROR vault-item", e.message); failures++; });
+  pV.on("pageerror", e => { console.log("PAGEERROR first-seal", e.message); failures++; });
   await pV.goto(base + "/auth.html");
-  await pV.waitForFunction(() => typeof existingVaultItemInfo === "function",
-    null, { timeout: 15000 });
-  const vaultShapes = await pV.evaluate(async () => {
-    const SK = await import("./site-key.js");
-    const fixed = n => new Uint8Array(32).fill(n);
-    const custody = "0x00000000000000000000000000000000000000ab";
-    const reset = () => {
-      localStorage.removeItem("hs-auth-v1");
-      localStorage.removeItem("hp-accounts");
-    };
-    const payloadOk = async item => {
-      if (!item) return false;
-      const j = JSON.parse(new TextDecoder().decode(item.bytes));
-      const parsed = await SK.parseSiteKeyPem(j.pem);
-      return j.name === item.name && item.label === item.name &&
-        parsed.ipnsName === j.name && /^k51[0-9a-z]+$/.test(j.name);
-    };
-    // Entropy shape (fresh native account, published site cached).
-    reset();
-    session = { fid: 4294967472, custody, custodyPriv: fixed(7),
-      entropy: fixed(11), siteSeed: null, siteName: null,
-      siteDerivation: null };
-    const entropyInfo = await existingVaultItemInfo();
-    const entropyPayload = await payloadOk(await existingVaultItemBytes());
-    // First-seal approve offers Seal existing vault item.
-    adoptReq = { kind: "release", app: "croptop-desktop",
-      item: "site-key", label: "Croptop site key",
-      purpose: "Add your site to Croptop on this Mac",
-      requestId: "harness-vault-1", expires: Date.now() + 300000,
+  await pV.waitForTimeout(600);
+  const firstSeal = await pV.evaluate(async () => {
+    localStorage.removeItem("hs-auth-v1");
+    localStorage.removeItem("hp-accounts");
+    const custody = "0x" + "11".repeat(20);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7),
+      entropy: new Uint8Array(32).fill(11) };
+    adoptReq = { kind: "release", app: "example-desktop",
+      item: "thing-key", label: "Thing key",
+      purpose: "Add your thing to Example on this Mac",
+      requestId: "harness-first-seal-1", expires: Date.now() + 300000,
       sdkId: "harness", publicKey: new Uint8Array(65) };
     adoptError = null; adoptState = "consent"; adoptNoteText = "";
-    appKeyOpened = { items: [], core: { signers: [], consents: [] } };
-    appKeyItems = []; appKeyVaultInfo = entropyInfo;
-    showStep();
-    const firstSeal = {
-      primary: document.getElementById("adoptPrimary").textContent,
-      detail: document.getElementById("appKeyDetail").textContent };
-    // Legacy shape: no entropy/site-seed, no derivation flag, only
-    // the public site address cached (bound desktop-adopted site).
-    reset();
-    const legacyPriv = fixed(13);
-    const legacyName = (await SK.deriveSiteName(legacyPriv, 0,
-      { label: LEGACY_SITE_LABEL })).ipnsName;
-    session = { fid: 4294967457, custody, custodyPriv: legacyPriv,
-      entropy: null, siteSeed: null, siteName: legacyName,
-      siteDerivation: null };
-    const legacyInfo = await existingVaultItemInfo();
-    const legacyPayload = await payloadOk(await existingVaultItemBytes());
-    // Site-seed shape (seed-import account).
-    reset();
-    session = { fid: 4294967998, custody, custodyPriv: fixed(17),
-      entropy: null, siteSeed: fixed(19), siteName: null,
-      siteDerivation: null };
-    const seedInfo = await existingVaultItemInfo();
-    const seedPayload = await payloadOk(await existingVaultItemBytes());
-    // Mismatch: cached site address the vault cannot derive.
-    reset();
-    session = { fid: 4294967997, custody, custodyPriv: fixed(23),
-      entropy: fixed(29), siteSeed: null,
-      siteName: "k51" + "a".repeat(55), siteDerivation: null };
-    const mismatchInfo = await existingVaultItemInfo();
-    const mismatchBytes = await existingVaultItemBytes();
-    return { entropyInfo, entropyPayload, firstSeal,
-      legacyInfo, legacyName, legacyPayload,
-      seedInfo, seedPayload, mismatchInfo,
-      mismatchBytes: !!mismatchBytes };
-  });
-  check("first-seal detects entropy vault item, {name,pem} payload",
-    vaultShapes.entropyInfo?.derivation === "entropy-v1" &&
-    vaultShapes.entropyPayload, JSON.stringify(vaultShapes.entropyInfo));
-  check("first-seal approve offers Seal existing vault item",
-    vaultShapes.firstSeal.primary === "Seal existing vault item" &&
-    /existing vault item \(k51/.test(vaultShapes.firstSeal.detail),
-    JSON.stringify(vaultShapes.firstSeal));
-  check("first-seal detects legacy-custody vault item from cached site",
-    vaultShapes.legacyInfo?.derivation === "custody-legacy-v1" &&
-    vaultShapes.legacyInfo?.name === vaultShapes.legacyName &&
-    vaultShapes.legacyPayload, JSON.stringify(vaultShapes.legacyInfo));
-  check("first-seal detects site-seed vault item, {name,pem} payload",
-    vaultShapes.seedInfo?.derivation === "site-seed-v1" &&
-    vaultShapes.seedPayload, JSON.stringify(vaultShapes.seedInfo));
-  check("cached site not in vault detects none, seals nothing",
-    vaultShapes.mismatchInfo === null && !vaultShapes.mismatchBytes);
-  // Screenshot the first-seal state before FTUE clears accounts.
-  await pV.evaluate(async (info) => {
-    session = { fid: 4294967472, custody: "0x" + "11".repeat(20),
-      custodyPriv: new Uint8Array(32).fill(7),
-      entropy: new Uint8Array(32).fill(11), siteSeed: null,
-      siteName: info.name, siteDerivation: info.derivation };
-    adoptReq = { kind: "release", app: "example-app", item: "thing",
-      label: "Thing", purpose: "Add your site",
-      requestId: "harness-first-seal-shot",
-      expires: Date.now() + 300000, sdkId: "harness",
-      publicKey: new Uint8Array(65) };
-    adoptError = null; adoptState = "consent"; adoptNoteText = "";
     appKeyOpened = { core: { signers: [], consents: [], receipts: [] },
-      items: [] };
-    appKeyItems = []; appKeyVaultInfo = info;
+      items: [{ id: "itm_other", app: "other-app", type: "other-key",
+        label: "Other key", payload: { bytes: Pako.b64u(
+          new Uint8Array(32).fill(9)) } }] };
+    appKeyItems = [];
     showStep();
-  }, vaultShapes.entropyInfo);
-  await pV.waitForTimeout(300);
+    return { primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent,
+      extra: document.getElementById("adoptExtra").innerText };
+  });
+  check("first-seal offers copy existing sealed item + paste/create/import",
+    firstSeal.primary === "Seal a copy of an existing item" &&
+    /no example-desktop \/ thing-key item yet/.test(firstSeal.detail) &&
+    /Copy Other key/.test(firstSeal.extra) &&
+    /Paste an item to seal instead/.test(firstSeal.extra) &&
+    /Create a brand-new item instead/.test(firstSeal.extra) &&
+    /Import app-key file/.test(firstSeal.extra),
+    JSON.stringify(firstSeal));
   const shotDirV = path.join(ROOT, "..", "your_files", "hyperpass-app-key");
   fs.mkdirSync(shotDirV, { recursive: true });
   await pV.screenshot({ path: path.join(shotDirV,
-    "first-seal-existing-vault-item.png") });
-  // FTUE: no Hypersnap ID remembered -> create door + unlock stays.
+    "first-seal-existing-item.png") });
+  const noOthers = await pV.evaluate(() => {
+    appKeyOpened.items = [];
+    showStep();
+    return { primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent,
+      extra: document.getElementById("adoptExtra").innerText };
+  });
+  check("first-seal no other items offers paste/create/import",
+    noOthers.primary === "Create a new item" &&
+    /Paste an item to seal, or create a new one/.test(noOthers.detail) &&
+    /Paste an item to seal instead/.test(noOthers.extra) &&
+    /Import app-key file/.test(noOthers.extra),
+    JSON.stringify(noOthers));
   const ftue = await pV.evaluate(async () => {
     localStorage.removeItem("hs-auth-v1");
     localStorage.removeItem("hp-accounts");
     session = null;
     adoptReq = { kind: "release", app: "example-app", item: "thing",
-      label: "Thing", purpose: "Add your site",
+      label: "Thing", purpose: "Use your thing",
       requestId: "harness-ftue-1", expires: Date.now() + 300000,
       sdkId: "harness", publicKey: new Uint8Array(65) };
     adoptError = null; adoptState = "consent"; adoptNoteText = "";
-    appKeyOpened = null; appKeyItems = null; appKeyVaultInfo = undefined;
+    appKeyOpened = null; appKeyItems = null;
     showStep();
     return { primary: document.getElementById("adoptPrimary").textContent,
       detail: document.getElementById("appKeyDetail").textContent,

@@ -269,7 +269,7 @@ fs.mkdirSync(shotDir, { recursive: true });
     /guest pass/.test(consentText) &&
     /30 days/.test(consentText) &&
     /two typed messages/.test(consentText) &&
-    !/k51/.test(consentText));
+    !/ipns/i.test(consentText));
   await page.screenshot({ path: path.join(shotDir, "byo-consent-desktop.png") });
   await page.click("#hp-byo-days7");
   await page.click("#hp-byo-allow");
