@@ -4671,6 +4671,17 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /never shown/.test(document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
   check("releaseAppKey overlay consent inside host page", true);
+  const adoptUx = await frameA.evaluate(() => ({
+    code: document.getElementById("adoptCode").textContent,
+    codeVisible: document.getElementById("adoptCodeBox").style.display !== "none",
+    codeSize: parseFloat(getComputedStyle(
+      document.getElementById("adoptCode")).fontSize),
+    body: document.getElementById("adoptBody").textContent }));
+  check("app-key approve code prominent, account consequence plain",
+    /^\d{6}$/.test(adoptUx.code) && adoptUx.codeVisible &&
+    adoptUx.codeSize >= 36 && /Approve as/.test(adoptUx.body) &&
+    /cannot be taken back/.test(adoptUx.body),
+    JSON.stringify(adoptUx));
   const shotDirA = path.join(ROOT, "..", "your_files", "hyperpass-app-key");
   fs.mkdirSync(shotDirA, { recursive: true });
   await pA.waitForTimeout(800);

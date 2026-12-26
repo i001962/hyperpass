@@ -169,6 +169,8 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 .codeBox{background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:16px;padding:18px;margin:16px 0;text-align:center}
 .codeBox .codeLabel{margin:0;color:var(--hp-muted);font-size:13px}
 #devicePassCode{margin:6px 0 0;font-size:38px;font-weight:600;letter-spacing:6px;color:var(--hp-fg)}
+#adoptCode{margin:6px 0 0;font-size:42px;font-weight:700;letter-spacing:8px;color:var(--hp-fg)}
+#adoptCodeBox{margin:8px 0 14px}
 .accountLine{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--hp-surface2);border-radius:14px;padding:12px 14px;margin:14px 0}
 .accountLine b{color:var(--hp-fg);font-weight:500}
 .accountLine span{display:block;color:var(--hp-muted);font-size:13px;margin-top:2px}
@@ -263,6 +265,11 @@ and unlock there, or use your recovery code below.</p>
 </details>
 </div>
 <div id="stepAdopt" style="display:none">
+<div id="adoptCodeBox" class="codeBox" style="display:none">
+<p class="codeLabel">Check this code matches the app</p>
+<p id="adoptCode"></p>
+<p id="adoptCodeExpiry" class="codeLabel"></p>
+</div>
 <p id="adoptBody"></p>
 <div id="adoptAccounts"></div>
 <p id="appKeyDetail" aria-live="polite"></p>
@@ -635,7 +642,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1430";
+const APP_VERSION = "v2026.12.26-1415";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -4715,6 +4722,16 @@ function siteMaterial() {
     return { material: session.custodyPriv, label: LEGACY_SITE_LABEL,
       derivation: "custody-legacy-v1" };
   return null;
+}
+// Site-cousin migration source for the generic app-key approve
+// panel: returns opaque bytes only. The generic panel copies them
+// into the requested app namespace/item with explicit consent; it
+// never learns what the bytes mean.
+async function existingVaultItemBytes() {
+  const mat = siteMaterial();
+  if (!mat) return null;
+  const { deriveSiteKeySeed } = await import("./site-key.js");
+  return deriveSiteKeySeed(mat.material, 0, { label: mat.label });
 }
 function cacheSiteName(name, derivation) {
   if (!session || !name) return;
@@ -8948,6 +8965,51 @@ async function appKeyApprove() {
   }
   showStep();
 }
+function appKeyAccount() {
+  const selected = appKeySelectedCustody();
+  return knownAccounts().find(a => a.custody === selected) ||
+    (session && session.custody === selected
+      ? { custody: selected, fid: session.fid } : null);
+}
+function appKeyAccountText() {
+  const a = appKeyAccount();
+  if (!a) return "your Hypersnap ID";
+  return accountName(a) + (a.fid ? " · FID " + a.fid : "");
+}
+function appKeyOtherItems() {
+  return (appKeyOpened ? appKeyOpened.items : []).filter(i =>
+    !i.tombstone && !(i.app === adoptReq.app && i.type === adoptReq.item) &&
+    !(i.app === "hyperpass" && (i.type === "custody-seed" ||
+      i.type === "encrypted-backup-record")));
+}
+async function appKeySealCopy(bytes, label, note) {
+  try {
+    if (!appKeyOpened) await appKeyOpenEnvelope();
+    await appKeyAddItem(bytes, label || adoptReq.label);
+    adoptNoteText = note;
+  } catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
+  finally { if (bytes && bytes.fill) bytes.fill(0); }
+  showStep();
+}
+async function appKeyCopyExisting(item) {
+  await appKeySealCopy(appKeyItemBytes(item), item.label || adoptReq.label,
+    "Sealed a copy as " + adoptReq.app + " / " + adoptReq.item +
+    ". The original stays where it was. Tap Approve to release the copy.");
+}
+async function appKeyCopyVault() {
+  let bytes = null;
+  try { bytes = await existingVaultItemBytes(); }
+  catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); showStep(); return; }
+  if (!bytes) {
+    adoptNoteText = "No existing vault item for this account. " +
+      "Paste an item to seal, or create a new one.";
+    showStep(); return;
+  }
+  await appKeySealCopy(bytes, adoptReq.label,
+    "Sealed a copy of your existing vault item as " + adoptReq.app +
+    " / " + adoptReq.item + ". Your vault is unchanged. " +
+    "Tap Approve to release the copy.");
+}
 async function appKeyCreate() {
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
@@ -8975,8 +9037,8 @@ async function appKeyImportFile(file) {
     appKeyRefreshItems();
     adoptNoteText = appKeyItems.length
       ? "App-key file imported. Choose the key, then Approve."
-      : "That file has no " + adoptReq.item + " key for " +
-        adoptReq.app + ". Create one instead.";
+      : "That file has no " + adoptReq.item + " item for " +
+        adoptReq.app + ". Seal an item first instead.";
   } catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
   showStep();
 }
@@ -8988,6 +9050,7 @@ function renderAdopt() {
   if (!body) return;
   note.textContent = adoptNoteText || "";
   box.innerHTML = ""; site.textContent = ""; extra.innerHTML = "";
+  $("adoptCodeBox").style.display = "none";
   const terminal = adoptError || ["done", "cancelled", "expired"]
     .includes(adoptState);
   cancel.style.display = terminal ? "none" : "";
@@ -9025,18 +9088,25 @@ function renderAdopt() {
     primary.textContent = "One moment…"; primary.disabled = true;
     primary.onclick = null; return;
   }
+  const codeBox = $("adoptCodeBox");
+  if (adoptReq.sas) {
+    codeBox.style.display = "";
+    $("adoptCode").textContent = adoptReq.sas;
+    $("adoptCodeExpiry").textContent = "Expires " +
+      new Date(adoptReq.expires).toLocaleTimeString() +
+      ". If the codes differ, cancel.";
+  } else codeBox.style.display = "none";
   body.textContent = (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
     (adoptReq.kind === "seal"
-      ? "Save this app key, sealed in your app-key bundle under " +
+      ? "Save this item for " + appKeyAccountText() + ", sealed under " +
         adoptReq.app + " / " + adoptReq.item +
         ". Hyperpass does not know what it is for, and it is never shown."
-      : "Release your " + adoptReq.item + " app key to " +
-        adoptReq.app + "? It is handed over sealed to that app, " +
-        "never shown. Hyperpass does not know what it is for.");
-  if (adoptReq.sas)
-    site.textContent = "Check this code matches the app: " +
-      adoptReq.sas + " · expires " +
-      new Date(adoptReq.expires).toLocaleTimeString();
+      : "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
+        " will receive a copy of your sealed " +
+        (adoptReq.label || adoptReq.item) + " item, handed over " +
+        "sealed to that app and never shown here. Once released, " +
+        "that copy cannot be taken back. Hyperpass does not know " +
+        "what the item is for.");
   const selected = appKeySelectedCustody();
   knownAccounts().filter(a => !a.guest).forEach(a => {
     const b = document.createElement("button");
@@ -9071,14 +9141,18 @@ function renderAdopt() {
       showStep();
     };
   } else if (adoptReq.kind === "seal") {
-    site.textContent = "Will save as: " + adoptReq.label +
+    site.textContent = "Searched " + appKeyAccountText() +
+      " sealed items. Will save as: " + adoptReq.label +
       " (" + adoptReq.app + " / " + adoptReq.item + ")";
     primary.textContent = adoptState === "sending"
       ? "Sealing…" : "Approve — save app key";
     primary.disabled = adoptState === "sending";
     primary.onclick = appKeyApprove;
   } else if (appKeyItems.length) {
-    site.textContent = "Choose which key to release:";
+    site.textContent = "Searched " + appKeyAccountText() +
+      " sealed items: found " + appKeyItems.length + " matching " +
+      adoptReq.app + " / " + adoptReq.item +
+      ". Choose which one to release:";
     appKeyItems.forEach(item => {
       const b = document.createElement("button");
       b.className = "acctRow" +
@@ -9099,11 +9173,81 @@ function renderAdopt() {
     primary.disabled = adoptState === "sending";
     primary.onclick = appKeyApprove;
   } else {
-    site.textContent = "No " + adoptReq.item + " key for " +
-      adoptReq.app + " in your app-key bundle yet.";
-    primary.textContent = "Create app key";
-    primary.disabled = false;
-    primary.onclick = appKeyCreate;
+    // First-seal / migration: no matching item yet. Seal one
+    // first, then return here to Approve. Sources, in order:
+    // existing vault item, another sealed item, pasted opaque
+    // payload, brand-new random item, imported app-key file.
+    const others = appKeyOtherItems();
+    const hasVault = !!siteMaterial();
+    site.textContent = "Searched " + appKeyAccountText() +
+      " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
+      " item yet. Seal an item first, then approve. " +
+      (hasVault
+        ? "Your existing vault item can be copied into " +
+          adoptReq.app + " / " + adoptReq.item +
+          "; your vault stays unchanged."
+        : others.length
+          ? "Copy one of your other sealed items, or paste an item to seal."
+          : "Paste an item to seal, or create a new one.");
+    if (hasVault) {
+      primary.textContent = "Seal existing vault item";
+      primary.disabled = false;
+      primary.onclick = appKeyCopyVault;
+    } else if (others.length) {
+      primary.textContent = "Seal a copy of an existing item";
+      primary.disabled = false;
+      primary.onclick = () => appKeyCopyExisting(others[0]);
+    } else {
+      primary.textContent = "Create a new item";
+      primary.disabled = false;
+      primary.onclick = appKeyCreate;
+    }
+    others.forEach(item => {
+      const b = document.createElement("button");
+      b.className = "acctRow secondary";
+      const meta = document.createElement("span"); meta.className = "acctMeta";
+      const nm = document.createElement("span"); nm.className = "acctName";
+      nm.textContent = "Copy " + (item.label || item.type);
+      const fd = document.createElement("span"); fd.className = "acctFid";
+      fd.textContent = item.app + " / " + item.type + " → " +
+        adoptReq.app + " / " + adoptReq.item;
+      meta.append(nm, fd); b.appendChild(meta);
+      b.onclick = () => appKeyCopyExisting(item);
+      extra.appendChild(b);
+    });
+    const pasteBox = document.createElement("details");
+    const pasteSummary = document.createElement("summary");
+    pasteSummary.textContent = "Paste an item to seal instead";
+    const pasteLabel = document.createElement("input");
+    pasteLabel.value = adoptReq.label || adoptReq.item;
+    pasteLabel.setAttribute("aria-label", "Item label");
+    const pasteText = document.createElement("textarea");
+    pasteText.rows = 4; pasteText.autocomplete = "off";
+    pasteText.setAttribute("autocapitalize", "none");
+    pasteText.spellcheck = false;
+    pasteText.placeholder = "Paste only here, on Hyperpass. " +
+      "It is sealed on this device and never shown again.";
+    const pasteBtn = document.createElement("button");
+    pasteBtn.className = "secondary";
+    pasteBtn.textContent = "Seal pasted item";
+    pasteBtn.onclick = async () => {
+      const text = pasteText.value;
+      if (!text) { adoptNoteText = "Paste an item first."; renderAdopt(); return; }
+      pasteText.value = "";
+      await appKeySealCopy(A.enc.encode(text),
+        pasteLabel.value.trim() || adoptReq.label,
+        "Sealed as " + adoptReq.app + " / " + adoptReq.item +
+        ". Tap Approve to release it.");
+    };
+    pasteBox.append(pasteSummary, pasteLabel, pasteText, pasteBtn);
+    extra.appendChild(pasteBox);
+    if (hasVault || others.length) {
+      const create = document.createElement("button");
+      create.className = "secondary";
+      create.textContent = "Create a brand-new item instead";
+      create.onclick = appKeyCreate;
+      extra.appendChild(create);
+    }
     const imp = document.createElement("button");
     imp.className = "secondary";
     imp.textContent = "Import app-key file";
