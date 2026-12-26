@@ -4852,7 +4852,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     vaultShapes.mismatchInfo === null && !vaultShapes.mismatchBytes);
   // Screenshot the first-seal state before FTUE clears accounts.
   await pV.evaluate(async (info) => {
-    session = { fid: 4294967472 };
+    session = { fid: 4294967472, custody: "0x" + "11".repeat(20),
+      custodyPriv: new Uint8Array(32).fill(7),
+      entropy: new Uint8Array(32).fill(11), siteSeed: null,
+      siteName: info.name, siteDerivation: info.derivation };
     adoptReq = { kind: "release", app: "example-app", item: "thing",
       label: "Thing", purpose: "Add your site",
       requestId: "harness-first-seal-shot",
