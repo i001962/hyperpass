@@ -262,6 +262,14 @@ and unlock there, or use your recovery code below.</p>
 </div>
 </details>
 </div>
+<div id="stepAdopt" style="display:none">
+<p id="adoptBody"></p>
+<div id="adoptAccounts"></div>
+<p id="adoptSite" aria-live="polite"></p>
+<button id="adoptPrimary">Unlock with passkey</button>
+<button id="adoptCancel" class="quiet">Cancel</button>
+<p id="adoptNote" role="alert" aria-live="polite"></p>
+</div>
 <div id="stepDevicePass" style="display:none">
 <button id="devicePassWallet" class="secondary">Approve with my wallet instead</button>
 <p id="devicePassWalletNote">Use MetaMask or WalletConnect on this device. Same scoped guest pass, no seed phrase.</p>
@@ -625,7 +633,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.24-2252";
+const APP_VERSION = "v2026.12.26-1301";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -1155,6 +1163,8 @@ window.addEventListener("hashchange", () => {
   readPendingCast(); applyPendingCast(); });
 
 let sdkReq = null;
+let adoptReq = null; // sealed site-key handoff (#adopt=), see adopt-handoff.js
+let adoptError = null, adoptState = "consent", adoptSiteCache = null, adoptNoteText = "";
 // Origin proof: the host SDK postMessages a hello from its own
 // origin; event.origin cannot be forged by page script, unlike the
 // referrer (suppressible) or any field inside the request payload.
@@ -3732,7 +3742,8 @@ function showStep() {
     return;
   }
   const accountMode = location.hash.includes("account=1");
-  const stage = currentPanel === "stepPairDone" ? "stepPairDone"
+  const stage = adoptReq || adoptError ? "stepAdopt"
+    : currentPanel === "stepPairDone" ? "stepPairDone"
     : currentPanel === "stepFullAccess" ? "stepFullAccess"
     : currentPanel === "stepDevicePass" ? "stepDevicePass"
     : currentPanel === "stepPairing" ? "stepPairing"
@@ -3756,7 +3767,7 @@ function showStep() {
     : accountMode ? "stepKeys"
     : !profileDone ? "stepProfile" : "stepHome";
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
-                    "stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup"])
+                    "stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup","stepAdopt"])
     $(id).style.display = id === stage ? "block" : "none";
   const currentBundle = load();
   const accounts = knownAccounts();
@@ -3872,7 +3883,14 @@ function showStep() {
   const settingsStage = stage === "stepKeys";
   $("authHeadline").style.display = settingsStage ? "none" : "";
   $("authIntro").style.display = settingsStage ? "none" : "";
-  if (stage === "stepDevicePass") {
+  if (stage === "stepAdopt") {
+    $("authHeadline").textContent = adoptState === "done"
+      ? "Done" : "Add your site to Croptop on this Mac?";
+    $("authIntro").textContent = adoptState === "done"
+      ? "Return to Croptop to finish."
+      : "Croptop on this computer is asking for your site key.";
+    renderAdopt();
+  } else if (stage === "stepDevicePass") {
     $("authHeadline").textContent = "Bring my ID here";
     $("authIntro").textContent = walletEligible
       ? "Approve from the device that has your Hypersnap ID, or with your wallet."
@@ -3975,7 +3993,7 @@ function showStep() {
   // asks the device question; repeating permission copy there was
   // three paragraphs saying the same thing (Banny screenshot).
   $("eduLine").style.display =
-    !pairingRecovery && !choosingAny &&
+    !pairingRecovery && !choosingAny && stage !== "stepAdopt" &&
     (stage === "stepStart" || sdkStage === "consent") ? "" : "none";
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
@@ -3983,6 +4001,7 @@ function showStep() {
     (!session || choosingAny || creating || stage === "stepKeys" ||
      stage === "stepHome" || stage === "stepDevicePass" ||
      stage === "stepPairing" || stage === "stepPairDone" ||
+     stage === "stepAdopt" ||
      stage === "stepFullAccess") ? "none" : "";
   $("statusLine").textContent = siteUnlockWait
     ? "Unlock your account to finish. Your permission is already saved."
@@ -7534,7 +7553,7 @@ function showPanel(id) {
       refreshProfile();
     }
   }
-  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup"])
+  for (const p of ["stepStart","stepRegister","stepProfile","stepHome","stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup","stepAdopt"])
     $(p).style.display = p === id ? "block" : "none";
   if (id === "stepPairing" && typeof renderPairingState === "function")
     renderPairingState();
@@ -8632,6 +8651,214 @@ $("backupCodeCheck").onclick = async () => {
     input.focus();
   }
 };
+
+// ---- Sealed site-key handoff (Croptop Adopt) ----
+// Croptop on this computer opens Hyperpass with #adopt=<request>.
+// This panel is the whole flow: choose account, passkey unlock,
+// explicit Approve seals the site key to Croptop's key and posts
+// it to the loopback callback. Never falls through to sdk-demo or
+// the generic chooser; cancel/expired/error stay here, plain.
+function adoptExit() {
+  adoptReq = null; adoptError = null; adoptState = "consent";
+  adoptSiteCache = null; adoptNoteText = "";
+  history.replaceState(null, "", location.pathname);
+  showPanel(session && session.fid ? "stepHome" : "stepStart");
+  showStep();
+}
+function adoptSelectedCustody() {
+  if (session && session.custody) return session.custody;
+  const rec = load();
+  if (rec && rec.custody) return rec.custody;
+  const known = knownAccounts().filter(a => !a.guest);
+  return known.length ? known[0].custody : null;
+}
+async function adoptUnlock(account) {
+  adoptNoteText = "";
+  const a = account || knownAccounts().find(
+    x => x.custody === adoptSelectedCustody()) || null;
+  if (a && session && session.custody === a.custody &&
+      session.custodyPriv) { renderAdopt(); return; }
+  const ok = await unlockWithPasskey(
+    a && a.credentialId ? a.credentialId : "discoverable", false,
+    null, a && !a.credentialId ? a.custody : null).catch(() => false);
+  if (!ok || !session || !session.custodyPriv)
+    adoptNoteText = "That passkey did not unlock your encrypted " +
+      "backup. Pick your account above and try again, or cancel " +
+      "and start Adopt again in Croptop.";
+  showStep();
+}
+async function adoptApprove() {
+  if (!adoptReq || adoptState === "sending") return;
+  const { adoptExpired, sealAdoptPayload } =
+    await import("./adopt-handoff.js");
+  if (adoptExpired(adoptReq)) { adoptState = "expired"; showStep(); return; }
+  adoptState = "sending"; adoptNoteText = ""; renderAdopt();
+  try {
+    const { pem, ipnsName } = await verifiedSiteKeyPem();
+    const body = await sealAdoptPayload(adoptReq,
+      { name: ipnsName, pem });
+    let res;
+    try {
+      res = await fetch(adoptReq.callback, { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body), targetAddressSpace: "loopback" });
+    } catch (e) {
+      throw new Error("Could not reach Croptop on this computer. " +
+        "Make sure Croptop is still open and waiting, then tap " +
+        "Approve again.");
+    }
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 200);
+      throw new Error("Croptop did not accept the site key" +
+        (detail ? ": " + detail : "") +
+        ". Start Adopt again in Croptop for a fresh link.");
+    }
+    adoptState = "done"; adoptSiteCache = { name: ipnsName };
+    history.replaceState(null, "", location.pathname);
+    log("site key handed to Croptop on this computer for " +
+      ipnsName.slice(0, 12) + "…");
+  } catch (e) {
+    adoptState = "consent";
+    adoptNoteText = e.message || "Something went wrong. Try Approve again.";
+  }
+  showStep();
+}
+function renderAdopt() {
+  const body = $("adoptBody"), box = $("adoptAccounts"),
+    site = $("adoptSite"), primary = $("adoptPrimary"),
+    cancel = $("adoptCancel"), note = $("adoptNote");
+  if (!body) return;
+  note.textContent = adoptNoteText || "";
+  box.innerHTML = ""; site.textContent = "";
+  const terminal = adoptError || ["done", "cancelled", "expired"]
+    .includes(adoptState);
+  cancel.style.display = terminal ? "none" : "";
+  if (adoptError) {
+    body.textContent = adoptError + " Nothing was sent.";
+    primary.textContent = "Manage my Hypersnap ID";
+    primary.onclick = adoptExit; return;
+  }
+  if (adoptState === "done") {
+    body.textContent = "Your site " +
+      (adoptSiteCache ? adoptSiteCache.name.slice(0, 12) + "… " : "") +
+      "was added to Croptop on this Mac. Return to Croptop to finish.";
+    primary.textContent = "Manage my Hypersnap ID";
+    primary.onclick = adoptExit; return;
+  }
+  if (adoptState === "cancelled") {
+    body.textContent = "Cancelled. Nothing was sent. Return to " +
+      "Croptop; you can start Adopt again there anytime.";
+    primary.textContent = "Manage my Hypersnap ID";
+    primary.onclick = adoptExit; return;
+  }
+  if (adoptState === "expired" ||
+      (adoptReq && Date.now() > adoptReq.expires)) {
+    adoptState = "expired";
+    body.textContent = "This adopt link expired. Nothing was sent. " +
+      "Start Adopt again in Croptop for a fresh link.";
+    primary.textContent = "Manage my Hypersnap ID";
+    primary.onclick = adoptExit; return;
+  }
+  if (adoptReq && adoptReq.pending) {
+    body.textContent = "Reading the adopt link from Croptop…";
+    primary.textContent = "One moment…"; primary.disabled = true;
+    primary.onclick = null; return;
+  }
+  body.textContent = "Approving gives this Croptop install control " +
+    "of your site: it will be able to publish as your site. Your " +
+    "account key stays here. The site key is sent sealed, only to " +
+    "Croptop on this computer, after you unlock with your passkey " +
+    "and tap Approve.";
+  const selected = adoptSelectedCustody();
+  const accounts = knownAccounts().filter(a => !a.guest);
+  accounts.forEach(a => {
+    const b = document.createElement("button");
+    b.className = "acctRow" +
+      (a.custody === selected ? "" : " secondary");
+    const meta = document.createElement("span");
+    meta.className = "acctMeta";
+    const nm = document.createElement("span");
+    nm.className = "acctName";
+    nm.textContent = accountName(a);
+    const fd = document.createElement("span");
+    fd.className = "acctFid";
+    fd.textContent = (a.fid ? "FID " + a.fid + " · " : "") +
+      (a.siteName ? "Site " + a.siteName.slice(0, 12) + "…"
+        : "Site shown after passkey unlock");
+    meta.append(nm, fd);
+    const chev = document.createElement("span");
+    chev.className = "acctChevron"; chev.textContent = "›";
+    chev.setAttribute("aria-hidden", "true");
+    b.append(meta, chev);
+    b.onclick = () => adoptUnlock(a);
+    box.appendChild(b);
+  });
+  const unlocked = session && session.custodyPriv &&
+    session.custody === selected;
+  if (unlocked && siteMaterial()) {
+    if (adoptSiteCache && adoptSiteCache.custody === session.custody) {
+      site.textContent = "Site: " + adoptSiteCache.name;
+    } else {
+      site.textContent = "Site address loading…";
+      const mat = siteMaterial(), custody = session.custody;
+      import("./site-key.js").then(async SK => {
+        const { ipnsName } = await SK.deriveSiteName(
+          mat.material, 0, { label: mat.label });
+        adoptSiteCache = { custody, name: ipnsName };
+        if (adoptReq && adoptState === "consent") renderAdopt();
+      }).catch(() => { site.textContent = ""; });
+    }
+    primary.textContent = adoptState === "sending"
+      ? "Sending to Croptop…" : "Approve — give Croptop control of my site";
+    primary.disabled = adoptState === "sending";
+    primary.onclick = adoptApprove;
+  } else if (unlocked && !siteMaterial()) {
+    site.textContent = "This account has no site key set up yet, " +
+      "so there is nothing to hand over. Set up your site in " +
+      "Settings first, then start Adopt again in Croptop.";
+    primary.textContent = "Manage my Hypersnap ID";
+    primary.disabled = false;
+    primary.onclick = adoptExit;
+  } else {
+    primary.textContent = accounts.length
+      ? "Unlock with passkey" : "Use my passkey";
+    primary.disabled = false;
+    primary.onclick = () => adoptUnlock(null);
+  }
+  cancel.onclick = () => {
+    adoptState = "cancelled"; adoptNoteText = "";
+    history.replaceState(null, "", location.pathname);
+    showStep();
+  };
+}
+// Parse before any redirect or chooser state can swallow the
+// request. A bad or expired link still lands on this panel with a
+// plain reason, never a generic sign-in dead end.
+function adoptFromHash() {
+  if (!location.hash.startsWith("#adopt=")) return;
+  adoptReq = { pending: true }; // panel first, never chooser flash
+  adoptError = null; adoptState = "consent"; adoptNoteText = "";
+  import("./adopt-handoff.js").then(m => {
+    const parsed = m.parseAdoptFragment(location.hash);
+    if (parsed.error && parsed.error !== "none") { adoptReq = null; adoptError = parsed.error; }
+    else if (parsed.req) {
+      adoptReq = parsed.req;
+      adoptState = m.adoptExpired(adoptReq) ? "expired" : "consent";
+      const wait = adoptReq.expires - Date.now();
+      if (wait > 0 && wait < 3600000)
+        setTimeout(() => { if (adoptReq &&
+          adoptState === "consent") showStep(); }, wait + 250);
+    }
+    showStep();
+  }).catch(() => {
+    adoptReq = null;
+    adoptError = "This adopt link could not be read. Start Adopt " +
+      "again in Croptop.";
+    showStep();
+  });
+}
+adoptFromHash();
+window.addEventListener("hashchange", adoptFromHash);
 async function verifiedSiteKeyPem() {
   const mat = siteMaterial();
   if (!mat) throw new Error("set up your site key in Settings first");

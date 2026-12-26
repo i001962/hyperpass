@@ -23,6 +23,7 @@
 <meta name="twitter:player" content="https://hyperpass.castrater.xyz/index.html?embed=1">
 <meta name="twitter:player:width" content="480">
 <meta name="twitter:player:height" content="480">
+<script>if(location.hash.startsWith("#adopt="))location.replace("/auth"+location.hash);</script>
 <script>if(new URLSearchParams(location.search).has("embed")||window.self!==window.top)
 document.documentElement.classList.add("embed");</script>
 <style>
@@ -116,6 +117,6 @@ details.section .count{color:var(--hp-muted);font-size:13px;font-weight:400}
 </div>
 <script>
 "use strict";
-document.getElementById("version").textContent = "v2026.12.24-2252";
+document.getElementById("version").textContent = "v2026.12.26-1301";
 </script>
 </body></html>
