@@ -46,6 +46,19 @@ const sealParsed = parseAppKeyFragment(frag({ v: 1, kind: "seal",
   expires: Date.now() + 300000, sdkId: "hp-appkey-2" }));
 check("seal fragment parses payload bytes",
   !!sealParsed.req && sealParsed.req.payloadBytes.length === 3);
+const delegate = parseAppKeyFragment(frag({ v: 1, kind: "delegate",
+  app: "example-app", item: "thing", requestId,
+  publicKey: b64urlEncode(recipientPub),
+  scopes: ["thing/read"], until: Math.floor(Date.now() / 1000) + 3600,
+  expires: Date.now() + 300000, sdkId: "hp-appkey-3" }));
+check("delegate fragment parses scopes + until",
+  !!delegate.req && delegate.req.scopes[0] === "thing/read" &&
+  delegate.req.until > Math.floor(Date.now() / 1000));
+check("delegate without scopes refused", !!parseAppKeyFragment(
+  frag({ v: 1, kind: "delegate", app: "example-app", item: "thing",
+    requestId, publicKey: b64urlEncode(recipientPub),
+    until: Math.floor(Date.now() / 1000) + 3600,
+    expires: Date.now() + 300000, sdkId: "hp-appkey-4" })).error);
 check("damaged fragment refused, no throw",
   !!parseAppKeyFragment("#app-key=%%%").error);
 

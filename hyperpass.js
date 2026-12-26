@@ -13,9 +13,9 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "359beaea4fc865e034eedb31399e23e52e0b41f24ccff13e6f3883b6ac42c79f";
+  let authHash = "019923f342f01c053025f1fc863efecec9f9be9f2da19ad05d18c088396b4b01";
   let authVerified = null;
-  // Sandboxed embed (e.g. Croptop console preview: site pages get
+  // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
   // an opaque origin). Chrome blocks framing the signer page from
   // an opaque ancestor under ANY frame-ancestors value (verified:
@@ -34,7 +34,7 @@
     return false;
   }
   // Display name for "Continue to <site>": explicit appName wins,
-  // else the page's own site name/title. A renamed Croptop site
+  // else the page's own site name/title. A renamed site
   // keeps its stable app id (grants/signer reuse) while planet
   // name changes; without this fallback auth humanized the stale
   // slug ("your-site" -> "Your Site" on Banny Fan Club).
@@ -181,7 +181,7 @@
   let ui = { theme: {}, placement: "popup", size: { width: 480, height: 760 },
     label: null, mark: null, chipFormat: "name-fid", sections: null,
     onConnect: null, onDisconnect: null, onError: null };
-  // Published Croptop forks bake template HTML at publish time, so a
+  // Published forks bake template HTML at publish time, so a
   // fork rendered before the Connect rename keeps painting its own
   // "Sign in with Hyperpass" pill (template render(), not the SDK
   // button) until the owner republishes. configure() runs before
@@ -327,9 +327,8 @@
       { detail: { session: window.Hyperpass.session() } }));
   }
   // Published-site escape for a sandboxed preview popup: explicit
-  // opts win, else canonical/og:url, else the Croptop site address
-  // (k51...) the template renders in its follow dialog. Display /
-  // escape only; never an origin or grant input.
+  // opts win, else canonical/og:url. Display / escape only;
+  // never an origin or grant input.
   function publishedUrlFor(req) {
     const candidates = [req && (req.publishedUrl || req.siteUrl)];
     try {
@@ -337,11 +336,6 @@
       if (canon) candidates.push(canon.href);
       const og = document.querySelector('meta[property="og:url"]');
       if (og) candidates.push(og.getAttribute("content"));
-      for (const input of document.querySelectorAll("input[readonly]")) {
-        const v = String(input.value || "").trim();
-        if (/^k51[a-z0-9]{59}$/.test(v))
-          candidates.push("https://" + v + ".crop.top/");
-      }
     } catch (e) {}
     for (const raw of candidates) {
       try {
@@ -1018,9 +1012,13 @@
       throw new Error(kind + "AppKey: expires required");
     if (expires < 1e12) expires *= 1000;
     if (expires <= Date.now()) throw new Error("expired");
-    if (kind === "release" &&
+    if ((kind === "release" || kind === "delegate") &&
         !/^[A-Za-z0-9_-]{80,100}$/.test(String(opts.publicKey || "")))
-      throw new Error("releaseAppKey: publicKey must be raw P-256 base64url");
+      throw new Error(kind + "AppKey: publicKey must be raw P-256 base64url");
+    if (kind === "delegate" &&
+        (!Array.isArray(opts.scopes) || !opts.scopes.length ||
+         !(Number(opts.until) > 0)))
+      throw new Error("delegateAppKey: scopes + until required");
     if (kind === "seal" &&
         !/^[A-Za-z0-9_-]+$/.test(String(opts.payload || "")))
       throw new Error("sealAppKey: payload must be base64url bytes");
@@ -1031,8 +1029,10 @@
       v: 1, kind, app, item, requestId, expires, sdkId,
       label: opts.label || item,
       purpose: opts.purpose || "",
-      publicKey: kind === "release" ? opts.publicKey : undefined,
+      publicKey: kind !== "seal" ? opts.publicKey : undefined,
       payload: kind === "seal" ? opts.payload : undefined,
+      scopes: kind === "delegate" ? opts.scopes : undefined,
+      until: kind === "delegate" ? Number(opts.until) : undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1500,9 +1500,9 @@
     // page/sheet: account picker, passkey unlock, item picker,
     // explicit Approve. Cancel rejects Error("cancelled").
     //   const sealed = await Hyperpass.releaseAppKey({
-    //     app: "croptop-desktop", item: "site-key", requestId,
+    //     app: "example-desktop", item: "thing", requestId,
     //     publicKey, expires,
-    //     purpose: "Add your site to Croptop on this Mac" });
+    //     purpose: "Add your thing to Example on this Mac" });
     //   // -> {publicKey, ciphertext} base64url, opaque bytes
     //   //    sealed to the recipient P-256 key.
     //   await Hyperpass.sealAppKey({ app, item, label, payload,
@@ -1512,6 +1512,17 @@
     },
     async sealAppKey(opts) {
       return appKeyRequest("seal", opts);
+    },
+    // Scoped signer delegation: Hyperpass creates a fresh scoped
+    // Ed25519 signer (never the full-strength item), records a
+    // consent + UCAN + audit receipt, seals the signer seed as the
+    // app item, and releases {seed, ucan, signerId, scopes, until}
+    // sealed to the recipient key. Revocable/renewable in Settings.
+    //   await Hyperpass.delegateAppKey({ app, item, scopes:
+    //     ["thing/read"], until: epochSeconds, requestId,
+    //     publicKey, expires, purpose });
+    async delegateAppKey(opts) {
+      return appKeyRequest("delegate", opts);
     },
     async connectWallet(opts) {
       opts = opts || {};
@@ -1720,7 +1731,7 @@
         // user's Hypersnap ID in Hyperpass, not an ID for the site.
         appName: callerDisplayName(opts),
         icon: (opts && (opts.icon || opts.logo)) || null,
-        // Name the user typed in the app (e.g. Croptop FTUE). Auth
+        // Name the user typed in the app (e.g. app FTUE). Auth
         // uses it only to prefill the new-ID profile gate, where
         // the user confirms or edits it. Never a silent write, and
         // never the app/site name.

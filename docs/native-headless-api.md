@@ -89,6 +89,20 @@ app: decrypt result locally, wipe ephemeral private key
   web Settings → Permissions (KEY_REMOVE) or let its TTL lapse.
   Already-released bytes are not recalled; rotate the item in
   the bundle to cut off future releases.
+- Release is a copy, not a grant. Request expiry and the consent
+  record bound the handoff, never the released bytes: the app
+  keeps whatever it decrypted, with no re-approval on later use
+  and no expiry Hyperpass can enforce. Consent copy says so
+  plainly ("permanent copy, not a temporary permission"). If an
+  item is a full-strength key, releasing it makes the receiving
+  app a permanent holder of that key; the only remedies are
+  rotating/replacing the key at its own layer or never releasing
+  it. Apps that need scoped, expiring, revocable access should
+  seal a delegation item instead (a scoped signer, a bounded
+  capability certificate, an incrementor-style leaf) and release
+  that, or keep the full key in Hyperpass and ask it to sign
+  bounded intents. Generic release deliberately does not invent
+  scope/expiry semantics for opaque bytes it cannot interpret.
 - Rate limits: 10 requests / 5 min / IP, 3 / 5 min / requestId.
 
 Errors are `{"error": "<plain message>"}` with HTTP status.

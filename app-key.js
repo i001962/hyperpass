@@ -6,7 +6,7 @@
 // does with it. The app owns item meaning and payload format.
 //
 // SDK overlay fragment:
-//   #app-key=<base64url JSON {v:1,kind:"release"|"seal",app,item,
+//   #app-key=<base64url JSON {v:1,kind:"release"|"seal"|"delegate",app,item,
 //     label,purpose,requestId,publicKey,expires,payload,sdkId}>
 // Release seals the opaque item bytes to the recipient:
 // ephemeral ECDH P-256, HKDF-SHA256 salt=requestId
@@ -42,7 +42,7 @@ export function parseAppKeyFragment(hash) {
   } catch (e) {
     return { error: "This app-key request is damaged. Try again." };
   }
-  if (!j || j.v !== 1 || !["release", "seal"].includes(j.kind) ||
+  if (!j || j.v !== 1 || !["release", "seal", "delegate"].includes(j.kind) ||
       typeof j.app !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.app) ||
       typeof j.item !== "string" ||
@@ -59,12 +59,27 @@ export function parseAppKeyFragment(hash) {
     label: clean(j.label, 128) || j.item,
     purpose: clean(j.purpose, 200),
     requestId: j.requestId, expires, sdkId: j.sdkId };
-  if (j.kind === "release") {
+  if (j.kind === "release" || j.kind === "delegate") {
     let pub;
     try { pub = b64urlDecode(j.publicKey); } catch (e) { pub = null; }
     if (!pub || pub.length !== 65 || pub[0] !== 0x04)
       return { error: "This app-key request has a bad recipient key. Try again." };
     req.publicKey = pub;
+    if (j.kind === "delegate") {
+      if (!Array.isArray(j.scopes) || !j.scopes.length ||
+          j.scopes.length > 16 ||
+          j.scopes.some(x => typeof x !== "string" || !x ||
+            x.length > 64 || /[<>"']/.test(x)))
+        return { error: "This delegation request has no scopes. Try again." };
+      let until = Number(j.until);
+      if (!Number.isFinite(until) || until <= 0)
+        return { error: "This delegation request has no expiry. Try again." };
+      if (until < 1e12) until *= 1000;
+      if (until <= Date.now() || until > Date.now() + 366 * 86400000)
+        return { error: "This delegation expiry is out of range. Try again." };
+      req.scopes = j.scopes.slice();
+      req.until = Math.floor(until / 1000);
+    }
   } else {
     if (typeof j.payload !== "string" || !j.payload ||
         j.payload.length > 90000)

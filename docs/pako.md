@@ -57,12 +57,12 @@ key + admin key and revokes signers; FID unchanged.
 
 App item release is consent-gated in the library
 (`Pako.releaseItem`): an app gets only its own item, only with a
-live consent. No SDK surface for third-party item release yet —
-that needs its own consent UX slice.
+live consent. Scoped signer delegation, UCAN issue/verify,
+revoke/renew, audit receipts, and external-wallet EIP-712 grants
+live in `consent.js`; see `docs/scoped-consents.md`.
 
 ## Not solved here
 
 Multi-device sync transport (dumb ciphertext relay + merge/revoke
-processing rules), UCAN issuance/verification (consent record
-carries the proof field), registry/signed app claims, XChaCha/
-Argon2 suite (reserved).
+processing rules), registry/signed app claims, XChaCha/Argon2
+suite (reserved).

@@ -331,7 +331,8 @@
     if (item.app !== app) fail("revoked", "item belongs to another app");
     const consent = (opened.core.consents || []).find(c =>
       c.app === app && c.item_id === itemId && c.action === action &&
-      !c.revoked && (!c.until || c.until > at));
+      !c.revoked && (!c.until || c.until > at) &&
+      (!c.scopes || c.scopes.includes(action)));
     if (!consent) fail("revoked", "no live consent for this item");
     return { id: item.id, app: item.app, type: item.type,
       version: item.version, label: item.label, payload: item.payload,
@@ -344,6 +345,9 @@
       granted_at: now || Math.floor(Date.now() / 1000),
       until: spec.until || 0, revoked: false };
     if (spec.ucan) consent.ucan = spec.ucan;
+    if (spec.scopes) consent.scopes = spec.scopes.slice();
+    if (spec.signer_id) consent.signer_id = spec.signer_id;
+    if (spec.resource) consent.resource = spec.resource;
     core.consents = (core.consents || []).concat(consent);
     return consent;
   }

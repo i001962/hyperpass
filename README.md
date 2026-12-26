@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-KyGRinRZtEyK3t4z+Dxy4h0LTnegAb2tBKbjCFSj9YOEyQZhTK00xKt3IB/yV4LM" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-SlmrSevT1ctEe7lMWtWKPpiD1Js0keU4pvx5ZaSTxoX76SRkiHmkHCN8NFOpkJzF" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -327,9 +327,9 @@ The auth origin verifies cert, app, origin, expiry, and intent,
 reserves the sequence with the Worker (revocation check plus a
 monotonic guard: sequence must beat the last reserved one, gaps are
 fine), then signs the IPNS record (30 day validity) and the
-`croptop-push` message for crop.top. `recordB64` and `pushSigB64`
-are standard base64, ready for the `X-Croptop-Record` and
-`X-Croptop-Sig` headers; `time` is the push time in seconds. Do not
+host-push message for the site host. `recordB64` and `pushSigB64`
+are standard base64, ready for the `X-Site-Record` and
+`X-Site-Sig` headers; `time` is the push time in seconds. Do not
 also post the same intent to `/api/site-publish-intent`: the oracle
 already reserved that sequence, and a second post reads as a replay.
 Wrong site, expired, revoked, or a bad intent signature reject with
@@ -456,7 +456,13 @@ under their own namespace. Passkey PRF opens it; an optional bundle
 password is a second unlock. Unknown app items are preserved
 encrypted through import/export; an app only ever gets its own
 item, after consent. Library `pako.js`, spec `docs/pako.md`,
-vectors `tests/pako.test.mjs`.
+vectors `tests/pako.test.mjs`. Native handoff
+(`docs/native-headless-api.md`) verified end to end 2026-12-26
+with a desktop app: first-seal of an existing vault item,
+passkey approve with check code, sealed release through the
+relay, app used the item locally with no further approval.
+Release is a permanent copy of the item bytes, not a scoped or
+expiring grant; see the security boundary in that doc.
 
 ## Run locally
 
@@ -610,7 +616,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-KyGRinRZtEyK3t4z+Dxy4h0LTnegAb2tBKbjCFSj9YOEyQZhTK00xKt3IB/yV4LM" crossorigin="anonymous"></script>
+            integrity="sha384-SlmrSevT1ctEe7lMWtWKPpiD1Js0keU4pvx5ZaSTxoX76SRkiHmkHCN8NFOpkJzF" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser
@@ -661,7 +667,7 @@ Requests expire in 5 minutes and creation is rate limited
 (10/5min per IP, 3/5min per signer pubkey). Revoke in Settings.
 
 Encrypted backup files are portable JSON with a SHA-256 checksum
-wrapper. FTUE, Settings, and full-access setup expose one Save your backup action (native share sheet when available, otherwise download); the one encrypted file contains account and site recovery, including sealed Croptop bound-site material when present. Can't use your passkey here?
+wrapper. FTUE, Settings, and full-access setup expose one Save your backup action (native share sheet when available, otherwise download); the one encrypted file contains account and site recovery, including sealed bound-site material when present. Can't use your passkey here?
 in can choose/import it, then passkey, recovery code, or backup
 password opens it. Hyperpass cannot open the file.
 

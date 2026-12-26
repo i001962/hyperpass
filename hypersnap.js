@@ -277,6 +277,8 @@
       fields.map(f => f.type + " " + f.name).join(",") + ")";
     const encVal = (type, v) => {
       if (type === "bytes") return keccak256(unhex(String(v).replace(/^0x/, "")));
+      if (type === "string") return keccak256(enc.encode(String(v)));
+      if (type === "bool") return word(v ? 1 : 0);
       if (type === "address") return addrWord(v);
       if (type.endsWith("[]"))
         return keccak256(concat(...v.map(x => encVal(type.slice(0, -2), x))));

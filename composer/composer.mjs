@@ -670,15 +670,15 @@ export async function publishSite({
     method: "POST",
     body: form,
     headers: {
-      "X-Croptop-Ipns": outIpns,
-      "X-Croptop-Cid": outCid,
-      "X-Croptop-Seq": String(outSeq),
-      "X-Croptop-Time": String(outTime),
-      "X-Croptop-Sig": toStandardB64(signed.pushSigB64),
-      "X-Croptop-Record": toStandardB64(signed.recordB64),
+      "X-Site-Ipns": outIpns,
+      "X-Site-Cid": outCid,
+      "X-Site-Seq": String(outSeq),
+      "X-Site-Time": String(outTime),
+      "X-Site-Sig": toStandardB64(signed.pushSigB64),
+      "X-Site-Record": toStandardB64(signed.recordB64),
       ...(signed.bindingB64
-        ? { "X-Croptop-Binding": toStandardB64(signed.bindingB64),
-            "X-Croptop-Sig-MLDSA": toStandardB64(signed.mldsaSigB64) }
+        ? { "X-Site-Binding": toStandardB64(signed.bindingB64),
+            "X-Site-Sig-MLDSA": toStandardB64(signed.mldsaSigB64) }
         : {}),
     },
   });

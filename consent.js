@@ -1,0 +1,667 @@
+// Generic scoped consents + signer delegation (docs/scoped-consents.md).
+// Standards-shaped, no partner or chain lock-in:
+//   UCAN 0.10 JWT (EdDSA) over did:key Ed25519 identities,
+//   JCS (RFC 8785 subset) for signed structs, CAIP-2/10 account ids,
+//   EIP-4361-shaped sign-in message adapted to a Hypersnap FID,
+//   EIP-712 typed-data consent receipt for wallet countersigning,
+//   WalletConnect v2 pairing URI parse/build for QR/code handoff.
+// A delegation is a fresh scoped Ed25519 signer + a UCAN capability
+// grant + a Pako core consent record + a hash-chained audit receipt.
+// The full-strength item never moves; expiry/revoke live in the
+// consent record and the UCAN exp, enforced by whoever honors them.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  root.Consent = api;
+})(typeof self !== "undefined" ? self : globalThis, function () {
+  "use strict";
+  const subtle = globalThis.crypto.subtle;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  class ConsentError extends Error {
+    constructor(code, message) { super(message || code); this.code = code; }
+  }
+  const fail = (code, msg) => { throw new ConsentError(code, msg); };
+
+  function b64u(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64u(s) {
+    if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s))
+      fail("bad_encoding", "invalid base64url");
+    const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") +
+      "=".repeat((4 - s.length % 4) % 4));
+    return Uint8Array.from(b, c => c.charCodeAt(0));
+  }
+  const hex = bytes => [...bytes].map(b =>
+    b.toString(16).padStart(2, "0")).join("");
+  const sha256 = async bytes =>
+    new Uint8Array(await subtle.digest("SHA-256", bytes));
+
+  // JCS subset: sorted keys, NFC, integers only (same as pako.js).
+  function jcs(v) {
+    if (v === null) return "null";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (typeof v === "number") {
+      if (!Number.isInteger(v)) fail("bad_struct", "non-integer in signed struct");
+      return String(v);
+    }
+    if (typeof v === "string") return JSON.stringify(v.normalize("NFC"));
+    if (Array.isArray(v)) return "[" + v.map(jcs).join(",") + "]";
+    if (typeof v === "object")
+      return "{" + Object.keys(v).sort().filter(k => v[k] !== undefined)
+        .map(k => JSON.stringify(k.normalize("NFC")) + ":" + jcs(v[k]))
+        .join(",") + "}";
+    fail("bad_struct", "unserializable value in signed struct");
+  }
+
+  // ---- did:key Ed25519 (multicodec 0xed01 varint + base58btc) ----
+  const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  function b58encode(bytes) {
+    let n = 0n;
+    for (const b of bytes) n = (n << 8n) | BigInt(b);
+    let out = "";
+    while (n > 0n) { out = B58[Number(n % 58n)] + out; n /= 58n; }
+    for (const b of bytes) { if (b === 0) out = "1" + out; else break; }
+    return out || "1";
+  }
+  function b58decode(text) {
+    let n = 0n;
+    for (const c of text) {
+      const i = B58.indexOf(c);
+      if (i < 0) fail("bad_did", "invalid base58 in did:key");
+      n = n * 58n + BigInt(i);
+    }
+    const bytes = [];
+    while (n > 0n) { bytes.unshift(Number(n & 255n)); n >>= 8n; }
+    for (const c of text) { if (c === "1") bytes.unshift(0); else break; }
+    return new Uint8Array(bytes);
+  }
+  function didKeyFromEd25519(publicKey) {
+    if (!publicKey || publicKey.length !== 32)
+      fail("bad_did", "Ed25519 public key must be 32 bytes");
+    const prefixed = new Uint8Array(34);
+    prefixed[0] = 0xed; prefixed[1] = 0x01; prefixed.set(publicKey, 2);
+    return "did:key:z" + b58encode(prefixed);
+  }
+  function ed25519FromDidKey(did) {
+    if (typeof did !== "string" || !did.startsWith("did:key:z"))
+      fail("bad_did", "not a did:key");
+    const bytes = b58decode(did.slice("did:key:z".length));
+    if (bytes.length !== 34 || bytes[0] !== 0xed || bytes[1] !== 0x01)
+      fail("bad_did", "did:key is not Ed25519");
+    return bytes.slice(2);
+  }
+
+  // ---- CAIP-2 / CAIP-10 account ids ----
+  function caipAccount(namespace, reference, address) {
+    if (!/^[a-z0-9-]{3,8}$/.test(namespace) ||
+        !/^[a-zA-Z0-9-]{1,32}$/.test(reference) ||
+        !/^[a-zA-Z0-9]{1,64}$/.test(String(address)))
+      fail("bad_caip", "invalid CAIP-10 parts");
+    return namespace + ":" + reference + ":" + address;
+  }
+  // CAIP-2 namespace is 3-8 chars; "hsnap" is the CAIP-shaped
+  // (unregistered) namespace for Hypersnap account ids.
+  const hypersnapAccount = fid => caipAccount("hsnap", "mainnet", fid);
+
+  // Resource URI a capability is scoped to. Caller-owned app/item
+  // namespaces; Hyperpass core never interprets them.
+  function resourceUri({ fid, app, item }) {
+    return "hyperpass://fid/" + fid + "/app/" +
+      encodeURIComponent(app) + "/item/" + encodeURIComponent(item);
+  }
+
+  // ---- UCAN 0.10 (JWT, EdDSA) ----
+  async function issueUcan({ issuerPrivPkcs8, issuerPub, audienceDid,
+      capabilities, exp, nbf, iat, facts, proofs }) {
+    if (!Array.isArray(capabilities) || !capabilities.length)
+      fail("bad_ucan", "capabilities required");
+    for (const c of capabilities)
+      if (!c || typeof c.with !== "string" || typeof c.can !== "string")
+        fail("bad_ucan", "capability needs with + can");
+    ed25519FromDidKey(audienceDid);
+    const now = iat || Math.floor(Date.now() / 1000);
+    const header = { alg: "EdDSA", typ: "JWT", ucv: "0.10.0" };
+    const payload = { iss: didKeyFromEd25519(issuerPub), aud: audienceDid,
+      exp, nbf: nbf || now, iat: now, att: capabilities,
+      prf: proofs || [], ...(facts ? { fct: facts } : {}) };
+    if (!Number.isInteger(exp) || exp <= now)
+      fail("bad_ucan", "exp must be a future integer epoch second");
+    const input = b64u(enc.encode(jcs(header))) + "." +
+      b64u(enc.encode(jcs(payload)));
+    const key = await subtle.importKey("pkcs8", issuerPrivPkcs8,
+      { name: "Ed25519" }, false, ["sign"]);
+    const sig = new Uint8Array(await subtle.sign({ name: "Ed25519" },
+      key, enc.encode(input)));
+    return input + "." + b64u(sig);
+  }
+  async function verifyUcan(token, { audience, with: resource, can, at } = {}) {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3) fail("bad_ucan", "not a UCAN JWT");
+    let header, payload;
+    try {
+      header = JSON.parse(dec.decode(unb64u(parts[0])));
+      payload = JSON.parse(dec.decode(unb64u(parts[1])));
+    } catch (e) { fail("bad_ucan", "UCAN does not parse"); }
+    if (header.alg !== "EdDSA" || header.ucv !== "0.10.0")
+      fail("bad_ucan", "unsupported UCAN header");
+    const now = at || Math.floor(Date.now() / 1000);
+    if (!Number.isInteger(payload.exp) || payload.exp <= now)
+      fail("expired", "UCAN expired");
+    if (payload.nbf && payload.nbf > now + 60)
+      fail("expired", "UCAN not yet valid");
+    if (audience && payload.aud !== audience)
+      fail("bad_ucan", "UCAN audience mismatch");
+    const pub = ed25519FromDidKey(payload.iss);
+    const key = await subtle.importKey("raw", pub,
+      { name: "Ed25519" }, false, ["verify"]);
+    const ok = await subtle.verify({ name: "Ed25519" }, key,
+      unb64u(parts[2]), enc.encode(parts[0] + "." + parts[1]));
+    if (!ok) fail("bad_proof", "UCAN signature invalid");
+    if (resource || can) {
+      const allowed = (payload.att || []).some(c =>
+        (!resource || c.with === resource || c.with === "*") &&
+        (!can || c.can === can || c.can === "*"));
+      if (!allowed) fail("revoked", "UCAN does not grant this capability");
+    }
+    return payload;
+  }
+
+  // ---- audit receipts: hash-chained, in Pako core ----
+  async function appendReceipt(core, spec) {
+    core.receipts = core.receipts || [];
+    const prev = core.receipts.length
+      ? core.receipts[core.receipts.length - 1].hash : "genesis";
+    const receipt = { id: spec.id || ("rcp_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12)))),
+      kind: spec.kind, app: spec.app || null,
+      signer_id: spec.signer_id || null,
+      consent_id: spec.consent_id || null,
+      scopes: spec.scopes || [], until: spec.until || 0,
+      at: spec.at || Math.floor(Date.now() / 1000), prev_hash: prev };
+    receipt.hash = hex(await sha256(enc.encode(jcs(receipt))));
+    core.receipts.push(receipt);
+    return receipt;
+  }
+  async function verifyReceipts(core) {
+    let prev = "genesis";
+    for (const r of core.receipts || []) {
+      if (r.prev_hash !== prev) fail("bad_proof", "receipt chain broken");
+      const { hash, ...unsigned } = r;
+      if (hex(await sha256(enc.encode(jcs(unsigned)))) !== hash)
+        fail("bad_proof", "receipt hash mismatch " + r.id);
+      prev = hash;
+    }
+    return true;
+  }
+
+  // ---- scoped signer delegation ----
+  // Creates a fresh Ed25519 signer, records it in core.signers,
+  // grants a scoped consent carrying the UCAN, appends a receipt.
+  // Returns the seed once: seal it as the app's item / release it
+  // sealed to the app. Core never stores the seed.
+  async function createDelegation(core, { issuerPrivPkcs8, issuerPub,
+      app, item, itemId, scopes, until, resource, fid, now, label }) {
+    const at = now || Math.floor(Date.now() / 1000);
+    if (!Array.isArray(scopes) || !scopes.length ||
+        scopes.some(s => typeof s !== "string" || !s || s.length > 64))
+      fail("bad_scope", "scopes required");
+    if (!Number.isInteger(until) || until <= at)
+      fail("bad_scope", "until must be a future integer epoch second");
+    const kp = await subtle.generateKey({ name: "Ed25519" }, true,
+      ["sign", "verify"]);
+    const pub = new Uint8Array(await subtle.exportKey("raw", kp.publicKey));
+    const jwk = await subtle.exportKey("jwk", kp.privateKey);
+    const seed = unb64u(jwk.d);
+    const did = didKeyFromEd25519(pub);
+    const withUri = resource || resourceUri({ fid, app, item });
+    const capabilities = scopes.map(can => ({ with: withUri, can }));
+    const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
+      audienceDid: did, capabilities, exp: until, iat: at,
+      facts: { app, item: item || null } });
+    const signer = { id: "sgn_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      label: label || app, kind: "ed25519", app,
+      public_key: b64u(pub), did, scope: scopes.slice(),
+      resource: withUri, created: at, expires: until, revoked: false };
+    core.signers = (core.signers || []).concat(signer);
+    const consent = { id: "con_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      app, item_id: itemId || null, action: "delegate",
+      scopes: scopes.slice(), signer_id: signer.id,
+      resource: withUri, ucan, granted_by: "owner",
+      granted_at: at, until, revoked: false };
+    core.consents = (core.consents || []).concat(consent);
+    const receipt = await appendReceipt(core, { kind: "grant", app,
+      signer_id: signer.id, consent_id: consent.id, scopes,
+      until, at });
+    return { signer, seed, ucan, consent, receipt };
+  }
+  async function revokeDelegation(core, signerId, now) {
+    const at = now || Math.floor(Date.now() / 1000);
+    const signer = (core.signers || []).find(s => s.id === signerId);
+    if (!signer) fail("revoked", "unknown signer");
+    core.signers = core.signers.map(s => s.id === signerId
+      ? { ...s, revoked: true, revoked_at: at } : s);
+    core.consents = (core.consents || []).map(c =>
+      c.signer_id === signerId && !c.revoked
+        ? { ...c, revoked: true, revoked_at: at } : c);
+    return appendReceipt(core, { kind: "revoke", app: signer.app,
+      signer_id: signerId, scopes: signer.scope || [],
+      until: signer.expires || 0, at });
+  }
+  async function renewDelegation(core, { issuerPrivPkcs8, issuerPub,
+      signerId, until, now }) {
+    const at = now || Math.floor(Date.now() / 1000);
+    const signer = (core.signers || []).find(s => s.id === signerId);
+    if (!signer || signer.revoked) fail("revoked", "signer revoked or unknown");
+    if (!Number.isInteger(until) || until <= at)
+      fail("bad_scope", "until must be a future integer epoch second");
+    const capabilities = (signer.scope || []).map(can =>
+      ({ with: signer.resource, can }));
+    const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
+      audienceDid: signer.did, capabilities, exp: until, iat: at,
+      facts: { app: signer.app, renewed: signerId } });
+    core.signers = core.signers.map(s => s.id === signerId
+      ? { ...s, expires: until } : s);
+    core.consents = (core.consents || []).map(c =>
+      c.signer_id === signerId && !c.revoked
+        ? { ...c, until, ucan } : c);
+    const receipt = await appendReceipt(core, { kind: "renew",
+      app: signer.app, signer_id: signerId,
+      scopes: signer.scope || [], until, at });
+    return { ucan, receipt };
+  }
+  // Live check a verifier runs before honoring a delegated action:
+  // signer known + unrevoked + unexpired in core, UCAN verifies
+  // for exactly this resource/capability/audience.
+  async function verifyDelegation(core, { signerId, ucan, can, at }) {
+    const now = at || Math.floor(Date.now() / 1000);
+    const signer = (core.signers || []).find(s => s.id === signerId);
+    if (!signer || signer.revoked || (signer.expires && signer.expires <= now))
+      fail("revoked", "delegation revoked or expired");
+    if (can && !(signer.scope || []).includes(can))
+      fail("revoked", "scope not granted");
+    await verifyUcan(ucan, { audience: signer.did,
+      with: signer.resource, can, at: now });
+    return signer;
+  }
+
+  // ---- EIP-4361-shaped sign-in, adapted to Hypersnap ----
+  function siweMessage({ domain, address, fid, statement, uri, nonce,
+      issuedAt, expirationTime }) {
+    const lines = [domain + " wants you to sign in with your Hypersnap ID:",
+      "fid:" + fid,
+      "custody:" + address, ""];
+    if (statement) lines.push(statement, "");
+    lines.push("URI: " + uri, "Version: 1",
+      "Chain ID: hsnap:mainnet", "Nonce: " + nonce,
+      "Issued At: " + issuedAt);
+    if (expirationTime) lines.push("Expiration Time: " + expirationTime);
+    return lines.join("\n");
+  }
+  function parseSiweMessage(text) {
+    const lines = String(text || "").split("\n");
+    const m = lines[0] && lines[0].match(
+      /^(.+) wants you to sign in with your Hypersnap ID:$/);
+    if (!m) fail("bad_siwe", "not a Hypersnap sign-in message");
+    const field = name => {
+      const line = lines.find(l => l.startsWith(name + ": "));
+      return line ? line.slice(name.length + 2) : null;
+    };
+    const fid = (lines[1] || "").match(/^fid:(\d+)$/);
+    const custody = (lines[2] || "").match(/^custody:(0x[0-9a-fA-F]{40})$/);
+    if (!fid || !custody) fail("bad_siwe", "missing fid/custody lines");
+    return { domain: m[1], fid: fid[1], address: custody[1],
+      uri: field("URI"), version: field("Version"),
+      chainId: field("Chain ID"), nonce: field("Nonce"),
+      issuedAt: field("Issued At"),
+      expirationTime: field("Expiration Time") };
+  }
+
+  // ---- EIP-712 typed consent receipt (wallet countersign) ----
+  function eip712ConsentReceipt({ app, item, action, scopes, until,
+      consentId, signerDid, fid }) {
+    return { domain: { name: "Hyperpass Consent", version: "1" },
+      types: { ConsentReceipt: [
+        { name: "app", type: "string" }, { name: "item", type: "string" },
+        { name: "action", type: "string" },
+        { name: "scopes", type: "string" },
+        { name: "until", type: "uint256" },
+        { name: "consentId", type: "string" },
+        { name: "signerDid", type: "string" },
+        { name: "fid", type: "uint256" } ] },
+      primaryType: "ConsentReceipt",
+      message: { app, item: item || "", action,
+        scopes: (scopes || []).join(","), until,
+        consentId, signerDid: signerDid || "", fid: Number(fid || 0) } };
+  }
+
+  // ---- WalletConnect v2 pairing URI (QR / code handoff) ----
+  function wcPairingUri({ topic, symKey, relay }) {
+    if (!/^[0-9a-f]{64}$/.test(topic || "") ||
+        !/^[0-9a-f]{64}$/.test(symKey || ""))
+      fail("bad_pairing", "topic and symKey must be 32-byte hex");
+    return "wc:" + topic + "@2?relay-protocol=" +
+      encodeURIComponent(relay || "irn") + "&symKey=" + symKey;
+  }
+  function parseWcPairingUri(uri) {
+    const m = String(uri || "").match(
+      /^wc:([0-9a-f]{64})@2\?(.+)$/);
+    if (!m) fail("bad_pairing", "not a WalletConnect v2 pairing URI");
+    const params = new URLSearchParams(m[2]);
+    const symKey = params.get("symKey") || "";
+    if (!/^[0-9a-f]{64}$/.test(symKey))
+      fail("bad_pairing", "pairing URI symKey invalid");
+    return { topic: m[1], symKey,
+      relay: params.get("relay-protocol") || "irn" };
+  }
+
+  // ---- BYO external-wallet custody grant (EIP-712) ----
+  // The user's external wallet is custody; Hyperpass never holds
+  // it. The wallet signs exactly one typed struct naming fid,
+  // custody, app/item, the scoped signer did, scopes, resource,
+  // nonce, deadline, and until. Domain binds product + version;
+  // chainId 1 is wallet-compatibility only (no chain lock-in:
+  // the network is named in the resource/message, and no tx is
+  // ever sent). Replay is stopped by deadline + a nonce registry
+  // in core consents; expiry by until; revoke is a core record
+  // (plus KEY_REMOVE at the network layer if the signer was also
+  // registered there). Renewal needs a fresh wallet signature
+  // with a fresh nonce.
+  const CONSENT_DOMAIN = { name: "Hyperpass Consent", version: "1",
+    chainId: 1 };
+  const CONSENT_GRANT_TYPES = [
+    { name: "fid", type: "uint256" },
+    { name: "custody", type: "address" },
+    { name: "app", type: "string" }, { name: "item", type: "string" },
+    { name: "signerDid", type: "string" },
+    { name: "scopes", type: "string" },
+    { name: "resource", type: "string" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "until", type: "uint256" } ];
+  function eip712ConsentGrant({ fid, custody, app, item, signerDid,
+      scopes, resource, nonce, deadline, until }) {
+    ed25519FromDidKey(signerDid);
+    return { domain: { ...CONSENT_DOMAIN },
+      types: { EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" } ],
+        ConsentGrant: CONSENT_GRANT_TYPES },
+      primaryType: "ConsentGrant",
+      message: { fid: String(fid), custody, app, item: item || "",
+        signerDid, scopes: (scopes || []).join(","),
+        resource, nonce: String(nonce),
+        deadline: String(deadline), until: String(until) } };
+  }
+  // Verify a wallet-signed grant and record signer + consent +
+  // receipt in core. typedDataDigest/recoverAddress are injected
+  // (hypersnap.js / auth-crypto.js) so this module stays free of
+  // secp256k1/keccak duplication. signerSeed, when supplied,
+  // issues a UCAN whose authority root is the EIP-712 signature
+  // carried in facts (custody is secp256k1; UCAN EdDSA issuer is
+  // the signer itself, so verifiers must check the EIP-712 proof,
+  // not the UCAN iss, for custody authority).
+  async function recordExternalGrant(core, { typedData, signature,
+      typedDataDigest, recoverAddress, signerSeed, at }) {
+    const now = at || Math.floor(Date.now() / 1000);
+    const m = typedData && typedData.message;
+    if (!m || typedData.primaryType !== "ConsentGrant" ||
+        !typedData.domain ||
+        typedData.domain.name !== CONSENT_DOMAIN.name ||
+        typedData.domain.version !== CONSENT_DOMAIN.version ||
+        Number(typedData.domain.chainId) !== CONSENT_DOMAIN.chainId)
+      fail("bad_grant", "not a Hyperpass Consent grant");
+    const deadline = Number(m.deadline), until = Number(m.until);
+    if (!Number.isInteger(deadline) || deadline <= now)
+      fail("expired", "grant deadline passed; sign a fresh grant");
+    if (!Number.isInteger(until) || until <= now)
+      fail("expired", "grant until must be in the future");
+    const nonce = String(m.nonce);
+    if ((core.consents || []).some(c =>
+        c.granted_by === "external-wallet" &&
+        String(c.external_nonce) === nonce &&
+        String(c.custody).toLowerCase() ===
+          String(m.custody).toLowerCase()))
+      fail("replay", "grant nonce already used");
+    const digest = typedDataDigest(typedData);
+    const recovered = recoverAddress(digest, signature);
+    if (!recovered || recovered.toLowerCase() !==
+        String(m.custody).toLowerCase())
+      fail("bad_proof", "wallet signature does not match custody");
+    const scopes = String(m.scopes || "").split(",").filter(Boolean);
+    if (!scopes.length) fail("bad_scope", "grant scopes required");
+    const pub = ed25519FromDidKey(m.signerDid);
+    let ucan = null;
+    if (signerSeed) {
+      const pkcs8 = new Uint8Array(48);
+      pkcs8.set([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,
+        0x65,0x70,0x04,0x22,0x04,0x20]); pkcs8.set(signerSeed, 16);
+      ucan = await issueUcan({ issuerPrivPkcs8: pkcs8, issuerPub: pub,
+        audienceDid: m.signerDid,
+        capabilities: scopes.map(can => ({ with: m.resource, can })),
+        exp: until, iat: now,
+        facts: { custody: m.custody, fid: Number(m.fid),
+          eip712: typeof signature === "string" ? signature
+            : "0x" + hex(signature),
+          nonce: Number(m.nonce) } });
+      pkcs8.fill(0);
+    }
+    const signer = { id: "sgn_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      label: m.app, kind: "ed25519", app: m.app,
+      public_key: b64u(pub), did: m.signerDid, scope: scopes,
+      resource: m.resource, created: now, expires: until,
+      revoked: false };
+    core.signers = (core.signers || []).concat(signer);
+    const consent = { id: "con_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      app: m.app, item_id: null, action: "delegate", scopes,
+      signer_id: signer.id, resource: m.resource, ucan,
+      granted_by: "external-wallet", custody: m.custody,
+      fid: Number(m.fid), external_nonce: nonce,
+      eip712_signature: typeof signature === "string" ? signature
+        : "0x" + hex(signature),
+      granted_at: now, until, revoked: false };
+    core.consents = (core.consents || []).concat(consent);
+    const receipt = await appendReceipt(core, { kind: "grant",
+      app: m.app, signer_id: signer.id, consent_id: consent.id,
+      scopes, until, at: now });
+    return { signer, consent, receipt, ucan };
+  }
+
+  // ---- delegated-key proof binding ----
+  // A standalone Ed25519 delegated key bound to an Ethereum EOA
+  // custody by EIP-712 attestation, carried as a JSON proof with a
+  // UCAN capability grant. Core is generic delegated-key only:
+  // subjectId is an opaque app-interpreted identifier for the key
+  // (the app decides what it names); Hyperpass never parses it.
+  const DELEGATED_KEY_TYPES = [
+    { name: "fid", type: "uint256" },
+    { name: "custody", type: "address" },
+    { name: "app", type: "string" },
+    { name: "delegatedDid", type: "string" },
+    { name: "delegatedKey", type: "string" },
+    { name: "subjectId", type: "string" },
+    { name: "scopes", type: "string" },
+    { name: "resource", type: "string" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+    { name: "until", type: "uint256" },
+    { name: "supersedes", type: "string" } ];
+  function eip712DelegatedKeyAttestation({ fid, custody, app,
+      delegatedDid, delegatedKey, subjectId, scopes, resource,
+      nonce, deadline, until, supersedes }) {
+    const pub = ed25519FromDidKey(delegatedDid);
+    if (delegatedKey && delegatedKey !== b64u(pub))
+      fail("bad_grant", "delegatedKey does not match delegatedDid");
+    return { domain: { ...CONSENT_DOMAIN },
+      types: { EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" } ],
+        DelegatedKeyAttestation: DELEGATED_KEY_TYPES },
+      primaryType: "DelegatedKeyAttestation",
+      message: { fid: String(fid), custody, app, delegatedDid,
+        delegatedKey: b64u(pub), subjectId: String(subjectId || ""),
+        scopes: (scopes || []).join(","), resource,
+        nonce: String(nonce), deadline: String(deadline),
+        until: String(until), supersedes: supersedes || "" } };
+  }
+  // JSON proof document: everything a verifier needs offline
+  // except revocation state (core / network layer) and the
+  // EIP-712 digest + ecrecover primitives it injects.
+  async function buildDelegatedKeyProof({ typedData, signature,
+      signerSeed, at }) {
+    const m = typedData.message;
+    const pub = ed25519FromDidKey(m.delegatedDid);
+    const scopes = String(m.scopes || "").split(",").filter(Boolean);
+    let ucan = null;
+    if (signerSeed) {
+      const pkcs8 = new Uint8Array(48);
+      pkcs8.set([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,
+        0x65,0x70,0x04,0x22,0x04,0x20]); pkcs8.set(signerSeed, 16);
+      ucan = await issueUcan({ issuerPrivPkcs8: pkcs8, issuerPub: pub,
+        audienceDid: m.delegatedDid,
+        capabilities: scopes.map(can => ({ with: m.resource, can })),
+        exp: Number(m.until),
+        iat: at || Math.floor(Date.now() / 1000),
+        facts: { custody: m.custody, fid: Number(m.fid),
+          subject_id: m.subjectId,
+          eip712: typeof signature === "string" ? signature
+            : "0x" + hex(signature), nonce: Number(m.nonce) } });
+      pkcs8.fill(0);
+    }
+    return { v: 1, kind: "hyperpass-delegated-key-proof",
+      delegated: { did: m.delegatedDid, public_key: b64u(pub),
+        subject_id: m.subjectId },
+      custody: m.custody, fid: Number(m.fid), app: m.app,
+      scopes, resource: m.resource, until: Number(m.until),
+      supersedes: m.supersedes || null,
+      attestation: { typed_data: typedData,
+        signature: typeof signature === "string" ? signature
+          : "0x" + hex(signature) },
+      ucan };
+  }
+  async function verifyDelegatedKeyProof(proof, { typedDataDigest,
+      recoverAddress, core, can, at }) {
+    const now = at || Math.floor(Date.now() / 1000);
+    if (!proof || proof.v !== 1 ||
+        proof.kind !== "hyperpass-delegated-key-proof" ||
+        !proof.attestation || !proof.delegated)
+      fail("bad_grant", "not a delegated-key proof");
+    const td = proof.attestation.typed_data, m = td && td.message;
+    if (!m || td.primaryType !== "DelegatedKeyAttestation" ||
+        !td.domain || td.domain.name !== CONSENT_DOMAIN.name ||
+        td.domain.version !== CONSENT_DOMAIN.version ||
+        Number(td.domain.chainId) !== CONSENT_DOMAIN.chainId)
+      fail("bad_grant", "not a Hyperpass delegated-key attestation");
+    if (Number(m.deadline) <= now)
+      fail("expired", "attestation deadline passed");
+    if (Number(m.until) <= now || proof.until !== Number(m.until))
+      fail("expired", "delegated key expired");
+    const pub = ed25519FromDidKey(m.delegatedDid);
+    if (proof.delegated.did !== m.delegatedDid ||
+        proof.delegated.public_key !== b64u(pub) ||
+        m.delegatedKey !== b64u(pub) ||
+        proof.delegated.subject_id !== m.subjectId ||
+        proof.custody !== m.custody ||
+        proof.resource !== m.resource)
+      fail("bad_grant", "proof does not match attestation");
+    const scopes = String(m.scopes || "").split(",").filter(Boolean);
+    if (!scopes.length || proof.scopes.join(",") !== scopes.join(","))
+      fail("bad_scope", "proof scopes do not match attestation");
+    if (can && !scopes.includes(can))
+      fail("revoked", "scope not granted");
+    const recovered = recoverAddress(typedDataDigest(td),
+      proof.attestation.signature);
+    if (!recovered || recovered.toLowerCase() !==
+        String(m.custody).toLowerCase())
+      fail("bad_proof", "attestation signature does not match custody");
+    if (proof.ucan)
+      await verifyUcan(proof.ucan, { audience: m.delegatedDid,
+        with: m.resource, can, at: now });
+    if (core) {
+      const signer = (core.signers || []).find(
+        s => s.did === m.delegatedDid);
+      if (signer && (signer.revoked ||
+          (signer.expires && signer.expires <= now)))
+        fail("revoked", "delegated key revoked or expired in core");
+      if ((core.consents || []).some(c =>
+          c.granted_by === "external-wallet" &&
+          String(c.external_nonce) === String(m.nonce) &&
+          c.revoked))
+        fail("revoked", "attestation nonce revoked");
+    }
+    return { did: m.delegatedDid, subjectId: m.subjectId,
+      custody: m.custody, fid: Number(m.fid), scopes,
+      resource: m.resource, until: Number(m.until) };
+  }
+  // Record a verified proof in core (signer + consent + receipt).
+  // Rotation: supersedes names the old delegated did; the old
+  // signer + its consents are revoked in the same step, so a
+  // rotated-away key stops verifying against core immediately.
+  async function recordDelegatedKeyProof(core, { proof,
+      typedDataDigest, recoverAddress, at }) {
+    const now = at || Math.floor(Date.now() / 1000);
+    const verified = await verifyDelegatedKeyProof(proof,
+      { typedDataDigest, recoverAddress, at: now });
+    const m = proof.attestation.typed_data.message;
+    if ((core.consents || []).some(c =>
+        c.granted_by === "external-wallet" &&
+        String(c.external_nonce) === String(m.nonce) &&
+        String(c.custody).toLowerCase() ===
+          String(m.custody).toLowerCase()))
+      fail("replay", "attestation nonce already used");
+    let rotated = null;
+    if (m.supersedes) {
+      const old = (core.signers || []).find(s => s.did === m.supersedes);
+      if (old && !old.revoked) {
+        await revokeDelegation(core, old.id, now);
+        rotated = old.id;
+      }
+    }
+    const signer = { id: "sgn_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      label: m.app, kind: "ed25519", app: m.app,
+      public_key: proof.delegated.public_key, did: m.delegatedDid,
+      subject_id: m.subjectId, scope: verified.scopes,
+      resource: m.resource, created: now, expires: verified.until,
+      revoked: false };
+    core.signers = (core.signers || []).concat(signer);
+    const consent = { id: "con_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      app: m.app, item_id: null, action: "delegate",
+      scopes: verified.scopes, signer_id: signer.id,
+      resource: m.resource, ucan: proof.ucan || null,
+      granted_by: "external-wallet", custody: m.custody,
+      fid: Number(m.fid), external_nonce: String(m.nonce),
+      eip712_signature: proof.attestation.signature,
+      granted_at: now, until: verified.until, revoked: false };
+    core.consents = (core.consents || []).concat(consent);
+    const receipt = await appendReceipt(core,
+      { kind: rotated ? "rotate" : "grant", app: m.app,
+        signer_id: signer.id, consent_id: consent.id,
+        scopes: verified.scopes, until: verified.until, at: now });
+    return { signer, consent, receipt, rotated };
+  }
+
+  return { ConsentError, jcs, b64u, unb64u,
+    didKeyFromEd25519, ed25519FromDidKey,
+    caipAccount, hypersnapAccount, resourceUri,
+    issueUcan, verifyUcan,
+    appendReceipt, verifyReceipts,
+    createDelegation, revokeDelegation, renewDelegation,
+    verifyDelegation,
+    siweMessage, parseSiweMessage, eip712ConsentReceipt,
+    eip712ConsentGrant, recordExternalGrant, CONSENT_DOMAIN,
+    eip712DelegatedKeyAttestation, buildDelegatedKeyProof,
+    verifyDelegatedKeyProof, recordDelegatedKeyProof,
+    wcPairingUri, parseWcPairingUri };
+});

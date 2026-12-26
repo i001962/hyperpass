@@ -144,7 +144,8 @@ const sdk = { async request(req) {
     pushSigB64: D.b64std(pushSig), delegationId: cert.id, ...extra };
 } };
 
-// Bound host: verifies the push signature like host.go, then
+// Bound host: worker forwards host headers (X-Croptop-*);
+// verifies the push signature like host.go, then
 // refuses a folder without the binding file as "bad signature".
 const hostFetch = async (url, opts) => {
   const h = opts.headers;

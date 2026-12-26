@@ -1,8 +1,10 @@
-// Relay a signed starter-site push to the crop.top host. The browser
-// cannot push directly (crop.top sends no CORS headers), so the auth
-// page signs croptop-push for domain crop.top and this Worker verifies
-// that signature against the k51 name before forwarding, which keeps
+// Relay a signed starter-site push to the site host. The browser
+// cannot push directly (host sends no CORS headers), so the auth
+// page signs the host push tuple and this Worker verifies that
+// signature against the site name before forwarding, which keeps
 // the relay from being an open upload proxy. The host re-verifies.
+// Client headers are generic X-Site-*; translation to the host's
+// own header names happens only here, at the host boundary.
 import { publicKeyFromIpnsName } from "./site-record.js";
 
 const HOST = "https://crop.top";
@@ -49,7 +51,7 @@ export async function verifyPushSignature(
 }
 
 export async function relaySitePush(request, fetchImpl = fetch) {
-  const h = k => request.headers.get("X-Croptop-" + k) || "";
+  const h = k => request.headers.get("X-Site-" + k) || "";
   const ipns = h("Ipns"), cid = h("Cid");
   const seq = Number(h("Seq")), time = Number(h("Time"));
   const error = await verifyPushSignature(

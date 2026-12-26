@@ -532,13 +532,13 @@ no server record, anyone can re-check it.</p>
 <button id="settingsSiteSetup" style="display:none">Create my site</button>
 <button id="settingsSiteUnlock" class="secondary" style="display:none">Unlock to create your site</button>
 <details id="settingsSiteAdvanced"><summary style="cursor:pointer;margin:14px 0">Advanced site tools</summary>
-<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to Croptop or a command-line tool.</p>
-<button id="settingsCopySiteKey" class="secondary">Copy site key for Croptop</button>
+<p>Your site recovery is already in your one encrypted backup file. Use these only to move your site to another app or a command-line tool.</p>
+<button id="settingsCopySiteKey" class="secondary">Copy site key</button>
 <button id="settingsExportTxt" class="secondary">Export site-key.txt</button>
 <button id="settingsExportPem" class="secondary">Export site.pem (CLI)</button>
 <button id="settingsImportFullOpen" class="secondary" aria-expanded="false">Import full site key backup</button>
 <div id="settingsImportFull" style="display:none">
-<p>If you published this site from Croptop, it is bound to a second key that only Croptop holds, and the site composer cannot publish until Hyperpass holds it too. In Croptop, export both site keys as a .pem file, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
+<p>If this site is bound to a second key another app holds, the site composer cannot publish until Hyperpass holds it too. Export both site keys as a .pem file from that app, then choose that file here. It is read on this device only. After importing, save your backup again so the one file contains it.</p>
 <button id="settingsImportFullPick">Choose .pem file</button>
 <input id="settingsImportFullFile" type="file" accept=".pem,.txt,text/plain,application/x-pem-file" style="display:none">
 <details id="settingsImportFullPaste"><summary>Paste instead</summary>
@@ -546,9 +546,9 @@ no server record, anyone can re-check it.</p>
 <button id="settingsImportFullGo" class="secondary">Import pasted backup</button></details>
 <p id="settingsImportFullNote" aria-live="polite"></p>
 </div>
-<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open Croptop adopt instructions</button>
+<button id="settingsAdoptOpen" class="secondary" aria-expanded="false">Open site import instructions</button>
 <div id="settingsAdoptHelp" style="display:none">
-<p>In Croptop console adopt, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file; Croptop rejects it as "not an ed25519 kubo key file". With the site.pem file, do not open it and copy from it; pass the file itself: croptop adopt your-site-address --key ~/Downloads/site.pem</p>
+<p>When another app imports your site, use Copy site key and paste all three lines, including the BEGIN and END lines. The middle line alone is not a key file. With the site.pem file, do not open it and copy from it; pass the file itself to the importing app.</p>
 <p>Details: the site key is plain text and controls your site address only, not your account. Keychain cannot import this raw Ed25519 key; pasting it into a Keychain Secure Note is optional.</p>
 </div>
 </details>
@@ -566,6 +566,8 @@ no server record, anyone can re-check it.</p>
 <p>One sealed file other apps can extend with their own keys. Your passkey opens it; add a bundle password if you want a second way in. Apps only ever get their own item, after you allow it.</p>
 <form autocomplete="off"><input id="pakoPassword" type="password" placeholder="Bundle password (optional)" autocomplete="new-password"></form>
 <button id="settingsSavePako" class="secondary">Save app-key bundle</button>
+<button id="settingsDelegations" class="secondary">Review scoped app access</button>
+<div id="delegationList"></div>
 <p id="pakoNote" aria-live="polite"></p>
 </details>
 </details>
@@ -640,9 +642,10 @@ The backup password is never sent to Hyperpass.</p>
 <script src="auth-crypto.js"></script>
 <script src="hypersnap.js"></script>
 <script src="pako.js"></script>
+<script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1422";
+const APP_VERSION = "v2026.12.26-1505";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -1144,7 +1147,7 @@ try {
 } catch (e) {}
 
 let profileDone = false;
-// New-FID profile gate inside an app connect (e.g. Croptop): the
+// New-FID profile gate inside an app connect: the
 // user chooses name + picture here before consent finishes. No
 // app/site name or picture is ever written as a default; initials
 // are a neutral placeholder and write no picture at all. The
@@ -2999,7 +3002,7 @@ async function handleSdkReqInner() {
   }
   if (sdkReq.type === "identity.read") {
     const scopes = Array.isArray(sdkReq.scopes) ? sdkReq.scopes.slice(0, 16) : [];
-    // New FID created from an app (Croptop template, sdk-demo):
+    // New FID created from an app (template, sdk-demo):
     // profile gate before consent finishes. The user chooses the
     // name and picture; no app/site branding is written as a
     // default, and initials write no picture. Existing complete
@@ -3895,7 +3898,8 @@ function showStep() {
   if (stage === "stepAdopt") {
     $("authHeadline").textContent = adoptState === "done"
       ? "Done" : adoptReq && adoptReq.kind === "seal"
-      ? "Save this app key?" : "Release this app key?";
+      ? "Save this app key?" : adoptReq && adoptReq.kind === "delegate"
+      ? "Allow scoped access?" : "Release this app key?";
     $("authIntro").textContent =
       "Sealed app keys, released only with your approval.";
     renderAdopt();
@@ -4724,14 +4728,70 @@ function siteMaterial() {
   return null;
 }
 // Site-cousin migration source for the generic app-key approve
-// panel: returns opaque bytes only. The generic panel copies them
-// into the requested app namespace/item with explicit consent; it
-// never learns what the bytes mean.
+// panel. The site cousin owns the payload format; the generic
+// panel copies the bytes into the requested app namespace/item
+// with explicit consent and never learns what they mean. The
+// payload is the desktop-adopt shape, JSON {name, pem}: a raw
+// derived seed was a mismatch for adopt consumers that parse
+// {name, pem}, and the name lets the receiver verify the key
+// controls the site it claims before adopting.
+function vaultItemCandidates() {
+  if (!session) return [];
+  const out = [];
+  if (session.siteSeed) out.push({ material: session.siteSeed,
+    label: null, derivation: "site-seed-v1" });
+  if (session.entropy) out.push({ material: session.entropy,
+    label: null, derivation: "entropy-v1" });
+  // Legacy bundle (no entropy, no site seed): the site branch
+  // derives from custody under its own label. The derivation flag
+  // may never have been persisted (site set up before it was
+  // cached, or this browser only knows the public site address),
+  // so a known site address also makes custody a candidate; the
+  // derived name must match that address before anything is
+  // offered, so a wrong branch can never seal the wrong key.
+  if (session.custodyPriv &&
+      (siteDerivation() === "custody-legacy-v1" || cachedSiteName()))
+    out.push({ material: session.custodyPriv,
+      label: LEGACY_SITE_LABEL, derivation: "custody-legacy-v1" });
+  return out;
+}
+// Detect the existing site vault item across account shapes:
+// site-seed, entropy, and legacy-custody derivations. When the
+// account's site address is known, only a candidate deriving
+// exactly that address counts; a site whose key is not in this
+// vault (adopted elsewhere) detects as none, never as a
+// different key. Returns {name, derivation} or null.
+async function existingVaultItemInfo() {
+  const cached = cachedSiteName();
+  const { deriveSiteName } = await import("./site-key.js");
+  for (const cand of vaultItemCandidates()) {
+    const { ipnsName } = await deriveSiteName(cand.material, 0,
+      { label: cand.label });
+    if (cached && ipnsName !== cached) continue;
+    if (!cached && cand.derivation === "custody-legacy-v1" &&
+        siteDerivation() !== "custody-legacy-v1") continue;
+    // Heal the cached name/derivation so later surfaces (and the
+    // relay record) carry the shape that actually matched.
+    cacheSiteName(ipnsName, cand.derivation);
+    return { name: ipnsName, derivation: cand.derivation };
+  }
+  return null;
+}
 async function existingVaultItemBytes() {
-  const mat = siteMaterial();
-  if (!mat) return null;
-  const { deriveSiteKeySeed } = await import("./site-key.js");
-  return deriveSiteKeySeed(mat.material, 0, { label: mat.label });
+  const info = await existingVaultItemInfo();
+  if (!info) return null;
+  const cand = vaultItemCandidates().find(
+    c => c.derivation === info.derivation);
+  if (!cand) return null;
+  const { exportSiteKeyPem, parseSiteKeyPem } =
+    await import("./site-key.js");
+  const pem = await exportSiteKeyPem(cand.material, 0,
+    { label: cand.label });
+  const parsed = await parseSiteKeyPem(pem);
+  if (parsed.ipnsName !== info.name)
+    throw new Error("existing vault item does not match your site");
+  return { name: info.name, label: info.name,
+    bytes: A.enc.encode(JSON.stringify({ name: info.name, pem })) };
 }
 function cacheSiteName(name, derivation) {
   if (!session || !name) return;
@@ -4778,7 +4838,7 @@ function truncSiteName(name) {
   return name.length > 18 ? name.slice(0, 10) + "…" + name.slice(-6) : name;
 }
 // Adopted state, honestly: we cannot know definitively whether
-// Croptop adoption finished. Signals only: the user confirms it,
+// Site import into another app finished. Signals only: user confirms,
 // or the site record sequence/CID moved beyond the starter we
 // published. Labels say exactly that, never "Adopted" as proven
 // fact from sequence/CID alone. Persisted per FID + site address.
@@ -5123,10 +5183,10 @@ async function publishHelloSite() {
           for (let i = 0; i < b.length; i += 0x8000)
             bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
           return btoa(bin); };
-        boundHeaders = { "X-Croptop-Time": String(time),
-          "X-Croptop-Sig": b64(edSig),
-          "X-Croptop-Binding": b64(binding),
-          "X-Croptop-Sig-MLDSA": b64(mlSig) };
+        boundHeaders = { "X-Site-Time": String(time),
+          "X-Site-Sig": b64(edSig),
+          "X-Site-Binding": b64(binding),
+          "X-Site-Sig-MLDSA": b64(mlSig) };
       } finally { bound.mlDsaSeed.fill(0); }
     }
     if (!envelope) {
@@ -5154,10 +5214,10 @@ async function publishHelloSite() {
         form.append("file:" + path, new Blob([bytes]), path.split("/").pop());
       form.append("block:" + cid, new Blob([root.block]), cid);
       await relay("/api/site-push", { method: "POST", body: form, headers: {
-        "X-Croptop-Ipns": key.ipnsName, "X-Croptop-Cid": cid,
-        "X-Croptop-Seq": String(sequence), "X-Croptop-Time": String(time),
-        "X-Croptop-Sig": btoa(String.fromCharCode(...sig)),
-        "X-Croptop-Record": recordB64, ...boundHeaders } });
+        "X-Site-Ipns": key.ipnsName, "X-Site-Cid": cid,
+        "X-Site-Seq": String(sequence), "X-Site-Time": String(time),
+        "X-Site-Sig": btoa(String.fromCharCode(...sig)),
+        "X-Site-Record": recordB64, ...boundHeaders } });
     } catch (e) {
       hostNote = " Host storage refused (" + e.message + "); the link " +
         "is published but may be slow until you adopt the site in Croptop.";
@@ -7582,16 +7642,10 @@ function showPanel(id) {
 }
 let pairingReturn = null;
 let bridgeCtx = null;
-// Bridge protocol strings. Ours are hyperpass:review/result (preferred).
-// Legacy host-defined croptop:review/result pair accepted during transition
-// so existing hosts keep working; reply mirrors whichever pair host sent.
-// TEAR-OUT (Kevin, Dec 18): remove the legacy croptop pair once upstream
-// Croptop template supports provider-declared bridgeReviewType /
-// bridgeResultType in the extension package and the extension declares
-// hyperpass:* — then regen pin/manifest/SRI and redeploy. Backlog item 24.
+// Bridge protocol strings: hyperpass:review/result only.
+// No legacy host-defined pairs (Kevin, Dec 26: no backward compat).
 const BRIDGE_RESULT_TYPES = {
   "hyperpass:review": "hyperpass:result",
-  "croptop:review": "croptop:result",
 };
 function bridgeResult(approved, fid, reason) {
   if (!bridgeCtx) return;
@@ -8373,6 +8427,78 @@ async function importPakoText(env, expectedCustody) {
   showStep();
   return rec;
 }
+
+// Scoped delegations in the app-key bundle: list, revoke, renew.
+// Passkey step-up opens the envelope; records + receipts reseal.
+async function renderDelegations() {
+  const box = $("delegationList"), note = $("pakoNote");
+  box.innerHTML = "";
+  const signers = (appKeyOpened.core.signers || []).filter(s => s.app);
+  if (!signers.length) {
+    note.textContent = "No scoped app access yet.";
+    return;
+  }
+  note.textContent = "Scoped app access in your app-key bundle:";
+  for (const signer of signers) {
+    const row = document.createElement("div");
+    const text = document.createElement("p");
+    const expired = signer.expires &&
+      signer.expires * 1000 <= Date.now();
+    text.textContent = signer.app + ": " +
+      (signer.scope || []).join(", ") + " · " +
+      (signer.revoked ? "revoked"
+        : expired ? "expired"
+        : "until " + new Date(signer.expires * 1000).toLocaleDateString());
+    row.appendChild(text);
+    if (!signer.revoked) {
+      const revoke = document.createElement("button");
+      revoke.className = "secondary";
+      revoke.textContent = "Revoke " + signer.app;
+      revoke.onclick = async () => {
+        try {
+          await Consent.revokeDelegation(appKeyOpened.core, signer.id);
+          appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
+          appKeyStoreEnvelope();
+          note.textContent = "Revoked " + signer.app +
+            ". Future use is stopped; copies already released " +
+            "cannot be recalled.";
+          renderDelegations();
+        } catch (e) { note.textContent = e.message; }
+      };
+      row.appendChild(revoke);
+      const renew = document.createElement("button");
+      renew.className = "secondary";
+      renew.textContent = "Renew 30 days";
+      renew.onclick = async () => {
+        try {
+          const until = Math.floor(Date.now() / 1000) + 30 * 86400;
+          await Consent.renewDelegation(appKeyOpened.core, {
+            issuerPrivPkcs8: appKeyOpened.adminPriv,
+            issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+            signerId: signer.id, until });
+          appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
+          appKeyStoreEnvelope();
+          note.textContent = "Renewed " + signer.app + " for 30 days.";
+          renderDelegations();
+        } catch (e) { note.textContent = e.message; }
+      };
+      row.appendChild(renew);
+    }
+    box.appendChild(row);
+  }
+}
+$("settingsDelegations").onclick = async () => {
+  const note = $("pakoNote");
+  try {
+    if (!(await requireCustody())) {
+      note.textContent = "Unlock your account first.";
+      return;
+    }
+    note.textContent = "Confirm with your passkey to open app keys…";
+    await appKeyOpenEnvelope();
+    renderDelegations();
+  } catch (e) { note.textContent = e.message; }
+};
 $("settingsSavePako").onclick = async () => {
   const note = $("pakoNote");
   try { await savePakoBundle(note); }
@@ -8527,7 +8653,7 @@ async function openBackup() {
   showPanel("stepBackup"); renderBackupStep();
   $("stepBackup").scrollIntoView({ behavior: "smooth", block: "start" });
 }
-// Settings site key: copy for Croptop adopt paste, site-key.txt for
+// Settings site key: copy for app import paste, site-key.txt for
 // TextEdit, site.pem for CLI. Verified parse + k51 match before any
 // copy or download. Two-tap arm so a stray tap never puts the key on
 // the clipboard. Clipboard is not auto-cleared: the user still has to
@@ -8537,7 +8663,7 @@ async function settingsSiteKey(action) {
   const note = $("keysNote");
   const btns = { copy: $("settingsCopySiteKey"), txt: $("settingsExportTxt"),
     pem: $("settingsExportPem") };
-  const labels = { copy: "Copy site key for Croptop", txt: "Export site-key.txt",
+  const labels = { copy: "Copy site key", txt: "Export site-key.txt",
     pem: "Export site.pem (CLI)" };
   const reset = () => { settingsKeyArmed = null;
     for (const k in btns) btns[k].textContent = labels[k]; };
@@ -8567,7 +8693,7 @@ async function settingsSiteKey(action) {
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       note.textContent = "Downloaded " + name + ", verified against your site address " +
         short + ". " + (action === "pem"
-          ? "Pass the file itself to the CLI: croptop adopt " + ipnsName +
+          ? "Pass the file itself to the importing app for " + ipnsName +
             " --key ~/Downloads/site.pem. Do not open it and copy the middle line; for console paste use Copy site key, all three lines."
           : "Store it somewhere you trust.");
     }
@@ -8598,7 +8724,7 @@ async function importFullSiteKeyBackup(text) {
   note.textContent = "Checking that site key backup…";
   try {
     if (!String(text || "").trim())
-      throw new Error("Choose the .pem file Croptop exported, or paste the full site key backup instead.");
+      throw new Error("Choose the exported .pem file, or paste the full site key backup instead.");
     if (!(await requireCustody()))
       throw new Error("Unlock your account first, then choose the .pem file again.");
     const B = await import("./site-bound.js");
@@ -8616,11 +8742,11 @@ async function importFullSiteKeyBackup(text) {
           edKey.ipnsName.slice(0, 18) + "…), not this account's site.");
       const binding = await B.verifyBinding(parsed.binding, ml_dsa65);
       if (!binding)
-        throw new Error("That backup's site binding does not verify. Export both site keys from Croptop again.");
+        throw new Error("That backup's site binding does not verify. Export both site keys again.");
       const mlKey = ml_dsa65.keygen(parsed.mlDsaSeed);
       if (B.bytesToHex(mlKey.publicKey) !==
           B.bytesToHex(binding.mlDsaPublicKey))
-        throw new Error("The second key in that backup does not match its site binding. Export both site keys from Croptop again.");
+        throw new Error("The second key in that backup does not match its site binding. Export both site keys again.");
       await storeBoundMaterial(parsed.mlDsaSeed, parsed.binding);
       // Existing delegations reseal with the bound material on
       // their next connect; mark them stale for that check.
@@ -8648,7 +8774,7 @@ $("settingsImportFullFile").onchange = async () => {
   if (!file) return;
   try {
     if (file.size > 262144)
-      throw new Error("That file is too large to be a site key backup. Choose the .pem file Croptop exported.");
+      throw new Error("That file is too large to be a site key backup. Choose the exported .pem file.");
     await importFullSiteKeyBackup(await file.text());
   } catch (e) {
     $("settingsImportFullNote").textContent = e.message;
@@ -8757,13 +8883,32 @@ $("backupCodeCheck").onclick = async () => {
 // seal stores opaque bytes as a Pako extension item.
 let appKeyEnv = null, appKeyOpened = null, appKeyItems = null,
   appKeySelectedId = null;
+// Existing site vault item detected for the unlocked account:
+// undefined = not checked yet, null = none matches, else
+// {name, derivation}. Detection derives public names only; the
+// payload bytes are produced on the Seal tap, never held here.
+let appKeyVaultInfo;
 function appKeyExit() {
   adoptReq = null; adoptError = null; adoptState = "consent";
   adoptNoteText = ""; appKeyEnv = null; appKeyOpened = null;
   appKeyItems = null; appKeySelectedId = null;
+  appKeyVaultInfo = undefined;
   history.replaceState(null, "", location.pathname);
   showPanel(session && session.fid ? "stepHome" : "stepStart");
   showStep();
+}
+// Result metadata contract (docs/ftue-pairing-states.md): the
+// sealed body stays opaque; meta names fid/profile/site/item and
+// the consent proof ids so the requesting app can finish setup
+// (apply its own theme/template layer) without another round trip.
+function appKeyResultMeta(extra) {
+  const profile = currentProfile();
+  return { v: 1, fid: session && session.fid ? String(session.fid) : null,
+    profile: profile ? { display: profile.display || null,
+      pfp: profile.pfp || null, url: profile.url || null } : null,
+    site: appKeyVaultInfo && appKeyVaultInfo.name || cachedSiteName(),
+    app: adoptReq.app, item: adoptReq.item,
+    label: adoptReq.label, ...(extra || {}) };
 }
 function appKeySendResult(result, error) {
   if (!adoptReq) return;
@@ -8801,6 +8946,7 @@ async function appKeyUnlockAccount(account) {
   if (a && session && session.custody === a.custody &&
       session.custodyPriv) { renderAdopt(); return; }
   appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
+  appKeyVaultInfo = undefined;
   const ok = await unlockWithPasskey(
     a && a.credentialId ? a.credentialId : "discoverable", false,
     null, a && !a.credentialId ? a.custody : null).catch(() => false);
@@ -8891,9 +9037,11 @@ async function appKeyOpenEnvelope() {
     }
   } finally { prf.fill(0); }
   appKeyRefreshItems();
+  appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
 }
 function appKeyRefreshItems() {
-  appKeyItems = (appKeyOpened ? appKeyOpened.items : []).filter(i =>
+  appKeyItems = !adoptReq ? [] :
+    (appKeyOpened ? appKeyOpened.items : []).filter(i =>
     !i.tombstone && i.app === adoptReq.app && i.type === adoptReq.item);
   if (!appKeyItems.some(i => i.id === appKeySelectedId))
     appKeySelectedId = appKeyItems.length ? appKeyItems[0].id : null;
@@ -8934,11 +9082,45 @@ async function appKeyApprove() {
   adoptState = "sending"; adoptNoteText = ""; renderAdopt();
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
+    if (adoptReq.kind === "delegate") {
+      // Scoped signer delegation: fresh signer, UCAN capability,
+      // consent + audit receipt in core, seed sealed as the app
+      // item and released sealed to the recipient. The
+      // full-strength item never moves; revoke/renew in Settings.
+      const now = Math.floor(Date.now() / 1000);
+      const del = await Consent.createDelegation(appKeyOpened.core, {
+        issuerPrivPkcs8: appKeyOpened.adminPriv,
+        issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+        app: adoptReq.app, item: adoptReq.item,
+        fid: session.fid, scopes: adoptReq.scopes,
+        until: adoptReq.until, now, label: adoptReq.label });
+      const payload = A.enc.encode(JSON.stringify({
+        seed: Pako.b64u(del.seed), ucan: del.ucan,
+        signerId: del.signer.id, signerDid: del.signer.did,
+        scopes: adoptReq.scopes, until: adoptReq.until }));
+      del.seed.fill(0);
+      const item = await appKeyAddItem(payload, adoptReq.label);
+      del.consent.item_id = item.id;
+      appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, { now });
+      appKeyStoreEnvelope();
+      const body = await sealReleasePayload(adoptReq, payload);
+      adoptState = "done";
+      appKeySendResult({ ...body, meta: appKeyResultMeta({
+        itemId: item.id, signerId: del.signer.id,
+        signerDid: del.signer.did, scopes: adoptReq.scopes,
+        until: adoptReq.until,
+        proof: { consentId: del.consent.id,
+          receiptHash: del.receipt.hash } }) }, null);
+      log("scoped delegation created for " + adoptReq.app +
+        " scopes " + adoptReq.scopes.join(","));
+      showStep(); return;
+    }
     if (adoptReq.kind === "seal") {
       const item = await appKeyAddItem(adoptReq.payloadBytes,
         adoptReq.label);
       adoptState = "done";
-      appKeySendResult({ itemId: item.id, label: item.label }, null);
+      appKeySendResult({ itemId: item.id, label: item.label,
+        meta: appKeyResultMeta({ itemId: item.id }) }, null);
       log("app key sealed for " + adoptReq.app + "/" + adoptReq.item);
       showStep(); return;
     }
@@ -8947,9 +9129,17 @@ async function appKeyApprove() {
     // Record consent in the Pako core, then release only this
     // app's own item under that consent.
     const now = Math.floor(Date.now() / 1000);
-    Pako.grantConsent(appKeyOpened.core, { app: adoptReq.app,
-      item_id: item.id, action: "release", granted_at: now,
-      until: Math.floor(adoptReq.expires / 1000) });
+    const consent = Pako.grantConsent(appKeyOpened.core,
+      { app: adoptReq.app, item_id: item.id, action: "release",
+        scopes: ["release"],
+        resource: Consent.resourceUri({ fid: session.fid,
+          app: adoptReq.app, item: adoptReq.item }),
+        granted_at: now,
+        until: Math.floor(adoptReq.expires / 1000) });
+    const receipt = await Consent.appendReceipt(appKeyOpened.core,
+      { kind: "release", app: adoptReq.app,
+        consent_id: consent.id, scopes: ["release"],
+        until: consent.until, at: now });
     appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, { now });
     appKeyStoreEnvelope();
     const released = Pako.releaseItem(appKeyOpened, adoptReq.app,
@@ -8957,7 +9147,10 @@ async function appKeyApprove() {
     const body = await sealReleasePayload(adoptReq,
       appKeyItemBytes(released));
     adoptState = "done";
-    appKeySendResult(body, null);
+    appKeySendResult({ ...body, meta: appKeyResultMeta({
+      itemId: item.id,
+      proof: { consentId: consent.id,
+        receiptHash: receipt.hash } }) }, null);
     log("app key released for " + adoptReq.app + "/" + adoptReq.item);
   } catch (e) {
     adoptState = "consent";
@@ -8997,18 +9190,33 @@ async function appKeyCopyExisting(item) {
     ". The original stays where it was. Tap Approve to release the copy.");
 }
 async function appKeyCopyVault() {
-  let bytes = null;
-  try { bytes = await existingVaultItemBytes(); }
-  catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); showStep(); return; }
-  if (!bytes) {
-    adoptNoteText = "No existing vault item for this account. " +
-      "Paste an item to seal, or create a new one.";
+  let item = null;
+  try {
+    item = await existingVaultItemBytes();
+    // Custody buffers wipe after 5 minutes; a slow first-seal
+    // decision re-confirms with the passkey instead of failing.
+    if (!item && await requireCustody()) {
+      appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
+      item = await existingVaultItemBytes();
+    }
+  } catch (e) {
+    adoptNoteText = String(e.message || e).slice(0, 240);
     showStep(); return;
   }
-  await appKeySealCopy(bytes, adoptReq.label,
-    "Sealed a copy of your existing vault item as " + adoptReq.app +
+  if (!item) {
+    appKeyVaultInfo = null;
+    adoptNoteText = "No existing vault item matches this " +
+      "account's site. Paste an item to seal, or create a new one.";
+    showStep(); return;
+  }
+  appKeyVaultInfo = { name: item.name,
+    derivation: appKeyVaultInfo && appKeyVaultInfo.derivation };
+  await appKeySealCopy(item.bytes, item.label,
+    "Sealed a copy of your existing vault item (" +
+    truncSiteName(item.name) + ") as " + adoptReq.app +
     " / " + adoptReq.item + ". Your vault is unchanged. " +
-    "Tap Approve to release the copy.");
+    "Tap Approve to release the copy permanently; that copy " +
+    "cannot be taken back.");
 }
 async function appKeyCreate() {
   try {
@@ -9035,6 +9243,7 @@ async function appKeyImportFile(file) {
     appKeyEnv = env;
     appKeyStoreEnvelope();
     appKeyRefreshItems();
+    appKeyVaultInfo = await existingVaultItemInfo().catch(() => null);
     adoptNoteText = appKeyItems.length
       ? "App-key file imported. Choose the key, then Approve."
       : "That file has no " + adoptReq.item + " item for " +
@@ -9066,6 +9275,10 @@ function renderAdopt() {
   if (adoptState === "done") {
     body.textContent = adoptReq.kind === "seal"
       ? "App key saved, sealed in your app-key bundle."
+      : adoptReq.kind === "delegate"
+      ? "Scoped access allowed until " +
+        new Date(adoptReq.until * 1000).toLocaleDateString() +
+        ". Revoke or renew it in Settings under Backup."
       : adoptReq.handoffId
         ? "App key released, sealed to the requesting app. " +
           "Return to the app to finish."
@@ -9097,15 +9310,24 @@ function renderAdopt() {
       ". If the codes differ, cancel.";
   } else codeBox.style.display = "none";
   body.textContent = (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
-    (adoptReq.kind === "seal"
+    (adoptReq.kind === "delegate"
+      ? "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
+        " gets a new scoped signer for: " +
+        adoptReq.scopes.join(", ") + ", until " +
+        new Date(adoptReq.until * 1000).toLocaleDateString() +
+        ". It does not get your full key. You can revoke or " +
+        "renew this in Settings; revoking stops future use."
+      : adoptReq.kind === "seal"
       ? "Save this item for " + appKeyAccountText() + ", sealed under " +
         adoptReq.app + " / " + adoptReq.item +
         ". Hyperpass does not know what it is for, and it is never shown."
       : "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
         " will receive a copy of your sealed " +
         (adoptReq.label || adoptReq.item) + " item, handed over " +
-        "sealed to that app and never shown here. Once released, " +
-        "that copy cannot be taken back. Hyperpass does not know " +
+        "sealed to that app and never shown here. This is a " +
+        "permanent copy, not a temporary permission: once " +
+        "released, that copy cannot be taken back or expired. " +
+        "Hyperpass does not know " +
         "what the item is for.");
   const selected = appKeySelectedCustody();
   knownAccounts().filter(a => !a.guest).forEach(a => {
@@ -9127,6 +9349,24 @@ function renderAdopt() {
   const unlocked = session && session.custodyPriv &&
     session.custody === selected;
   if (!unlocked) {
+    const known = knownAccounts().filter(a => !a.guest);
+    if (!known.length && !session) {
+      // FTUE: no Hypersnap ID on this device yet. Profile-first
+      // creation happens on the account surface; this request
+      // stays open so the user returns and taps Unlock.
+      site.textContent = "No Hypersnap ID remembered on this " +
+        "device yet. Unlock with your passkey if you have one, " +
+        "or create your ID first (name and picture, then " +
+        "passkey) and come back here. Nothing is released " +
+        "until you approve.";
+      const create = document.createElement("a");
+      create.className = "acctRow";
+      create.href = "/auth";
+      create.target = "_blank";
+      create.rel = "noopener";
+      create.textContent = "Create a Hypersnap ID";
+      extra.appendChild(create);
+    }
     primary.textContent = "Unlock with passkey";
     primary.disabled = false;
     primary.onclick = () => appKeyUnlockAccount(null);
@@ -9140,6 +9380,16 @@ function renderAdopt() {
       catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
       showStep();
     };
+  } else if (adoptReq.kind === "delegate") {
+    site.textContent = "Scoped signer for " + adoptReq.app +
+      " / " + adoptReq.item + ": " + adoptReq.scopes.join(", ") +
+      " until " + new Date(adoptReq.until * 1000).toLocaleString() +
+      ". A consent record and audit receipt are saved in your " +
+      "app-key bundle.";
+    primary.textContent = adoptState === "sending"
+      ? "Allowing…" : "Approve — allow scoped access";
+    primary.disabled = adoptState === "sending";
+    primary.onclick = appKeyApprove;
   } else if (adoptReq.kind === "seal") {
     site.textContent = "Searched " + appKeyAccountText() +
       " sealed items. Will save as: " + adoptReq.label +
@@ -9178,18 +9428,25 @@ function renderAdopt() {
     // existing vault item, another sealed item, pasted opaque
     // payload, brand-new random item, imported app-key file.
     const others = appKeyOtherItems();
-    const hasVault = !!siteMaterial();
+    const hasVault = appKeyVaultInfo ? true
+      : appKeyVaultInfo === null ? false : !!siteMaterial();
     site.textContent = "Searched " + appKeyAccountText() +
       " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
       " item yet. A site or vault does not create this item " +
       "automatically. Seal an item first, then approve. " +
       (hasVault
-        ? "Your existing vault item can be copied into " +
+        ? "Your existing vault item" +
+          (appKeyVaultInfo && appKeyVaultInfo.name
+            ? " (" + truncSiteName(appKeyVaultInfo.name) + ")" : "") +
+          " can be copied into " +
           adoptReq.app + " / " + adoptReq.item +
           "; your vault stays unchanged."
         : others.length
           ? "Copy one of your other sealed items, or paste an item to seal."
-          : "Paste an item to seal, or create a new one.");
+          : "Paste an item to seal, or create a new one. " +
+            "If this account has no site yet, create your profile " +
+            "and site in Settings first, then return here: the " +
+            "existing vault item will be offered for sealing.");
     if (hasVault) {
       primary.textContent = "Seal existing vault item";
       primary.disabled = false;
@@ -9281,6 +9538,7 @@ function adoptFromHash() {
     adoptReq = { pending: true };
     adoptError = null; adoptState = "consent"; adoptNoteText = "";
     appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
+    appKeyVaultInfo = undefined;
     (async () => {
       try {
         const m = await import("./app-key.js");
@@ -9317,6 +9575,7 @@ function adoptFromHash() {
   adoptReq = { pending: true };
   adoptError = null; adoptState = "consent"; adoptNoteText = "";
   appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
+  appKeyVaultInfo = undefined;
   import("./app-key.js").then(m => {
     const parsed = m.parseAppKeyFragment(location.hash);
     if (parsed.error && parsed.error !== "none") {

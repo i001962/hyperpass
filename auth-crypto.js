@@ -107,6 +107,35 @@
     }
   }
 
+  // Recover the custody address from a 65-byte signature over a
+  // 32-byte digest (EIP-712 typed-data digest from an external
+  // wallet). Returns lowercase 0x address, or null if malformed.
+  function recoverAddress(hash32, sig) {
+    try {
+      const b = typeof sig === "string"
+        ? unhex(sig.replace(/^0x/, "")) : new Uint8Array(sig);
+      if (!hash32 || hash32.length !== 32 || b.length !== 65) return null;
+      const r = fromBytes(b.slice(0, 32)), sVal = fromBytes(b.slice(32, 64));
+      let v = b[64]; if (v < 27) v += 27;
+      if (r <= 0n || r >= N || sVal <= 0n || sVal >= N || v > 28) return null;
+      const alpha = mod(r * r * r + 7n, P);
+      let y = 1n, base = alpha, exp = (P + 1n) / 4n;
+      while (exp > 0n) {
+        if (exp & 1n) y = y * base % P;
+        base = base * base % P; exp >>= 1n;
+      }
+      if (mod(y * y, P) !== alpha) return null;
+      if (Number(y & 1n) !== v - 27) y = P - y;
+      const R = [r, y], z = fromBytes(hash32);
+      const rInv = inv(r, N);
+      const Q = padd(pmul(mod(rInv * sVal, N), R),
+        pmul(mod(-rInv * z, N), G));
+      if (!Q) return null;
+      return "0x" + hex(keccak256(
+        concat(toBytes32(Q[0]), toBytes32(Q[1]))).slice(12));
+    } catch (e) { return null; }
+  }
+
   // ---- Ed25519 ----
   const EP = 2n ** 255n - 19n;
   const EL = 2n ** 252n + 27742317777372353535851937790883648493n;
@@ -257,7 +286,8 @@
   }
 
   return { enc, dec, hex, unhex, concat, rand, b64, unb64, keccak256,
-           custodyAddress, custodyPubkey, custodySign, signerKeys, signerSign,
+           custodyAddress, custodyPubkey, custodySign, recoverAddress,
+           signerKeys, signerSign,
            signerKeyFromSeed, generateSignerKeyPair,
            aesKeyFromSecret, aesKeyFromRecovery, aesKeyFromPassphrase, seal, open, recoveryCode,
            PASSPHRASE_ITERATIONS, LEGACY_PASSPHRASE_ITERATIONS, PASSPHRASE_DOMAIN,

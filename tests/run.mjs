@@ -71,8 +71,8 @@ const server = http.createServer((req, res) => {
       state.sitePush = { headers: req.headers, raw,
         planetIpns: (raw.match(/"ipns":\s*"(k51[0-9a-z]+)"/) || [])[1],
         ownerFid: (raw.match(/"hyperpassOwnerFid":\s*"(\d+)"/) || [])[1] };
-      json({ cid: req.headers["x-croptop-cid"],
-        sequence: Number(req.headers["x-croptop-seq"]), files: 31 });
+      json({ cid: req.headers["x-site-cid"],
+        sequence: Number(req.headers["x-site-seq"]), files: 31 });
     });
   }
   if (u.pathname === "/api/site-record" && req.method === "POST") {
@@ -575,19 +575,19 @@ if (regEnabled) {
     document.getElementById("settingsSiteNote").textContent));
   check("starter publish pushes per-user folder and posts record",
     Boolean(state.siteRecordPost?.record) &&
-    Boolean(state.sitePush?.headers["x-croptop-sig"]) &&
-    state.sitePush.planetIpns === state.sitePush.headers["x-croptop-ipns"] &&
+    Boolean(state.sitePush?.headers["x-site-sig"]) &&
+    state.sitePush.planetIpns === state.sitePush.headers["x-site-ipns"] &&
     state.sitePush.ownerFid === String(state.fid) &&
     /"name":\s*"Banny"/.test(state.sitePush.raw) &&
     !/"name":\s*"Your site"/.test(state.sitePush.raw) &&
-    state.sitePush.headers["x-croptop-cid"] !==
+    state.sitePush.headers["x-site-cid"] !==
       "bafybeidpyzttahiuysz6ne7int4tof3smhugmsqhwirmgjuf2tlguwl2ze" &&
     await page.evaluate(() =>
       document.getElementById("settingsSiteLink").href.includes(".crop.top/") &&
       document.getElementById("settingsOpenComposer").href.endsWith("/composer/")),
     JSON.stringify({ push: state.sitePush && { ipns: state.sitePush.planetIpns,
-      hdr: state.sitePush.headers["x-croptop-ipns"],
-      fid: state.sitePush.ownerFid, cid: state.sitePush.headers["x-croptop-cid"] },
+      hdr: state.sitePush.headers["x-site-ipns"],
+      fid: state.sitePush.ownerFid, cid: state.sitePush.headers["x-site-cid"] },
       record: Boolean(state.siteRecordPost?.record),
       rawNames: [...(state.sitePush?.raw || "").matchAll(/"name"\s*:\s*"[^"]*"/g)].map(m => m[0]).slice(0,10),
       dom: await page.evaluate(() => ({
@@ -1996,7 +1996,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primary && backupIdle.primaryClass === "" &&
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
-      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako"]) &&
+      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako","settingsDelegations"]) &&
     !backupIdle.advancedOpen && backupIdle.advancedHidden &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
@@ -2156,10 +2156,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   const keyHelp = await pP.evaluate(() => {
     document.getElementById("settingsAdoptOpen").click();
     return document.getElementById("settingsAdoptHelp").textContent; });
-  check("adopt instructions disclosure: all three lines, BEGIN/END, kubo error, CLI file",
+  check("site import instructions: all three lines, BEGIN/END, file itself",
     /all three lines/.test(keyHelp) && /BEGIN and END/.test(keyHelp) &&
-    /not an ed25519 kubo key file/.test(keyHelp) &&
-    /--key ~\/Downloads\/site\.pem/.test(keyHelp) &&
+    /middle line alone is not a key file/.test(keyHelp) &&
+    /pass the file itself/.test(keyHelp) &&
     /Keychain cannot import/.test(keyHelp));
   await ctxP.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   await pP.click("#settingsCopySiteKey");
@@ -4680,7 +4680,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("app-key approve code prominent, account consequence plain",
     /^\d{6}$/.test(adoptUx.code) && adoptUx.codeVisible &&
     adoptUx.codeSize >= 36 && /Approve as/.test(adoptUx.body) &&
-    /cannot be taken back/.test(adoptUx.body),
+    /permanent copy, not a temporary permission/.test(adoptUx.body) &&
+    /cannot be taken back or expired/.test(adoptUx.body),
     JSON.stringify(adoptUx));
   const shotDirA = path.join(ROOT, "..", "your_files", "hyperpass-app-key");
   fs.mkdirSync(shotDirA, { recursive: true });
@@ -4715,7 +4716,182 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForFunction(() =>
     window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
   check("sealAppKey cancel rejects plainly", true);
+  // Delegate variant: scoped consent copy, cancel rejects.
+  await pA.evaluate(async () => {
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    window.__appKey = "pending";
+    Hyperpass.delegateAppKey({ app: "example-app", item: "thing",
+      scopes: ["thing/read"], until: Math.floor(Date.now() / 1000) + 86400,
+      requestId: "harness-request-3", publicKey,
+      expires: Date.now() + 300000, purpose: "Read your thing" })
+      .then(() => { window.__appKey = "resolved"; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameC = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameC.waitForFunction(() =>
+    /Allow scoped access/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /scoped signer for: thing\/read/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /does not get your full key/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /revoke or renew/.test(
+      document.getElementById("adoptBody").textContent),
+    null, { timeout: 15000 });
+  check("delegateAppKey overlay scoped consent inside host page", true);
+  await pA.waitForTimeout(900);
+  await pA.screenshot({ path: path.join(shotDirA,
+    "delegate-scoped-consent-overlay.png") });
+  await frameC.click("#adoptCancel");
+  await pA.waitForFunction(() =>
+    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
+  check("delegateAppKey cancel rejects plainly", true);
   await ctxA.close();
+}
+
+
+{ // First-seal migration: existing site vault item detection across
+  // account shapes (entropy, legacy-custody with only the public
+  // site address cached, site-seed), payload is desktop-adopt
+  // {name, pem} JSON, and a cached site whose key is not in the
+  // vault detects as none instead of sealing the wrong key.
+  const ctxV = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const pV = await ctxV.newPage();
+  pV.on("pageerror", e => { console.log("PAGEERROR vault-item", e.message); failures++; });
+  await pV.goto(base + "/auth.html");
+  await pV.waitForFunction(() => typeof existingVaultItemInfo === "function",
+    null, { timeout: 15000 });
+  const vaultShapes = await pV.evaluate(async () => {
+    const SK = await import("./site-key.js");
+    const fixed = n => new Uint8Array(32).fill(n);
+    const custody = "0x00000000000000000000000000000000000000ab";
+    const reset = () => {
+      localStorage.removeItem("hs-auth-v1");
+      localStorage.removeItem("hp-accounts");
+    };
+    const payloadOk = async item => {
+      if (!item) return false;
+      const j = JSON.parse(new TextDecoder().decode(item.bytes));
+      const parsed = await SK.parseSiteKeyPem(j.pem);
+      return j.name === item.name && item.label === item.name &&
+        parsed.ipnsName === j.name && /^k51[0-9a-z]+$/.test(j.name);
+    };
+    // Entropy shape (fresh native account, published site cached).
+    reset();
+    session = { fid: 4294967472, custody, custodyPriv: fixed(7),
+      entropy: fixed(11), siteSeed: null, siteName: null,
+      siteDerivation: null };
+    const entropyInfo = await existingVaultItemInfo();
+    const entropyPayload = await payloadOk(await existingVaultItemBytes());
+    // First-seal approve offers Seal existing vault item.
+    adoptReq = { kind: "release", app: "croptop-desktop",
+      item: "site-key", label: "Croptop site key",
+      purpose: "Add your site to Croptop on this Mac",
+      requestId: "harness-vault-1", expires: Date.now() + 300000,
+      sdkId: "harness", publicKey: new Uint8Array(65) };
+    adoptError = null; adoptState = "consent"; adoptNoteText = "";
+    appKeyOpened = { items: [], core: { signers: [], consents: [] } };
+    appKeyItems = []; appKeyVaultInfo = entropyInfo;
+    showStep();
+    const firstSeal = {
+      primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent };
+    // Legacy shape: no entropy/site-seed, no derivation flag, only
+    // the public site address cached (bound desktop-adopted site).
+    reset();
+    const legacyPriv = fixed(13);
+    const legacyName = (await SK.deriveSiteName(legacyPriv, 0,
+      { label: LEGACY_SITE_LABEL })).ipnsName;
+    session = { fid: 4294967457, custody, custodyPriv: legacyPriv,
+      entropy: null, siteSeed: null, siteName: legacyName,
+      siteDerivation: null };
+    const legacyInfo = await existingVaultItemInfo();
+    const legacyPayload = await payloadOk(await existingVaultItemBytes());
+    // Site-seed shape (seed-import account).
+    reset();
+    session = { fid: 4294967998, custody, custodyPriv: fixed(17),
+      entropy: null, siteSeed: fixed(19), siteName: null,
+      siteDerivation: null };
+    const seedInfo = await existingVaultItemInfo();
+    const seedPayload = await payloadOk(await existingVaultItemBytes());
+    // Mismatch: cached site address the vault cannot derive.
+    reset();
+    session = { fid: 4294967997, custody, custodyPriv: fixed(23),
+      entropy: fixed(29), siteSeed: null,
+      siteName: "k51" + "a".repeat(55), siteDerivation: null };
+    const mismatchInfo = await existingVaultItemInfo();
+    const mismatchBytes = await existingVaultItemBytes();
+    return { entropyInfo, entropyPayload, firstSeal,
+      legacyInfo, legacyName, legacyPayload,
+      seedInfo, seedPayload, mismatchInfo,
+      mismatchBytes: !!mismatchBytes };
+  });
+  check("first-seal detects entropy vault item, {name,pem} payload",
+    vaultShapes.entropyInfo?.derivation === "entropy-v1" &&
+    vaultShapes.entropyPayload, JSON.stringify(vaultShapes.entropyInfo));
+  check("first-seal approve offers Seal existing vault item",
+    vaultShapes.firstSeal.primary === "Seal existing vault item" &&
+    /existing vault item \(k51/.test(vaultShapes.firstSeal.detail),
+    JSON.stringify(vaultShapes.firstSeal));
+  check("first-seal detects legacy-custody vault item from cached site",
+    vaultShapes.legacyInfo?.derivation === "custody-legacy-v1" &&
+    vaultShapes.legacyInfo?.name === vaultShapes.legacyName &&
+    vaultShapes.legacyPayload, JSON.stringify(vaultShapes.legacyInfo));
+  check("first-seal detects site-seed vault item, {name,pem} payload",
+    vaultShapes.seedInfo?.derivation === "site-seed-v1" &&
+    vaultShapes.seedPayload, JSON.stringify(vaultShapes.seedInfo));
+  check("cached site not in vault detects none, seals nothing",
+    vaultShapes.mismatchInfo === null && !vaultShapes.mismatchBytes);
+  // Screenshot the first-seal state before FTUE clears accounts.
+  await pV.evaluate(async (info) => {
+    session = { fid: 4294967472 };
+    adoptReq = { kind: "release", app: "example-app", item: "thing",
+      label: "Thing", purpose: "Add your site",
+      requestId: "harness-first-seal-shot",
+      expires: Date.now() + 300000, sdkId: "harness",
+      publicKey: new Uint8Array(65) };
+    adoptError = null; adoptState = "consent"; adoptNoteText = "";
+    appKeyOpened = { core: { signers: [], consents: [], receipts: [] },
+      items: [] };
+    appKeyItems = []; appKeyVaultInfo = info;
+    showStep();
+  }, vaultShapes.entropyInfo);
+  await pV.waitForTimeout(300);
+  const shotDirV = path.join(ROOT, "..", "your_files", "hyperpass-app-key");
+  fs.mkdirSync(shotDirV, { recursive: true });
+  await pV.screenshot({ path: path.join(shotDirV,
+    "first-seal-existing-vault-item.png") });
+  // FTUE: no Hypersnap ID remembered -> create door + unlock stays.
+  const ftue = await pV.evaluate(async () => {
+    localStorage.removeItem("hs-auth-v1");
+    localStorage.removeItem("hp-accounts");
+    session = null;
+    adoptReq = { kind: "release", app: "example-app", item: "thing",
+      label: "Thing", purpose: "Add your site",
+      requestId: "harness-ftue-1", expires: Date.now() + 300000,
+      sdkId: "harness", publicKey: new Uint8Array(65) };
+    adoptError = null; adoptState = "consent"; adoptNoteText = "";
+    appKeyOpened = null; appKeyItems = null; appKeyVaultInfo = undefined;
+    showStep();
+    return { primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent,
+      links: [...document.querySelectorAll("#adoptExtra a")]
+        .map(a => a.textContent + "|" + a.getAttribute("href")) };
+  });
+  check("FTUE no ID offers create door, unlock stays",
+    ftue.primary === "Unlock with passkey" &&
+    /No Hypersnap ID remembered on this device yet/.test(ftue.detail) &&
+    ftue.links.includes("Create a Hypersnap ID|/auth"),
+    JSON.stringify(ftue));
+  await ctxV.close();
 }
 
 await browser.close();
