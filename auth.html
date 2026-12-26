@@ -642,7 +642,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1415";
+const APP_VERSION = "v2026.12.26-1422";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -9181,7 +9181,8 @@ function renderAdopt() {
     const hasVault = !!siteMaterial();
     site.textContent = "Searched " + appKeyAccountText() +
       " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
-      " item yet. Seal an item first, then approve. " +
+      " item yet. A site or vault does not create this item " +
+      "automatically. Seal an item first, then approve. " +
       (hasVault
         ? "Your existing vault item can be copied into " +
           adoptReq.app + " / " + adoptReq.item +
