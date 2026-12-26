@@ -635,7 +635,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1312";
+const APP_VERSION = "v2026.12.26-1355";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -8130,6 +8130,47 @@ $("xReset").onclick = () => {
 // Import: same backup-file picker; unknown app items are kept in
 // the stored envelope and carried into the next export untouched.
 function pakoEnvelopeKey(custody) { return "pako-envelope-" + custody; }
+// App-key envelope relay sync: ciphertext only, so a native app
+// (or another browser) can fetch the same sealed envelope by
+// credential ID and decrypt locally with passkey PRF. Labels and
+// payloads stay inside the envelope; the relay sees routing
+// metadata (credential ID, custody, FID, size, timing) only.
+// Writes are signed by the live device signer and by custody, so
+// native clients can authorize the same write with custody alone.
+async function syncAppKeyEnvelope(env) {
+  try {
+    const rec = load();
+    if (!rec || !session || !session.signerSeed || !env) return;
+    if (session.custody !== rec.custody) return;
+    const body = { v: 1, credentialId: rec.credentialId,
+      custody: rec.custody, fid: session.fid || rec.fid || null,
+      signerPub: rec.signerPub || null, updatedAt: Date.now(),
+      envelope: env };
+    const recJson = JSON.stringify(body);
+    const digest = A.hex(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", A.enc.encode(recJson))));
+    const statement = "hyperpass-app-key-bundle-v1 cid=" +
+      rec.credentialId + " sha256=" + digest;
+    const sig = A.hex(await A.signerSign(session.signerSeed,
+      A.enc.encode(statement)));
+    const custodySig = session.custodyPriv ? A.hex(A.custodySign(
+      session.custodyPriv, new Uint8Array(await crypto.subtle.digest(
+        "SHA-256", A.enc.encode(statement))))) : null;
+    await relay("/api/app-key-bundle/" + rec.credentialId,
+      { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recJson, sig, custodySig }) });
+    log("app-key envelope synced to relay (ciphertext only)");
+  } catch (e) { log("app-key envelope relay sync failed: " + e.message); }
+}
+async function fetchAppKeyEnvelope(credentialId, custody) {
+  try {
+    const rec = await relay("/api/app-key-bundle/" + credentialId);
+    if (!rec || !rec.envelope || rec.envelope.pako !== 1) return null;
+    if (custody && String(rec.custody).toLowerCase() !==
+        String(custody).toLowerCase()) return null;
+    return rec;
+  } catch (e) { return null; }
+}
 async function pakoCarriedItems(custody, prf, password) {
   try {
     const raw = localStorage.getItem(pakoEnvelopeKey(custody));
@@ -8212,6 +8253,7 @@ async function savePakoBundle(noteEl) {
   if (prf) prf.fill(0);
   const text = JSON.stringify(env, null, 2);
   try { localStorage.setItem(pakoEnvelopeKey(rec.custody), text); } catch (e) {}
+  if (prf) syncAppKeyEnvelope(env);
   const name = "hyperpass-pako-fid-" + (session.fid || rec.fid || "pending") + ".pako.json";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -8718,7 +8760,20 @@ async function appKeyOpenEnvelope() {
     "This passkey cannot open app keys here.");
   const prf = out.prf;
   try {
-    const raw = localStorage.getItem(pakoEnvelopeKey(rec.custody));
+    let raw = localStorage.getItem(pakoEnvelopeKey(rec.custody));
+    // Native/other-browser seals live on the relay; take whichever
+    // envelope is newer so first-seal in the app and release here
+    // (and the reverse) see the same items.
+    const remote = await fetchAppKeyEnvelope(rec.credentialId,
+      rec.custody);
+    if (remote && remote.envelope) {
+      const localAt = raw ? Number(JSON.parse(raw).updated_at || 0) : 0;
+      if (!raw || Number(remote.envelope.updated_at || 0) > localAt) {
+        raw = JSON.stringify(remote.envelope);
+        try { localStorage.setItem(pakoEnvelopeKey(rec.custody), raw); }
+        catch (e) {}
+      }
+    }
     if (raw) {
       appKeyEnv = JSON.parse(raw);
       appKeyOpened = await Pako.unlock(appKeyEnv,
@@ -8749,6 +8804,7 @@ async function appKeyOpenEnvelope() {
       });
       localStorage.setItem(pakoEnvelopeKey(rec.custody),
         JSON.stringify(appKeyEnv));
+      syncAppKeyEnvelope(appKeyEnv);
       appKeyOpened = await Pako.unlock(appKeyEnv,
         { kind: "passkey-prf", secret: prf,
           credential_id: out.credentialId });
@@ -8764,9 +8820,11 @@ function appKeyRefreshItems() {
 }
 function appKeyStoreEnvelope() {
   const rec = load();
-  if (rec && appKeyEnv)
+  if (rec && appKeyEnv) {
     localStorage.setItem(pakoEnvelopeKey(rec.custody),
       JSON.stringify(appKeyEnv));
+    syncAppKeyEnvelope(appKeyEnv);
+  }
 }
 async function appKeyAddItem(bytes, label) {
   const now = Math.floor(Date.now() / 1000);

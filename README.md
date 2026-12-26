@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-ztPzcZgQ/G1Qqbd9YUlM2H0jU3HQoJj10ID3f8LJsFzBbhGmICruJm3DbLoBfp9H" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-5iGAx0TWFOBi2j7KRr0ONCzmvljMM1cg6ngvfsq5oCJzJVsMvQ8Cbac/WXN7gBi3" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -518,6 +518,12 @@ in this shape.
 
 - `GET /api/registration-info` — anchor, difficulty, window
 - `GET /api/native-account?custody=0x...` — FID for custody address
+- Native apps (Swift, no webview): headless account discovery,
+  passkey PRF unlock, directory, and generic app-key
+  list/create/seal/release — see
+  [docs/native-headless-api.md](docs/native-headless-api.md).
+  Discovery: `GET /api/native/v1/config`; AASA at
+  `/.well-known/apple-app-site-association`.
 - `GET /api/signers?fid=` — registered signers, scopes, expiry
 - `GET|PUT /api/bundle/<credentialId>` — encrypted bundle store
 - `GET|PUT /api/directory/<random-id>` — private encrypted FID directory ciphertext (see docs/private-fid-directory.md)
@@ -604,7 +610,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-ztPzcZgQ/G1Qqbd9YUlM2H0jU3HQoJj10ID3f8LJsFzBbhGmICruJm3DbLoBfp9H" crossorigin="anonymous"></script>
+            integrity="sha384-5iGAx0TWFOBi2j7KRr0ONCzmvljMM1cg6ngvfsq5oCJzJVsMvQ8Cbac/WXN7gBi3" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

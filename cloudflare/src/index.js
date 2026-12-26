@@ -3,6 +3,7 @@ import { Hypersnap, GrpcError } from "./hypersnap.js";
 import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 import { validPairingPub } from "./pairing-key.js";
+import { custodySigOk } from "./custody-sig.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
 import { relaySitePush, relayHostKeys } from "./site-push.js";
 import { verifyCert, authorizeIntent, verifyRevoke,
@@ -30,11 +31,11 @@ function json(status, value) {
   });
 }
 
-async function readJson(request) {
+async function readJson(request, maxBody = MAX_BODY) {
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > MAX_BODY) throw new Error("body too large");
+  if (length > maxBody) throw new Error("body too large");
   const text = await request.text();
-  if (text.length > MAX_BODY) throw new Error("body too large");
+  if (text.length > maxBody) throw new Error("body too large");
   return JSON.parse(text);
 }
 
@@ -107,6 +108,24 @@ export class BundleStore extends DurableObject {
       return { status: 409, error: "stale directory version" };
     await this.ctx.storage.put("directory", rec);
     return { status: 200, stored: rec.version };
+  }
+  // App-key (Pako) envelope ciphertext, same object as the bundle
+  // for this credential ID. Relay stores ciphertext + routing
+  // metadata only; item labels/payloads stay inside the envelope.
+  async appKeyGet() {
+    return (await this.ctx.storage.get("appkey")) || null;
+  }
+  async appKeyPut(rec) {
+    const old = await this.appKeyGet();
+    if (old) {
+      if (String(old.custody).toLowerCase() !==
+          String(rec.custody).toLowerCase())
+        return { status: 403, error: "custody mismatch" };
+      if (Number(rec.updatedAt || 0) < Number(old.updatedAt || 0))
+        return { status: 409, error: "stale app-key bundle version" };
+    }
+    await this.ctx.storage.put("appkey", rec);
+    return { status: 200, stored: rec.credentialId };
   }
   async siteIndexList() {
     return (await this.ctx.storage.get("names")) || [];
@@ -224,7 +243,7 @@ export class PairingRoom extends DurableObject {
 }
 
 async function bundleWrite(request, env, cid, hypersnap) {
-  const { recJson, sig } = await readJson(request);
+  const { recJson, sig, custodySig } = await readJson(request);
   const rec = JSON.parse(recJson);
   if (rec.credentialId !== cid || !(rec.prfSealed || rec.recoverySealed)) {
     return json(403, { error: "bundle write not authorized" });
@@ -241,10 +260,46 @@ async function bundleWrite(request, env, cid, hypersnap) {
       }
     }
   }
+  if (!ok && custodySig)
+    ok = await custodySigOk(rec.custody, statement, custodySig);
   if (!ok) return json(403, { error: "bundle write not authorized" });
   const stub = env.BUNDLES.getByName(cid);
   const result = await stub.put(rec);
   return json(result.status, result.error ? { error: result.error } : { stored: result.stored });
+}
+
+// App-key envelope write: same authorization shape as bundleWrite.
+// Browser clients sign with their live device signer; native
+// clients sign with custody (custodySig). Envelope is opaque
+// ciphertext to the relay.
+async function appKeyBundleWrite(request, env, cid, hypersnap) {
+  const { recJson, sig, custodySig } = await readJson(request, 2097152);
+  const rec = JSON.parse(recJson);
+  if (rec.credentialId !== cid ||
+      !/^0x[0-9a-fA-F]{40}$/.test(String(rec.custody || "")) ||
+      !rec.envelope || rec.envelope.pako !== 1 ||
+      !Array.isArray(rec.envelope.items) ||
+      !Array.isArray(rec.envelope.unlock))
+    return json(403, { error: "app-key bundle write not authorized" });
+  const statement = `hyperpass-app-key-bundle-v1 cid=${cid} sha256=${await sha256Hex(recJson)}`;
+  let ok = rec.signerPub
+    ? await verifyEd25519(rec.signerPub, statement, sig) : false;
+  if (!ok && rec.fid) {
+    const signers = await hypersnap.signers(rec.fid);
+    for (const signer of signers) {
+      if (DEVICE_SCOPES.every((scope) => signer.scopes.includes(scope)) &&
+          await verifyEd25519(signer.key, statement, sig)) {
+        ok = true;
+        break;
+      }
+    }
+  }
+  if (!ok && custodySig)
+    ok = await custodySigOk(rec.custody, statement, custodySig);
+  if (!ok) return json(403, { error: "app-key bundle write not authorized" });
+  const result = await env.BUNDLES.getByName(cid).appKeyPut(rec);
+  return json(result.status, result.error ? { error: result.error }
+    : { stored: result.stored });
 }
 
 async function directoryWrite(request, env, id) {
@@ -300,6 +355,65 @@ export default {
         "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
         "access-control-max-age": "86400",
       } });
+      if (url.pathname === "/.well-known/apple-app-site-association" &&
+          request.method === "GET") {
+        // Native passkeys: RP hyperpass.castrater.xyz. Apps list is
+        // "TEAMID.bundleId" entries from the APPLE_APP_IDS var
+        // (comma-separated); empty until a native app registers its
+        // Team ID + bundle ID. Entitlement in the app:
+        // webcredentials:hyperpass.castrater.xyz
+        const apps = String(env.APPLE_APP_IDS || "").split(",")
+          .map(x => x.trim()).filter(x => /^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$/.test(x));
+        return new Response(JSON.stringify({ webcredentials: { apps } }), {
+          headers: { "content-type": "application/json",
+            "cache-control": "public, max-age=3600" } });
+      }
+      if (url.pathname === "/api/native/v1/config" &&
+          request.method === "GET") {
+        // Headless native contract discovery. No UI, no popup: the
+        // native app owns its sheet; Hyperpass serves ciphertext
+        // and constants only. PRF output never leaves the device.
+        return json(200, { v: 1, rpId: "hyperpass.castrater.xyz",
+          origin: "https://hyperpass.castrater.xyz",
+          prfSalt: "aHlwZXJzbmFwLWF1dGgtcHJmLXYx",
+          prfSaltUtf8: "hypersnap-auth-prf-v1",
+          userVerification: "required",
+          minOS: { iOS: "18.0", macOS: "15.0" },
+          challenge: "/api/native/v1/challenge",
+          bundle: "/api/bundle/<credentialId>",
+          directory: "/api/directory/<directoryId>",
+          appKeyBundle: "/api/app-key-bundle/<credentialId>",
+          errors: ["cancelled", "expired", "prf_unavailable",
+            "no_bundle", "no_app_key_bundle", "decrypt_failed",
+            "wrong_account", "network"] });
+      }
+      if (url.pathname === "/api/native/v1/challenge" &&
+          request.method === "POST") {
+        // Freshness challenge for the authenticator ceremony. The
+        // server does not verify the assertion and never sees PRF
+        // output: proof of unlock is local AES-GCM decryption of
+        // the bundle plus custody match. Challenge is single-use
+        // by client discipline; expiry is advisory (5 minutes).
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
+        return json(200, {
+          challenge: btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
+            .replace(/=+$/, ""),
+          expires: Date.now() + 300000 });
+      }
+      if (url.pathname.startsWith("/api/app-key-bundle/")) {
+        const cid = decodeURIComponent(
+          url.pathname.slice("/api/app-key-bundle/".length));
+        if (!/^[A-Za-z0-9_-]{8,512}$/.test(cid))
+          return json(400, { error: "bad credential id" });
+        if (request.method === "GET") {
+          const rec = await env.BUNDLES.getByName(cid).appKeyGet();
+          return rec ? json(200, rec)
+            : json(404, { error: "no app-key bundle" });
+        }
+        if (request.method === "PUT")
+          return appKeyBundleWrite(request, env, cid, hypersnap);
+      }
       if (url.pathname === "/api/pfp" && request.method === "GET") {
         // Generic profile-picture proxy: sandboxed embeds cannot load
         // arbitrary image hosts (CSP, CORS). Resolve pfp URL from node
