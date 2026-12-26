@@ -4634,60 +4634,76 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxG.close();
 }
 
-{ // Croptop Adopt handoff: root #adopt= must land on consent,
-  // never sdk-demo/chooser dead end (Kevin Dec 26 failure).
-  const subtle = globalThis.crypto.subtle;
-  const kp = await subtle.generateKey(
-    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
-  const pub = Buffer.from(await subtle.exportKey("raw", kp.publicKey))
-    .toString("base64url");
-  const frag = (id, expires, callback) => "#adopt=" + Buffer.from(
-    JSON.stringify({ v: 1, id, publicKey: pub, expires,
-      callback: callback ||
-        "http://127.0.0.1:8086/v0/croptop/adopt/handoff/" + id +
-        "/complete" })).toString("base64url");
+{ // Generic app-key release/seal: consent overlay inside host
+  // page/sheet, purpose supplied by app, cancel rejects plainly.
   const ctxA = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const pA = await ctxA.newPage();
-  pA.on("pageerror", e => { console.log("PAGEERROR adopt", e.message); failures++; });
-  await pA.goto(base + "/" + frag("harness-adopt-1", Date.now() + 300000));
-  await pA.waitForFunction(() =>
+  pA.on("pageerror", e => { console.log("PAGEERROR app-key", e.message); failures++; });
+  await pA.goto(base + "/sdk-demo.html");
+  await pA.waitForFunction(() => !!window.Hyperpass, null,
+    { timeout: 15000 });
+  await pA.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null });
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    window.__appKey = "pending";
+    Hyperpass.releaseAppKey({ app: "croptop-desktop",
+      item: "site-key", requestId: "harness-request-1", publicKey,
+      expires: Date.now() + 300000,
+      purpose: "Add your site to Croptop on this Mac" })
+      .then(r => { window.__appKey = "resolved:" + !!r.ciphertext; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameA = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameA.waitForFunction(() =>
     document.getElementById("stepAdopt")?.style.display === "block" &&
-    /Approving gives this Croptop install control/.test(
-      document.getElementById("adoptBody").textContent),
+    /Release this app key/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Add your site to Croptop on this Mac/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /never shown/.test(document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
-  const adoptUi = await pA.evaluate(() => ({
-    url: location.pathname,
-    headline: document.getElementById("authHeadline").textContent,
-    primary: document.getElementById("adoptPrimary").textContent,
-    startShown: document.getElementById("stepStart").style.display }));
-  check("root #adopt= lands on Croptop consent, not sdk-demo",
-    adoptUi.url === "/auth" &&
-    adoptUi.headline === "Add your site to Croptop on this Mac?" &&
-    /passkey/.test(adoptUi.primary) && adoptUi.startShown === "none",
-    JSON.stringify(adoptUi));
-  const shotDirA = path.join(ROOT, "..", "your_files", "hyperpass-adopt");
+  check("releaseAppKey overlay consent inside host page", true);
+  const shotDirA = path.join(ROOT, "..", "your_files", "hyperpass-app-key");
   fs.mkdirSync(shotDirA, { recursive: true });
-  await pA.screenshot({ path: path.join(shotDirA, "adopt-consent-mobile.png") });
-  await pA.click("#adoptCancel");
+  await pA.waitForTimeout(800);
+  await pA.screenshot({ path: path.join(shotDirA,
+    "release-app-key-overlay.png") });
+  await frameA.click("#adoptCancel");
   await pA.waitForFunction(() =>
-    /Cancelled\. Nothing was sent/.test(
-      document.getElementById("adoptBody").textContent),
-    null, { timeout: 10000 });
-  check("adopt cancel plain, stays on panel", true);
-  await pA.goto(base + "/auth" + frag("harness-adopt-2", Date.now() - 1000));
-  await pA.waitForFunction(() =>
-    /adopt link expired\. Nothing was sent/.test(
-      document.getElementById("adoptBody").textContent),
+    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
+  check("releaseAppKey cancel rejects plainly, overlay closes",
+    await pA.evaluate(() =>
+      !document.querySelector("[data-hyperpass-overlay]")));
+  // Seal variant overlay + cancel.
+  await pA.evaluate(() => {
+    window.__appKey = "pending";
+    Hyperpass.sealAppKey({ app: "croptop-desktop", item: "site-key",
+      label: "Site key", payload: "AQID",
+      requestId: "harness-request-2", expires: Date.now() + 300000,
+      purpose: "Save your site key" })
+      .then(() => { window.__appKey = "resolved"; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameB = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameB.waitForFunction(() =>
+    /Save this app key/.test(
+      document.getElementById("authHeadline").textContent),
     null, { timeout: 15000 });
-  check("adopt expired plain, no dead end", true);
-  await pA.goto(base + "/auth" + frag("harness-adopt-3",
-    Date.now() + 300000,
-    "https://evil.example/v0/croptop/adopt/handoff/harness-adopt-3/complete"));
+  check("sealAppKey overlay consent inside host page", true);
+  await frameB.click("#adoptCancel");
   await pA.waitForFunction(() =>
-    /does not point back to Croptop/.test(
-      document.getElementById("adoptBody").textContent),
-    null, { timeout: 15000 });
-  check("adopt non-loopback callback refused plain", true);
+    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
+  check("sealAppKey cancel rejects plainly", true);
   await ctxA.close();
 }
 

@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "3ff00462d8e28e0dad07a19dcef9801a8b47995e4e623c38608125148fed9de1";
+  let authHash = "b0ce4878f869f454c4eb0017693afc56fc42660a7d83ac547af1b914139e0dc2";
   let authVerified = null;
   // Sandboxed embed (e.g. Croptop console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1002,6 +1002,71 @@
     document.body.appendChild(overlay);
     return overlay;
   }
+
+  async function appKeyRequest(kind, opts) {
+    opts = opts || {};
+    const app = String(opts.app || ""), item = String(opts.item || "");
+    const requestId = String(opts.requestId || "");
+    let expires = Number(opts.expires);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(app))
+      throw new Error(kind + "AppKey: app required");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(item))
+      throw new Error(kind + "AppKey: item required");
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId))
+      throw new Error(kind + "AppKey: requestId required");
+    if (!Number.isFinite(expires) || expires <= 0)
+      throw new Error(kind + "AppKey: expires required");
+    if (expires < 1e12) expires *= 1000;
+    if (expires <= Date.now()) throw new Error("expired");
+    if (kind === "release" &&
+        !/^[A-Za-z0-9_-]{80,100}$/.test(String(opts.publicKey || "")))
+      throw new Error("releaseAppKey: publicKey must be raw P-256 base64url");
+    if (kind === "seal" &&
+        !/^[A-Za-z0-9_-]+$/.test(String(opts.payload || "")))
+      throw new Error("sealAppKey: payload must be base64url bytes");
+    await verifySignerPage();
+    const sdkId = "hp-appkey-" + (++seq) + Math.random()
+      .toString(36).slice(2, 10);
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      v: 1, kind, app, item, requestId, expires, sdkId,
+      label: opts.label || item,
+      purpose: opts.purpose || "",
+      publicKey: kind === "release" ? opts.publicKey : undefined,
+      payload: kind === "seal" ? opts.payload : undefined,
+    }));
+    let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
+    const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
+      .replace(/=+$/, "");
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const { overlay, frame, reveal, teardown } = modalShell(
+        "modal", "Hyperpass", () => settle(null, "cancelled"), false);
+      const settle = (result, error) => {
+        if (settled) return; settled = true;
+        window.removeEventListener("message", onMsg);
+        teardown();
+        if (error) reject(new Error(error)); else resolve(result);
+      };
+      const onMsg = e => {
+        if (e.origin !== origin) return;
+        if (frame.contentWindow && e.source !== frame.contentWindow)
+          return;
+        const d = e.data || {};
+        if (d.type !== "hyperpass-app-key-result" || d.sdkId !== sdkId)
+          return;
+        if (d.error) settle(null, String(d.error));
+        else if (d.result) settle(d.result, null);
+        else settle(null, "app-key request failed");
+      };
+      window.addEventListener("message", onMsg);
+      overlay.onclick = e => {
+        if (e.target === overlay) settle(null, "cancelled");
+      };
+      frame.src = origin + "/auth.html#app-key=" + payload;
+      document.body.appendChild(overlay);
+      frame.addEventListener("load", () => setTimeout(reveal, 350));
+    });
+  }
   window.Hyperpass = {
     configure(opts) {
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
@@ -1428,6 +1493,26 @@
     //     scopes: ["cast.publish", "reaction.like"], durationDays: 30,
     //     walletConnect: { projectId: "..." } });
     //   await Hyperpass.walletRequest({ type: "cast.publish", text });
+    // Generic Pako app-key release/seal. Hyperpass knows only the
+    // app namespace, opaque item type/label, purpose text the app
+    // supplies, recipient key and expiry — never what the item
+    // means. Consent runs in an overlay iframe inside the host
+    // page/sheet: account picker, passkey unlock, item picker,
+    // explicit Approve. Cancel rejects Error("cancelled").
+    //   const sealed = await Hyperpass.releaseAppKey({
+    //     app: "croptop-desktop", item: "site-key", requestId,
+    //     publicKey, expires,
+    //     purpose: "Add your site to Croptop on this Mac" });
+    //   // -> {publicKey, ciphertext} base64url, opaque bytes
+    //   //    sealed to the recipient P-256 key.
+    //   await Hyperpass.sealAppKey({ app, item, label, payload,
+    //     requestId, expires, purpose }); // payload base64url bytes
+    async releaseAppKey(opts) {
+      return appKeyRequest("release", opts);
+    },
+    async sealAppKey(opts) {
+      return appKeyRequest("seal", opts);
+    },
     async connectWallet(opts) {
       opts = opts || {};
       const byo = await loadByo();

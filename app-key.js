@@ -1,0 +1,113 @@
+// Generic Pako app-key release/seal requests.
+//
+// Hyperpass knows only: account, app namespace, opaque item
+// type/label, purpose text supplied by the app, recipient key,
+// expiry. It does not know what the item means or what the app
+// does with it. The app owns item meaning and payload format.
+//
+// SDK overlay fragment:
+//   #app-key=<base64url JSON {v:1,kind:"release"|"seal",app,item,
+//     label,purpose,requestId,publicKey,expires,payload,sdkId}>
+// Release seals the opaque item bytes to the recipient:
+// ephemeral ECDH P-256, HKDF-SHA256 salt=requestId
+// info="hyperpass-release-app-key-v1", AES-256-GCM nonce
+// prepended, AAD=requestId. Result returns by postMessage to
+// the SDK: {publicKey, ciphertext} base64url.
+
+export function b64urlEncode(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+export function b64urlDecode(text) {
+  const s = String(text || "").replace(/-/g, "+").replace(/_/g, "/");
+  const padded = s + "=".repeat((4 - s.length % 4) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+const clean = (v, max) => String(v || "")
+  .replace(/[<>"']/g, "").trim().slice(0, max);
+
+export function parseAppKeyFragment(hash) {
+  if (!hash || !hash.startsWith("#app-key=")) return { error: "none" };
+  let j;
+  try {
+    j = JSON.parse(new TextDecoder().decode(
+      b64urlDecode(hash.slice("#app-key=".length))));
+  } catch (e) {
+    return { error: "This app-key request is damaged. Try again." };
+  }
+  if (!j || j.v !== 1 || !["release", "seal"].includes(j.kind) ||
+      typeof j.app !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.app) ||
+      typeof j.item !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.item) ||
+      typeof j.requestId !== "string" ||
+      !/^[A-Za-z0-9_-]{8,128}$/.test(j.requestId) ||
+      typeof j.sdkId !== "string" || !j.sdkId)
+    return { error: "This app-key request is not recognized. Try again." };
+  let expires = Number(j.expires);
+  if (!Number.isFinite(expires) || expires <= 0)
+    return { error: "This app-key request has no expiry. Try again." };
+  if (expires < 1e12) expires *= 1000;
+  const req = { kind: j.kind, app: j.app, item: j.item,
+    label: clean(j.label, 128) || j.item,
+    purpose: clean(j.purpose, 200),
+    requestId: j.requestId, expires, sdkId: j.sdkId };
+  if (j.kind === "release") {
+    let pub;
+    try { pub = b64urlDecode(j.publicKey); } catch (e) { pub = null; }
+    if (!pub || pub.length !== 65 || pub[0] !== 0x04)
+      return { error: "This app-key request has a bad recipient key. Try again." };
+    req.publicKey = pub;
+  } else {
+    if (typeof j.payload !== "string" || !j.payload ||
+        j.payload.length > 90000)
+      return { error: "This app-key request has no payload to seal. Try again." };
+    try { req.payloadBytes = b64urlDecode(j.payload); }
+    catch (e) { return { error: "This app-key payload is damaged. Try again." }; }
+    if (!req.payloadBytes.length || req.payloadBytes.length > 65536)
+      return { error: "This app-key payload is too large. Try again." };
+  }
+  return { req };
+}
+
+export function appKeyExpired(req, now = Date.now()) {
+  return !req || now > req.expires;
+}
+
+// Seal opaque item bytes to the recipient key. Returns the exact
+// result object: {publicKey, ciphertext}, both base64url,
+// ciphertext is nonce || AES-256-GCM ciphertext+tag.
+export async function sealReleasePayload(req, bytes) {
+  const subtle = globalThis.crypto.subtle;
+  const peer = await subtle.importKey("raw", req.publicKey,
+    { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const eph = await subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const shared = await subtle.deriveBits(
+    { name: "ECDH", public: peer }, eph.privateKey, 256);
+  const hkdf = await subtle.importKey("raw", shared, "HKDF", false,
+    ["deriveKey"]);
+  const key = await subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256",
+      salt: new TextEncoder().encode(req.requestId),
+      info: new TextEncoder().encode("hyperpass-release-app-key-v1") },
+    hkdf, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await subtle.encrypt(
+    { name: "AES-GCM", iv: nonce,
+      additionalData: new TextEncoder().encode(req.requestId) },
+    key, bytes));
+  const sealed = new Uint8Array(nonce.length + ct.length);
+  sealed.set(nonce); sealed.set(ct, nonce.length);
+  const rawPub = new Uint8Array(
+    await subtle.exportKey("raw", eph.publicKey));
+  return { publicKey: b64urlEncode(rawPub),
+    ciphertext: b64urlEncode(sealed) };
+}

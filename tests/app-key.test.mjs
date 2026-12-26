@@ -1,0 +1,107 @@
+// Generic app-key release: fragment validation, seal roundtrip
+// decrypted recipient-side (ECDH P-256, HKDF salt=requestId
+// info=hyperpass-release-app-key-v1, AES-GCM nonce prepended,
+// AAD=requestId), Pako item create/seal/unlock opaque bytes.
+// Run: node tests/app-key.test.mjs
+import { parseAppKeyFragment, appKeyExpired, sealReleasePayload,
+  b64urlEncode, b64urlDecode } from "../app-key.js";
+import { createRequire } from "node:module";
+const Pako = createRequire(import.meta.url)("../pako.js");
+
+let failures = 0;
+const check = (name, ok, extra = "") => {
+  console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
+  if (!ok) failures++;
+};
+const subtle = globalThis.crypto.subtle;
+const enc = new TextEncoder();
+
+const recipient = await subtle.generateKey(
+  { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+const recipientPub = new Uint8Array(
+  await subtle.exportKey("raw", recipient.publicKey));
+const requestId = "test-request-1234";
+const frag = obj => "#app-key=" +
+  b64urlEncode(enc.encode(JSON.stringify(obj)));
+const release = { v: 1, kind: "release", app: "croptop-desktop",
+  item: "site-key", label: "Site key",
+  purpose: "Add your site to Croptop on this Mac",
+  requestId, publicKey: b64urlEncode(recipientPub),
+  expires: Date.now() + 300000, sdkId: "hp-appkey-1" };
+
+const parsed = parseAppKeyFragment(frag(release));
+check("release fragment parses generic fields",
+  !!parsed.req && parsed.req.app === "croptop-desktop" &&
+  parsed.req.item === "site-key" &&
+  parsed.req.purpose === release.purpose && !appKeyExpired(parsed.req));
+check("expired detected", appKeyExpired(parseAppKeyFragment(
+  frag({ ...release, expires: Date.now() - 1 })).req));
+check("bad app namespace refused", !!parseAppKeyFragment(
+  frag({ ...release, app: "../evil" })).error);
+check("bad recipient key refused", !!parseAppKeyFragment(
+  frag({ ...release, publicKey: b64urlEncode(new Uint8Array(65)) })).error);
+const sealParsed = parseAppKeyFragment(frag({ v: 1, kind: "seal",
+  app: "croptop-desktop", item: "site-key", requestId,
+  payload: b64urlEncode(new Uint8Array([1, 2, 3])),
+  expires: Date.now() + 300000, sdkId: "hp-appkey-2" }));
+check("seal fragment parses payload bytes",
+  !!sealParsed.req && sealParsed.req.payloadBytes.length === 3);
+check("damaged fragment refused, no throw",
+  !!parseAppKeyFragment("#app-key=%%%").error);
+
+// Opaque item through Pako: create envelope, add item, unlock.
+const secret = new Uint8Array(32).fill(7);
+const env = await Pako.create({
+  bundle_id: Pako.newId("bnd"),
+  owner: { type: "hypersnap-fid", fid: 4294967999,
+    custody: "0x0000000000000000000000000000000000000001" },
+  unlock: [{ kind: "password", secret: "test bundle password 123" }],
+  core: { signers: [], consents: [] },
+  items: [{ app: "croptop-desktop", type: "site-key", version: 1,
+    label: "Site key", export_policy: "allow",
+    payload: { bytes: Pako.b64u(secret) } }],
+});
+const opened = await Pako.unlock(env,
+  { kind: "password", secret: "test bundle password 123" });
+const item = opened.items.find(i => i.app === "croptop-desktop");
+check("pako item opaque bytes roundtrip",
+  !!item && Pako.unb64u(item.payload.bytes).every(b => b === 7));
+check("envelope ciphertext carries no plaintext secret",
+  !JSON.stringify(env).includes(Pako.b64u(secret)));
+
+// Consent-gated release, then seal to recipient.
+Pako.grantConsent(opened.core, { app: "croptop-desktop",
+  item_id: item.id, action: "release",
+  until: Math.floor(Date.now() / 1000) + 300 });
+const released = Pako.releaseItem(opened, "croptop-desktop",
+  item.id, "release");
+const body = await sealReleasePayload(parsed.req,
+  Pako.unb64u(released.payload.bytes));
+const ephPub = b64urlDecode(body.publicKey);
+check("ephemeral public key raw P-256",
+  ephPub.length === 65 && ephPub[0] === 0x04);
+const sealed = b64urlDecode(body.ciphertext);
+const peer = await subtle.importKey("raw", ephPub,
+  { name: "ECDH", namedCurve: "P-256" }, false, []);
+const shared = await subtle.deriveBits(
+  { name: "ECDH", public: peer }, recipient.privateKey, 256);
+const hkdf = await subtle.importKey("raw", shared, "HKDF", false,
+  ["deriveKey"]);
+const key = await subtle.deriveKey(
+  { name: "HKDF", hash: "SHA-256", salt: enc.encode(requestId),
+    info: enc.encode("hyperpass-release-app-key-v1") },
+  hkdf, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+const plain = new Uint8Array(await subtle.decrypt(
+  { name: "AES-GCM", iv: sealed.slice(0, 12),
+    additionalData: enc.encode(requestId) }, key, sealed.slice(12)));
+check("recipient decrypts exact opaque bytes",
+  plain.length === 32 && plain.every(b => b === 7));
+let aadRejected = false;
+try {
+  await subtle.decrypt({ name: "AES-GCM", iv: sealed.slice(0, 12),
+    additionalData: enc.encode("wrong-request") }, key, sealed.slice(12));
+} catch (e) { aadRejected = true; }
+check("wrong AAD rejected", aadRejected);
+
+console.log(failures ? failures + " FAIL" : "ALL PASS");
+process.exit(failures ? 1 : 0);
