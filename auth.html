@@ -635,7 +635,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="pako.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1355";
+const APP_VERSION = "v2026.12.26-1430";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -8135,12 +8135,22 @@ function pakoEnvelopeKey(custody) { return "pako-envelope-" + custody; }
 // credential ID and decrypt locally with passkey PRF. Labels and
 // payloads stay inside the envelope; the relay sees routing
 // metadata (credential ID, custody, FID, size, timing) only.
-// Writes are signed by the live device signer and by custody, so
-// native clients can authorize the same write with custody alone.
+// Writes are signed by the live device signer (and, in browser,
+// custody). Native clients unlock only this envelope and sign
+// with their own scoped device signer; custody never enters the
+// native app. Custody/backup items must never ride this relay
+// envelope: whoever unlocks it can decrypt every item inside.
 async function syncAppKeyEnvelope(env) {
   try {
     const rec = load();
     if (!rec || !session || !session.signerSeed || !env) return;
+    if ((env.items || []).some(i => !i.tombstone &&
+        i.app === "hyperpass" &&
+        (i.type === "custody-seed" ||
+         i.type === "encrypted-backup-record"))) {
+      log("app-key envelope not synced: custody items stay out of the relay envelope");
+      return;
+    }
     if (session.custody !== rec.custody) return;
     const body = { v: 1, credentialId: rec.credentialId,
       custody: rec.custody, fid: session.fid || rec.fid || null,
@@ -8250,10 +8260,34 @@ async function savePakoBundle(noteEl) {
       ...carried,
     ],
   });
-  if (prf) prf.fill(0);
+  if (prf) {
+    // Relay envelope is a separate, custody-free envelope: app
+    // items only, passkey unlock only. The export file above keeps
+    // custody sealed inside; it is never synced.
+    try {
+      const relayEnv = await Pako.create({
+        bundle_id: Pako.newId("bnd"), now,
+        owner: { type: "hypersnap-fid",
+          fid: Number(session.fid || rec.fid || 0),
+          custody: rec.custody },
+        ownerProof: async e => {
+          const digest = new Uint8Array(await crypto.subtle.digest(
+            "SHA-256", A.enc.encode(Pako.jcs({
+              bundle_id: e.bundle_id, fid: e.owner.fid,
+              custody: e.owner.custody, admin_pub: e.admin_pub }))));
+          return Pako.b64u(A.custodySign(session.custodyPriv, digest));
+        },
+        unlock: [{ kind: "passkey-prf", secret: prf,
+          credential_id: credentialId }],
+        core: { signers: [], consents: [] },
+        items: carried,
+      });
+      syncAppKeyEnvelope(relayEnv);
+    } catch (e) { log("app-key relay envelope failed: " + e.message); }
+    prf.fill(0);
+  }
   const text = JSON.stringify(env, null, 2);
   try { localStorage.setItem(pakoEnvelopeKey(rec.custody), text); } catch (e) {}
-  if (prf) syncAppKeyEnvelope(env);
   const name = "hyperpass-pako-fid-" + (session.fid || rec.fid || "pending") + ".pako.json";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -8715,7 +8749,20 @@ function appKeyExit() {
   showStep();
 }
 function appKeySendResult(result, error) {
-  if (!adoptReq || window.parent === window) return;
+  if (!adoptReq) return;
+  if (adoptReq.handoffId) {
+    // Native handoff: sealed result (or cancel) goes to the relay
+    // mailbox; the app polls with its receipt secret. Custody and
+    // plaintext item bytes never leave this page.
+    if (adoptReq.handoffSent) return;
+    adoptReq.handoffSent = true;
+    relay("/api/app-key-handoff/" + adoptReq.handoffId + "/result",
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(error ? { error } : { result }) })
+      .catch(e => log("handoff result relay failed: " + e.message));
+    return;
+  }
+  if (window.parent === window) return;
   let target = "*";
   try { if (document.referrer)
     target = new URL(document.referrer).origin; } catch (e) {}
@@ -8779,6 +8826,23 @@ async function appKeyOpenEnvelope() {
       appKeyOpened = await Pako.unlock(appKeyEnv,
         { kind: "passkey-prf", secret: prf,
           credential_id: out.credentialId });
+      // Legacy envelopes carried a sealed custody item. Strip it
+      // (and any backup record) before this envelope is synced or
+      // handed to a native app; the export file is untouched.
+      const forbidden = i => !i.tombstone && i.app === "hyperpass" &&
+        (i.type === "custody-seed" ||
+         i.type === "encrypted-backup-record");
+      if (appKeyEnv.items.some(forbidden)) {
+        appKeyEnv.items = appKeyEnv.items.filter(i => !forbidden(i));
+        appKeyOpened.items = appKeyOpened.items.filter(
+          i => !forbidden(i));
+        appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened,
+          { now: Math.floor(Date.now() / 1000) });
+        localStorage.setItem(pakoEnvelopeKey(rec.custody),
+          JSON.stringify(appKeyEnv));
+        syncAppKeyEnvelope(appKeyEnv);
+        log("stripped custody items from app-key envelope");
+      }
     } else {
       const now = Math.floor(Date.now() / 1000);
       appKeyEnv = await Pako.create({
@@ -8796,11 +8860,10 @@ async function appKeyOpenEnvelope() {
         unlock: [{ kind: "passkey-prf", secret: prf,
           credential_id: out.credentialId }],
         core: { signers: [], consents: [] },
-        items: [{ app: "hyperpass", type: "custody-seed", version: 1,
-          label: "Custody", export_policy: "sealed-only",
-          payload: { v: 2, custodyPriv: A.hex(session.custodyPriv),
-            ...(session.entropy ? { entropy: A.hex(session.entropy) } : {}),
-            ...(session.siteSeed ? { siteSeed: A.hex(session.siteSeed) } : {}) } }],
+        // No custody item: this envelope is the one native apps
+        // unlock. Custody lives in the account bundle / export
+        // file only, never in the relay envelope.
+        items: [],
       });
       localStorage.setItem(pakoEnvelopeKey(rec.custody),
         JSON.stringify(appKeyEnv));
@@ -8940,7 +9003,10 @@ function renderAdopt() {
   if (adoptState === "done") {
     body.textContent = adoptReq.kind === "seal"
       ? "App key saved, sealed in your app-key bundle."
-      : "App key released, sealed to the requesting app.";
+      : adoptReq.handoffId
+        ? "App key released, sealed to the requesting app. " +
+          "Return to the app to finish."
+        : "App key released, sealed to the requesting app.";
     closeBtn(); return;
   }
   if (adoptState === "cancelled") {
@@ -8967,6 +9033,10 @@ function renderAdopt() {
       : "Release your " + adoptReq.item + " app key to " +
         adoptReq.app + "? It is handed over sealed to that app, " +
         "never shown. Hyperpass does not know what it is for.");
+  if (adoptReq.sas)
+    site.textContent = "Check this code matches the app: " +
+      adoptReq.sas + " · expires " +
+      new Date(adoptReq.expires).toLocaleTimeString();
   const selected = appKeySelectedCustody();
   knownAccounts().filter(a => !a.guest).forEach(a => {
     const b = document.createElement("button");
@@ -9046,7 +9116,58 @@ function renderAdopt() {
     showStep();
   };
 }
+async function appKeySas(req) {
+  // Short code binding recipient key + requestId, shown here and
+  // in the requesting app so the user can spot a swapped request.
+  try {
+    const data = new Uint8Array(req.publicKey.length +
+      req.requestId.length);
+    data.set(req.publicKey, 0);
+    data.set(A.enc.encode(req.requestId), req.publicKey.length);
+    const d = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", data));
+    req.sas = String(((d[0] << 16) | (d[1] << 8) | d[2]) % 1000000)
+      .padStart(6, "0");
+  } catch (e) {}
+}
 function adoptFromHash() {
+  if (location.hash.startsWith("#app-key-handoff=")) {
+    const id = location.hash.slice("#app-key-handoff=".length);
+    adoptReq = { pending: true };
+    adoptError = null; adoptState = "consent"; adoptNoteText = "";
+    appKeyEnv = null; appKeyOpened = null; appKeyItems = null;
+    (async () => {
+      try {
+        const m = await import("./app-key.js");
+        const rec = await relay("/api/app-key-handoff/" + id);
+        if (!rec || rec.status !== "pending") {
+          adoptReq = null;
+          adoptError = "This app-key request expired or was " +
+            "already answered. Try again from the app.";
+        } else {
+          adoptReq = { kind: "release", app: rec.app,
+            item: rec.item, label: rec.label || rec.item,
+            purpose: rec.purpose || "", requestId: rec.requestId,
+            expires: rec.expires, sdkId: "handoff",
+            handoffId: id,
+            publicKey: m.b64urlDecode(rec.publicKey) };
+          await appKeySas(adoptReq);
+          adoptState = m.appKeyExpired(adoptReq)
+            ? "expired" : "consent";
+          const wait = adoptReq.expires - Date.now();
+          if (wait > 0 && wait < 3600000)
+            setTimeout(() => { if (adoptReq &&
+              adoptState === "consent") showStep(); }, wait + 250);
+        }
+      } catch (e) {
+        adoptReq = null;
+        adoptError = "This app-key request could not be read. " +
+          "Try again from the app.";
+      }
+      showStep();
+    })();
+    return;
+  }
   if (!location.hash.startsWith("#app-key=")) return;
   adoptReq = { pending: true };
   adoptError = null; adoptState = "consent"; adoptNoteText = "";
@@ -9057,6 +9178,7 @@ function adoptFromHash() {
       adoptReq = null; adoptError = parsed.error;
     } else if (parsed.req) {
       adoptReq = parsed.req;
+      if (adoptReq.publicKey) appKeySas(adoptReq).then(showStep);
       adoptState = m.appKeyExpired(adoptReq) ? "expired" : "consent";
       const wait = adoptReq.expires - Date.now();
       if (wait > 0 && wait < 3600000)

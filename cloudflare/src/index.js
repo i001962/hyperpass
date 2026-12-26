@@ -4,6 +4,10 @@ import { fromHex } from "./proto.js";
 import { rateDecision } from "./ratelimit.js";
 import { validPairingPub } from "./pairing-key.js";
 import { custodySigOk } from "./custody-sig.js";
+import { DEVICE_SCOPES, appKeyRecordError,
+  authorizeAppKeyWrite } from "./app-key-write.js";
+import { validateHandoffRequest, validateHandoffResult }
+  from "./app-key-handoff.js";
 import { verifySiteRecord, pushToRouting } from "./site-record.js";
 import { relaySitePush, relayHostKeys } from "./site-push.js";
 import { verifyCert, authorizeIntent, verifyRevoke,
@@ -16,7 +20,6 @@ const MAX_BODY = 262144;
 // Device signer scopes. Bundle write accepts any live signer holding
 // these; requiring verify scope 12 broke framed/partitioned sessions
 // whose fresh device signer never carries it.
-const DEVICE_SCOPES = [1, 2, 3, 4, 5, 6, 11];
 
 function json(status, value) {
   return new Response(JSON.stringify(value), {
@@ -115,16 +118,24 @@ export class BundleStore extends DurableObject {
   async appKeyGet() {
     return (await this.ctx.storage.get("appkey")) || null;
   }
-  async appKeyPut(rec) {
+  async appKeyPut(rec, writeSha) {
     const old = await this.appKeyGet();
     if (old) {
       if (String(old.custody).toLowerCase() !==
-          String(rec.custody).toLowerCase())
+          String(rec.custody).toLowerCase() ||
+          String(old.fid) !== String(rec.fid))
         return { status: 403, error: "custody mismatch" };
-      if (Number(rec.updatedAt || 0) < Number(old.updatedAt || 0))
-        return { status: 409, error: "stale app-key bundle version" };
+      // Strictly increasing updatedAt; the only replay allowed is
+      // the identical record (same write hash), which is a no-op.
+      if (Number(rec.updatedAt || 0) <= Number(old.updatedAt || 0)) {
+        const oldSha = await this.ctx.storage.get("appkeySha");
+        if (!writeSha || writeSha !== oldSha)
+          return { status: 409, error: "stale app-key bundle version" };
+        return { status: 200, stored: rec.credentialId };
+      }
     }
     await this.ctx.storage.put("appkey", rec);
+    if (writeSha) await this.ctx.storage.put("appkeySha", writeSha);
     return { status: 200, stored: rec.credentialId };
   }
   async siteIndexList() {
@@ -218,6 +229,41 @@ export class PairingRoom extends DurableObject {
       await this.ctx.storage.deleteAll();
     return out;
   }
+  // App-key release handoff mailbox: request + sealed result
+  // only. Receipt hash gates polling; terminal result is
+  // single-read, then the record is deleted.
+  async handoffCreate(rec) {
+    await this.ctx.storage.put("handoff", rec);
+    await this.ctx.storage.setAlarm(rec.expires);
+    return { ok: true };
+  }
+  async handoffGet() {
+    const rec = await this.ctx.storage.get("handoff");
+    if (!rec) return null;
+    if (rec.expires < Date.now() && rec.status === "pending")
+      rec.status = "expired";
+    return rec;
+  }
+  async handoffResult(status, result) {
+    const rec = await this.handoffGet();
+    if (!rec || rec.status !== "pending")
+      return { status: rec ? rec.status : "expired" };
+    rec.status = status;
+    rec.result = result || null;
+    await this.ctx.storage.put("handoff", rec);
+    return { status };
+  }
+  async handoffStatus(receiptHash) {
+    const rec = await this.handoffGet();
+    if (!rec) return { status: "expired" };
+    if (!receiptHash || rec.receiptHash !== receiptHash)
+      return { status: "denied" };
+    const out = { status: rec.status, expires: rec.expires,
+      ...(rec.status === "done" ? { result: rec.result } : {}) };
+    if (["done", "cancelled", "expired"].includes(rec.status))
+      await this.ctx.storage.deleteAll();
+    return out;
+  }
   async alarm() {
     await this.ctx.storage.deleteAll();
   }
@@ -249,7 +295,9 @@ async function bundleWrite(request, env, cid, hypersnap) {
     return json(403, { error: "bundle write not authorized" });
   }
   const statement = `hyperpass-bundle-v1 cid=${cid} sha256=${await sha256Hex(recJson)}`;
-  let ok = await verifyEd25519(rec.signerPub, statement, sig);
+  const oldBundle = await env.BUNDLES.getByName(cid).get();
+  let ok = !!(oldBundle && oldBundle.signerPub &&
+    await verifyEd25519(oldBundle.signerPub, statement, sig));
   if (!ok && rec.fid) {
     const signers = await hypersnap.signers(rec.fid);
     for (const signer of signers) {
@@ -268,36 +316,50 @@ async function bundleWrite(request, env, cid, hypersnap) {
   return json(result.status, result.error ? { error: result.error } : { stored: result.stored });
 }
 
-// App-key envelope write: same authorization shape as bundleWrite.
-// Browser clients sign with their live device signer; native
-// clients sign with custody (custodySig). Envelope is opaque
-// ciphertext to the relay.
+// App-key envelope write. Native clients unlock only this
+// envelope (passkey PRF) and sign with a scoped Ed25519 device
+// signer authorized by custody via KEY_ADD; they never decrypt
+// the account bundle and never hold custody. Browser Hyperpass
+// may also sign with its device signer or custody. Authorization
+// anchoring lives in app-key-write.js; a self-asserted signerPub
+// on a first write is not proof.
 async function appKeyBundleWrite(request, env, cid, hypersnap) {
   const { recJson, sig, custodySig } = await readJson(request, 2097152);
   const rec = JSON.parse(recJson);
-  if (rec.credentialId !== cid ||
-      !/^0x[0-9a-fA-F]{40}$/.test(String(rec.custody || "")) ||
-      !rec.envelope || rec.envelope.pako !== 1 ||
-      !Array.isArray(rec.envelope.items) ||
-      !Array.isArray(rec.envelope.unlock))
-    return json(403, { error: "app-key bundle write not authorized" });
-  const statement = `hyperpass-app-key-bundle-v1 cid=${cid} sha256=${await sha256Hex(recJson)}`;
-  let ok = rec.signerPub
-    ? await verifyEd25519(rec.signerPub, statement, sig) : false;
-  if (!ok && rec.fid) {
-    const signers = await hypersnap.signers(rec.fid);
-    for (const signer of signers) {
-      if (DEVICE_SCOPES.every((scope) => signer.scopes.includes(scope)) &&
-          await verifyEd25519(signer.key, statement, sig)) {
-        ok = true;
-        break;
-      }
-    }
-  }
-  if (!ok && custodySig)
-    ok = await custodySigOk(rec.custody, statement, custodySig);
+  const recordError = appKeyRecordError(rec, cid);
+  if (recordError) return json(403, { error: recordError });
+  const recSha = await sha256Hex(recJson);
+  const statement =
+    `hyperpass-app-key-bundle-v1 cid=${cid} sha256=${recSha}`;
+  const stub = env.BUNDLES.getByName(cid);
+  const old = await stub.appKeyGet();
+  const ok = await authorizeAppKeyWrite(
+    { rec, old, statement, sig, custodySig }, {
+      verifyEd25519, custodySigOk,
+      signers: fid => hypersnap.signers(fid),
+      fidForCustody: async custody => {
+        try {
+          const r = await hypersnap.nativeAccount(
+            String(custody).replace(/^0x/i, ""));
+          if (r && r.fid && r.fid !== "0") return r.fid;
+        } catch { /* legacy FID: no native record, try below */ }
+        try {
+          const nodeBase = env.HYPERSNAP_NODE ||
+            "https://hypersnap.castrater.xyz";
+          const resp = await fetch(nodeBase +
+            "/v2/farcaster/user/custody-address?custody_address=" +
+            encodeURIComponent(custody));
+          if (!resp.ok) return null;
+          const u = (await resp.json()).user;
+          return u && Number(u.fid) > 0 &&
+            String(u.custody_address || "").toLowerCase() ===
+              String(custody).toLowerCase() ? String(u.fid) : null;
+        } catch { return null; }
+      },
+      now: () => Date.now(),
+    });
   if (!ok) return json(403, { error: "app-key bundle write not authorized" });
-  const result = await env.BUNDLES.getByName(cid).appKeyPut(rec);
+  const result = await stub.appKeyPut(rec, recSha);
   return json(result.status, result.error ? { error: result.error }
     : { stored: result.stored });
 }
@@ -383,6 +445,48 @@ export default {
           bundle: "/api/bundle/<credentialId>",
           directory: "/api/directory/<directoryId>",
           appKeyBundle: "/api/app-key-bundle/<credentialId>",
+          nativeContract: {
+            handoff: {
+              release: "/api/app-key-handoff/request",
+              approve: "/auth#app-key-handoff=<id>",
+              poll: "/api/app-key-handoff/<id>/status",
+              recipientKey: "ephemeral P-256, raw uncompressed " +
+                "65-byte public key, base64url",
+              seal: "ECDH + HKDF-SHA256 salt=requestId " +
+                "info=hyperpass-release-app-key-v1, AES-256-GCM " +
+                "nonce prepended, AAD=requestId",
+              maxExpiryMinutes: 10,
+              pollAuth: "receipt secret returned at request; " +
+                "terminal result single-read then deleted",
+              custodyInNativeApp: false,
+              teamIdOrAasaRequired: false,
+            },
+            envelopeOnly: true,
+            custodyInNativeApp: false,
+            accountBundle: "do not fetch or decrypt",
+            writeProof: {
+              alg: "Ed25519",
+              swift: "Curve25519.Signing",
+              authorization: "custody KEY_ADD via pairing approval",
+              pairing: "/api/pairing-signer/request",
+              scopes: DEVICE_SCOPES,
+              scopeNames: ["cast.publish", "cast.remove",
+                "reaction.like", "reaction.remove", "link.follow",
+                "link.unfollow", "profile.update"],
+              maxDurationDays: 30,
+              statement: "hyperpass-app-key-bundle-v1 " +
+                "cid=<credentialId> sha256=<hex sha256(recJson)>",
+              sig: "hex Ed25519 signature over statement UTF-8",
+              replay: "statement binds record hash; updatedAt " +
+                "must strictly increase; identical replay is a no-op",
+              revocation: "KEY_REMOVE or signer expiry; relay " +
+                "checks live signer on every write",
+            },
+            forbiddenRelayItems: ["hyperpass/custody-seed",
+              "hyperpass/encrypted-backup-record"],
+            firstSeal: "browser Hyperpass creates the envelope; " +
+              "native first write needs a live device signer",
+          },
           errors: ["cancelled", "expired", "prf_unavailable",
             "no_bundle", "no_app_key_bundle", "decrypt_failed",
             "wrong_account", "network"] });
@@ -475,6 +579,73 @@ export default {
           return bundle ? json(200, bundle) : json(404, { error: "no bundle" });
         }
         if (request.method === "PUT") return bundleWrite(request, env, cid, hypersnap);
+      }
+      if (url.pathname === "/api/app-key-handoff/request" &&
+          request.method === "POST") {
+        const body = await readJson(request);
+        const { req, error } = validateHandoffRequest(body);
+        if (error) return json(400, { error });
+        const ip = request.headers.get("cf-connecting-ip") ||
+          String(request.headers.get("x-forwarded-for") || "")
+            .split(",")[0].trim() || "unknown";
+        const buckets = [
+          { stub: env.PAIRS.getByName(
+              "ratelimit:ip:" + await sha256Hex(ip)), limit: 10 },
+          { stub: env.PAIRS.getByName("ratelimit:handoff:" +
+              await sha256Hex(req.requestId)), limit: 3 },
+        ];
+        for (const bucket of buckets) {
+          const peek = await bucket.stub.ratePeek(
+            { limit: bucket.limit, windowMs: 300000 });
+          if (!peek.ok) return json(429, { error: "rate limited",
+            retryAfterSeconds: Math.ceil(peek.retryAfterMs / 1000) });
+        }
+        for (const bucket of buckets)
+          await bucket.stub.rateRecord({ windowMs: 300000 });
+        const randHex = n =>
+          [...crypto.getRandomValues(new Uint8Array(n))]
+            .map(b => b.toString(16).padStart(2, "0")).join("");
+        const id = randHex(24), receipt = randHex(24);
+        const rec = { status: "pending", ...req,
+          receiptHash: await sha256Hex(receipt) };
+        await env.PAIRS.getByName("handoff:" + id).handoffCreate(rec);
+        return json(200, { id, receipt, expires: req.expires,
+          approveUrl: url.origin + "/auth#app-key-handoff=" + id,
+          poll: "/api/app-key-handoff/" + id + "/status" });
+      }
+      if (url.pathname.startsWith("/api/app-key-handoff/")) {
+        const rest = decodeURIComponent(
+          url.pathname.slice("/api/app-key-handoff/".length));
+        const [id, action] = rest.split("/");
+        if (!/^[0-9a-f]{48}$/.test(id))
+          return json(404, { error: "not found" });
+        const stub = env.PAIRS.getByName("handoff:" + id);
+        if (!action && request.method === "GET") {
+          // Approve surface reads the request. The id is a
+          // 192-bit capability in the URL fragment; receipt and
+          // result never leave through this route.
+          const rec = await stub.handoffGet();
+          if (!rec) return json(200, { status: "expired" });
+          return json(200, { status: rec.status, kind: rec.kind,
+            app: rec.app, item: rec.item, label: rec.label,
+            purpose: rec.purpose, requestId: rec.requestId,
+            publicKey: rec.publicKey, expires: rec.expires });
+        }
+        if (action === "result" && request.method === "POST") {
+          const { status, result, error } =
+            validateHandoffResult(await readJson(request));
+          if (error) return json(400, { error });
+          const out = await stub.handoffResult(status, result);
+          return json(out.status === status ? 200 : 409, out);
+        }
+        if (action === "status" && request.method === "POST") {
+          const body = await readJson(request);
+          const receipt = String(body.receipt || "");
+          const out = await stub.handoffStatus(
+            receipt ? await sha256Hex(receipt) : "");
+          return json(out.status === "denied" ? 403 : 200, out);
+        }
+        return json(404, { error: "not found" });
       }
       if (url.pathname === "/api/pairing-signer/request" && request.method === "POST") {
         const body = await readJson(request);

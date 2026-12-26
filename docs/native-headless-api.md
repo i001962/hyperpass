@@ -1,300 +1,126 @@
-# Hyperpass headless native API v1
+# Hyperpass native app-key handoff v1
 
-For native apps (macOS/iOS Swift) that own their UX. No popup, no
-WKWebView, no Hyperpass page. The app renders its own sheet;
-Hyperpass serves constants and ciphertext; all decryption happens
-on device. Hyperpass knows only: account (FID/custody), app
-namespace, opaque item type/label, purpose text the app supplies,
-recipient key, expiry. It never learns what an item means
-(site/PEM/adopt semantics belong to the app).
+For native apps (macOS/iOS Swift) that need
+one sealed app key from the user's Hyperpass bundle. The app
+never holds custody, never sees a passkey, and needs **no
+TeamID, no AASA, no Associated Domains entitlement**. Approval
+happens on the trusted Hyperpass web surface in the system
+browser; the item bytes travel back sealed to an ephemeral key
+the app generated for this one request.
 
-## Security boundary (read first)
+Hyperpass knows only: account, app namespace, opaque item
+type/label, purpose text the app supplies, recipient key,
+expiry. It never learns what the item means: the caller owns
+app namespace, item type, label, and purpose. If the item is a
+scoped signer seed, the app gets a revocable signer, never
+custody.
 
-- PRF output never leaves the device and is never sent to any
-  server. The relay stores ciphertext + routing metadata only.
-- Unlocking decrypts the account bundle **inside the app process**:
-  custody private key exists briefly in app memory. That is the
-  embedded-SDK trust model: the user trusts the app binary. Wipe
-  PRF, custody, bundle plaintext, and item payloads as soon as the
-  operation finishes. Never log them, never persist them outside
-  the Keychain, never send them over the network.
-- Server never verifies the passkey assertion. Proof of unlock is
-  local: AES-GCM opens + decrypted custody matches the bundle
-  record custody + FID resolves to that custody on a Hypersnap
-  node. A stolen ciphertext without the passkey is useless; a
-  lying relay can withhold/rollback ciphertext, not forge it
-  (GCM + manifest signatures + monotonic `updatedAt`).
-- Consent is the app's UI duty: before release, show account,
-  app, item label, purpose, and expiry, with explicit Approve /
-  Cancel. Cancel must abort with error `cancelled` and write
-  nothing. Check expiry before unlock and again before release.
-
-## Platform requirements
-
-- iOS 18.0+ / macOS 15.0+ for native PRF
-  (`ASAuthorizationPublicKeyCredentialPRFAssertionInput`).
-  Older OS: assertion works, PRF does not -> `prf_unavailable`
-  fallback below.
-- RP ID: `hyperpass.castrater.xyz` (exact, no scheme).
-- App entitlement (Associated Domains):
-  `webcredentials:hyperpass.castrater.xyz`
-- AASA: `GET https://hyperpass.castrater.xyz/.well-known/apple-app-site-association`
-  returns `{"webcredentials":{"apps":["TEAMID.bundleId", ...]}}`.
-  The app's `TEAMID.bundleId` must be in that list or the OS
-  refuses the ceremony. Register it with Hyperpass (one string);
-  until then, developer builds may use
-  `webcredentials:hyperpass.castrater.xyz?mode=developer` plus
-  the Associated Domains Development toggle.
-- User verification: required. Discoverable credentials
-  (no `allowedCredentials`) for account discovery; named
-  credential for account switch / step-up.
-
-## Endpoints
-
-Base `https://hyperpass.castrater.xyz`. JSON. Errors are
-`{"error": "<plain message>"}` with HTTP status.
-
-| Call | Purpose |
-|---|---|
-| `GET /api/native/v1/config` | RP, PRF salt, paths, error codes |
-| `POST /api/native/v1/challenge` | `{challenge, expires}` 32-byte base64url, 5 min advisory |
-| `GET /api/bundle/<credentialId>` | encrypted account bundle record |
-| `PUT /api/bundle/<credentialId>` | reseal write, signed (below) |
-| `GET /api/directory/<directoryId>` | encrypted account directory |
-| `PUT /api/directory/<directoryId>` | directory write, signed (below) |
-| `GET /api/app-key-bundle/<credentialId>` | encrypted app-key (Pako) envelope record |
-| `PUT /api/app-key-bundle/<credentialId>` | envelope write, signed (below) |
-
-`credentialId` is base64url-no-padding of the raw credential ID,
-exactly as WebAuthn `cred.rawId` encodes in the browser. Native
-`credential.credentialID` bytes encode identically.
-
-Signed writes: body `{recJson, sig, custodySig}` where `recJson`
-is the exact JSON string stored, `sig` is an Ed25519 device-signer
-signature (browser clients; native may send `null`), and
-`custodySig` is the native path: 65-byte `r||s||v` (v=27/28,
-low-s) secp256k1 signature by custody over
-`SHA-256(statement)`, hex encoded. Statements:
-
-- bundle: `hyperpass-bundle-v1 cid=<credentialId> sha256=<hex sha256(recJson)>`
-- app-key: `hyperpass-app-key-bundle-v1 cid=<credentialId> sha256=<hex sha256(recJson)>`
-- directory: body `{version, sealed, writePub, sig}`; statement
-  `hyperpass-directory-v1 id=<id> version=<n> sha256=<hex sha256(JSON.stringify({version,sealed,writePub}))>`;
-  `sig` Ed25519 by write key derived below. Version must increase.
-
-Stale `updatedAt` writes get `409`. Custody mismatch `403`.
-Unknown bundle/envelope `404` (`no bundle` / `no app-key bundle`).
-
-## State machine
+## Flow
 
 ```
-idle
- -> discovering        (passkey assertion, discoverable, PRF)
- -> fetchingBundle     (GET bundle by credentialId)
- -> unlocking          (PRF decrypt; custody/FID check)
- -> accounts           (directory decrypt -> account rows, labels)
- -> pickingItem        (app-key envelope fetch+decrypt, labels only)
- -> confirming         (app sheet: account/app/item/purpose/expiry)
- -> sealing | releasing (mutate envelope, PUT, then result)
- -> done | error(code)
+app: ephemeral P-256 keypair + requestId (8-128 chars)
+app -> POST /api/app-key-handoff/request
+       {kind:"release", app, item, label, purpose,
+        requestId, publicKey, expires}
+     <- {id, receipt, expires, approveUrl, poll}
+app: show 6-digit check code (below), open approveUrl
+     in system browser
+web: Hyperpass consent (account, app/item, purpose, code,
+     expiry) -> passkey unlock -> choose/create item ->
+     Approve seals item bytes to recipient key ->
+     POST /api/app-key-handoff/<id>/result {result}
+app -> POST /api/app-key-handoff/<id>/status {receipt}  (poll)
+     <- {status:"pending"} | {status:"done", result}
+        | {status:"cancelled"} | {status:"expired"}
+app: decrypt result locally, wipe ephemeral private key
 ```
 
-Cancel from any state -> `cancelled`, no writes. Expiry checked
-at `confirming` entry and before `releasing` -> `expired`.
+- `publicKey`: raw uncompressed P-256 point, 65 bytes,
+  base64url. CryptoKit: `P256.KeyAgreement.PrivateKey`,
+  `publicKey.x963Representation`.
+- `expires`: epoch millis (seconds accepted), capped server-side
+  at 10 minutes. Expiry is checked at request, at consent, and
+  again before release.
+- `receipt`: secret returned only to the app; polling without
+  it is `403`. Terminal result is single-read, then the relay
+  record is deleted. Poll every ~2s until expiry.
+- Check code: first 3 bytes of
+  `SHA-256(publicKeyBytes || utf8(requestId))` as a big-endian
+  integer mod 1,000,000, zero-padded to 6 digits. The app shows
+  it before opening the browser; the approve surface shows the
+  same code. Mismatch = swapped request, cancel. This binds the
+  recipient key to the session the user started, since app and
+  purpose text are self-asserted by the requesting app.
+- Result sealing, exact: ephemeral P-256 ECDH;
+  `key = HKDF-SHA256(shared, salt: requestId UTF-8,
+  info: "hyperpass-release-app-key-v1", 32)`;
+  `ciphertext = nonce(12) || AES-256-GCM(key, itemBytes,
+  aad: requestId UTF-8)`; result `{publicKey, ciphertext}`
+  base64url. The app reverses with its ephemeral private key.
+  A forged or replayed result fails AEAD; a captured result is
+  useless to anyone without the ephemeral private key and
+  cannot be replayed into a later request (different key and
+  requestId).
 
-Error codes (plain, stable): `cancelled`, `expired`,
-`prf_unavailable`, `no_bundle`, `no_app_key_bundle`,
-`decrypt_failed`, `wrong_account`, `network`. Map
-`ASAuthorizationError.canceled` -> `cancelled`; missing PRF
-output -> `prf_unavailable`; GCM failure -> `decrypt_failed`;
-custody/FID mismatch -> `wrong_account`.
+## Security boundary
 
-## 1. Account discovery + passkey unlock
+- Custody never enters the app. The account bundle is decrypted
+  only inside Hyperpass web during approval. The app receives
+  one item's bytes, sealed in transit, after explicit consent
+  naming account, app, item, purpose, code, and expiry.
+- Relay sees ciphertext + metadata (app/item/purpose/expiry,
+  timing, IP) only. Release only: seal requests are refused
+  here because the payload would transit the relay in
+  plaintext; sealing stays in the web SDK overlay.
+- The `hyperpass` namespace is forbidden in handoffs: custody
+  and backup items can never be released this way. Relay
+  envelopes also reject `hyperpass/custody-seed` and
+  `hyperpass/encrypted-backup-record` items, and browser
+  Hyperpass strips them from legacy envelopes before syncing.
+- The approve URL id is a 192-bit capability in the fragment.
+  Anyone holding it could post a fake result or cancel: that is
+  denial of service only (decrypt fails / request dies), never
+  forgery of item bytes. Do not log or share the approve URL.
+- App/purpose are claims, not verified identity. The check code
+  plus user-initiated flow is the binding; a malicious app can
+  still ask, and the user can still say no. Consent copy says
+  Hyperpass does not know what the key is for.
+- Revocation: if the item is a signer, revoke it in Hyperpass
+  web Settings → Permissions (KEY_REMOVE) or let its TTL lapse.
+  Already-released bytes are not recalled; rotate the item in
+  the bundle to cut off future releases.
+- Rate limits: 10 requests / 5 min / IP, 3 / 5 min / requestId.
 
-```swift
-import AuthenticationServices
+Errors are `{"error": "<plain message>"}` with HTTP status.
+Poll statuses are plain: `pending`, `done`, `cancelled`,
+`expired`. Cancel in the browser posts `cancelled` and releases
+nothing.
 
-let rp = "hyperpass.castrater.xyz"
-let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(
-  relyingPartyIdentifier: rp)
-let challenge = try await fetchChallenge()          // POST above, or 32 random bytes
-let request = provider.createCredentialAssertionRequest(challenge: challenge)
-request.userVerificationPreference = .required
-if #available(iOS 18.0, macOS 15.0, *) {
-  request.prf = ASAuthorizationPublicKeyCredentialPRFAssertionInput(
-    inputValues: .init(saltInput1: Data("hypersnap-auth-prf-v1".utf8),
-                       saltInput2: nil))
-}
-// account switch / step-up: request.allowedCredentials =
-//   [ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: rawId)]
-let controller = ASAuthorizationController(authorizationRequests: [request])
-// delegate: credential.credentialID (Data), credential.userID,
-// credential.prf?.first (Data?) on iOS 18/macOS 15 assertion output
-```
+## Why relay/poll, not localhost callback
 
-PRF salt bytes are exactly UTF-8 `hypersnap-auth-prf-v1`
-(base64url `aHlwZXJzbmFwLWF1dGgtcHJmLXYx`), identical to the web
-`prf.eval.first`, so native and web derive the same secret for
-the same passkey. Verify the assertion's user-verification flag
-(authenticatorData flags byte, bit 0x04) before trusting PRF.
+A localhost listener needs the browser to reach the app:
+mixed-content and private-network-access rules block or prompt
+on that from an https page, the port can be squatted by another
+local process, and it cannot work cross-device (approve on
+phone, app on desktop). Relay/poll works everywhere the app can
+make an https request, at the cost of relay metadata above.
+Universal links / custom URL schemes can still bring the user
+back to the app after approval; they carry no payload.
 
-Then `GET /api/bundle/<base64url(credentialID)>`. Record:
+## Direct envelope unlock (paused)
 
-```json
-{ "v": 2, "credentialId": "...", "salt": "<b64url 16B>",
-  "custody": "0x...", "signerPub": "<hex Ed25519>", "fid": "4163",
-  "prfSealed": {"iv": "<b64url>", "ct": "<b64url>"},
-  "recoverySealed": {...}, "passphraseSealed": {...},
-  "passphraseKdf": {...}, "updatedAt": 1735689600000 }
-```
+An earlier design had the native app unlock the app-key
+envelope itself with passkey PRF and sign writes with a scoped
+Ed25519 device signer (KEY_ADD-authorized, relay-anchored;
+implemented server-side and still enforced for envelope
+writes). That needs the app's `TEAMID.bundleId` in the AASA
+webcredentials list. **Paused**: no team is registered, and
+decrypting the full envelope in a third-party process exposes
+every app item, not just the caller's. The handoff above is
+the native contract. Revisit direct unlock only with per-app
+envelope partitioning and a registered team the user controls.
 
-Decrypt (CryptoKit):
-
-```
-key  = HKDF-SHA256(ikm: prfOutput, salt: b64urlDecode(rec.salt),
-                   info: "hs-auth-bundle-v1", length: 32)
-plain = AES-256-GCM.open(nonce: rec.prfSealed.iv,
-                         ciphertext+tag: rec.prfSealed.ct,
-                         aad: "custody:" + rec.custody)
-bundle = JSON(plain)   // {v:2, custodyPriv:<hex>, entropy?, siteSeed?,
-                       //  directory?: {id, key:<hex 32B>}, ...}
-```
-
-Check `custodyAddress(bundle.custodyPriv) == rec.custody`
-(keccak256 of uncompressed secp256k1 pubkey, last 20 bytes) and,
-when `rec.fid` is set, that a Hypersnap node reports that custody
-for the FID. Mismatch -> `wrong_account`, wipe, stop.
-
-Fallbacks when PRF is unavailable (old OS, provider without PRF,
-`prfSealed` null): same `plain`, different key, AAD unchanged:
-
-- recovery code: `PBKDF2-HMAC-SHA256(code UTF-8, salt=rec.salt,
-  210000, 32)` opens `recoverySealed`. Code format
-  `XXXX-XXXX-XXXX-XXXX` as issued; use exactly as typed,
-  uppercased, hyphens included.
-- backup password: `PBKDF2-HMAC-SHA256(
-  "hyperpass-passphrase-v1:" + password,
-  salt = "hyperpass.castrater.xyz/passphrase-seal/v2" || 0x00 ||
-         b64urlDecode(rec.passphraseKdf.salt),
-  iterations = rec.passphraseKdf.iter (600000), 32)` opens
-  `passphraseSealed`. Legacy records without `passphraseKdf`
-  domain use salt = `rec.salt`, 210000 iterations, same prefix.
-
-After a fallback unlock, the app may offer to create a fresh
-passkey for this device (registration with PRF check-for-support)
-and reseal `prfSealed` + `PUT /api/bundle/...` custody-signed.
-That is optional; never block seal/release on it.
-
-## 2. Account list (directory)
-
-If `bundle.directory` exists: `GET /api/directory/<id>` ->
-`{version, sealed:{iv,ct}, writePub}`.
-
-```
-key = HKDF-SHA256(ikm: directory.key, salt: 16 zero bytes,
-                  info: "hyperpass-fid-directory-v1", 32)
-plain = AES-GCM.open(sealed, aad: "directory:" + id)
-entries = JSON(plain).entries  // [{fid, custody, credentialId, at}]
-```
-
-Rows are FID + custody + credentialId only. Labels (name/pfp)
-come from public Hypersnap node reads
-(`GET https://hypersnap.castrater.xyz/v1/userDataByFid?fid=<fid>`),
-never from Hyperpass. Switching account = new assertion with
-`allowedCredentials` = that row's credentialId, then bundle
-fetch/decrypt as above; refuse if decrypted custody != row
-custody (`wrong_account`). Accounts never co-unlocked with a
-migrated account are absent; that is by design, not an error.
-No directory in bundle -> single-account list (the unlocked one).
-
-## 3. App-key envelope: list, create, seal, release
-
-`GET /api/app-key-bundle/<credentialId>` ->
-`{v:1, credentialId, custody, fid, signerPub, updatedAt, envelope}`
-or `404 no_app_key_bundle` (first seal: create, below).
-Envelope is a Pako v0.1 bundle (`docs/pako.md`, reference
-`pako.js`). Decrypt steps, exact:
-
-1. Verify manifest: `core_hash`/`item_hashes` are base64url
-   SHA-256 of ciphertext bytes (empty-hash for tombstones);
-   `manifest.signature` is Ed25519 by `envelope.admin_pub` over
-   JCS(manifest without signature). JCS here: sorted keys, NFC,
-   integers only, no whitespace.
-2. Find `unlock[]` entry `kind == "passkey-prf"` with
-   `credential_id == credentialId` (fallback entries:
-   `password`/`recovery-code`, PBKDF2-HMAC-SHA256 600000 with
-   `entry.kdf.salt`, secret as typed).
-   `kek = HKDF-SHA256(ikm: prfOutput, salt: b64url(entry.salt),
-   info: "pako1-kek", 32)`.
-   `bundleKey = AES-GCM.open(kek, entry.wrapped_bundle_key,
-   aad: JCS({bundle_id, unlock_id: entry.id, kind: entry.kind}))`.
-3. Core: `coreKey = HKDF(bundleKey, b64url(envelope.bundle_salt),
-   "pako1-core")`; `core = unframe(AES-GCM.open(coreKey,
-   envelope.core_ciphertext, aad: JCS({bundle_id, owner_id:
-   "fid:<fid>", updated_at: core_ciphertext.updated_at})))`.
-   Frame: `uint32_be(len) || utf8_json || zero pad`.
-   Core holds `signers`, `consents`, `admin_key` (PKCS8 Ed25519,
-   base64url). Keep in memory only.
-4. Items: `wrapKey = HKDF(bundleKey, bundle_salt,
-   "pako1-item-wrap")`. Per item header
-   `{id, app, type, version, export_policy, tombstone,
-   updated_at, wrapped_item_key, nonce, ciphertext}`:
-   `itemKey = AES-GCM.open(wrapKey, wrapped_item_key,
-   aad: JCS({bundle_id, item_id: id}))`;
-   `body = unframe(AES-GCM.open(itemKey, header, aad: JCS({app,
-   bundle_id, export_policy, item_id: id, owner_id, tombstone,
-   type, updated_at, version})))` -> `{label, payload}`.
-   Labels exist only after this decrypt; the relay and the
-   envelope headers never carry them.
-5. List = items filtered `app == <app namespace>`,
-   `type == <item>`, not tombstone. Show label + updated_at.
-   Payload convention for opaque bytes:
-   `payload = {"bytes": "<base64url>"}`.
-
-Create (first seal, envelope 404): build a fresh envelope exactly
-as `Pako.create` in `pako.js`: random `bundle_id`
-(`bnd_` + 26-char base32 of 16 random bytes), random bundle key,
-Ed25519 admin keypair, owner `{type:"hypersnap-fid", fid,
-custody}`, owner proof = custody signature (65-byte, base64url)
-over `SHA-256(JCS({bundle_id, fid, custody, admin_pub}))`,
-one `passkey-prf` unlock entry for this credential, core
-`{signers:[], consents:[], admin_key}`, plus the sealed item.
-Then `PUT` custody-signed. Web clients do the same; whichever
-seals first, the other fetches.
-
-Seal opaque payload (existing envelope): new item header as in
-step 4 sealing direction (random item key, wrapped; frame
-`{label, payload:{bytes}}`; `export_policy:"allow"`,
-`version:1`, `updated_at` = unix seconds), append/replace by id,
-reseal core (fresh nonce, `updated_at` = now), re-sign manifest
-with admin key, `PUT` with `updatedAt` = epoch millis, custody
-signature. Result to app: `{itemId, label}`.
-
-Release to recipient: after explicit Approve in app UI:
-
-1. Re-check `expires` (epoch millis; app-supplied, 8-128 char
-   `requestId`, recipient = raw 65-byte uncompressed P-256
-   public key, base64url).
-2. Append consent `{id:"con_...", app, item_id, action:"release",
-   granted_by:"owner", granted_at, until: expires/1000,
-   revoked:false}` to core, reseal + manifest + `PUT` first, so
-   the grant is recorded before bytes move.
-3. Seal item bytes to recipient, exact web-compatible scheme:
-   ephemeral P-256 ECDH; `key = HKDF-SHA256(shared,
-   salt: requestId UTF-8, info: "hyperpass-release-app-key-v1",
-   32)`; `ciphertext = nonce(12) || AES-256-GCM(key, bytes,
-   aad: requestId UTF-8)`; result `{publicKey, ciphertext}`
-   base64url (publicKey = ephemeral raw uncompressed point).
-   Recipient reverses with its private key + same requestId.
-4. Wipe payload, bundleKey, custody. Result state `done`.
-
-Cancel at confirm -> `cancelled`, no consent write, no PUT.
-Expired request -> `expired` before unlock if possible.
-
-## What Hyperpass does not do here
-
-No account creation/registration, no profile editing, no casting,
-no site semantics, no consent UI, no assertion verification
-server-side. Those stay web SDK / app / node concerns. Native v1
-is discovery, unlock, directory, and generic app-key
-list/create/seal/release only.
+`GET /api/native/v1/config` returns the handoff contract,
+paths, and error codes. `GET
+/.well-known/apple-app-site-association` currently lists no
+apps.
