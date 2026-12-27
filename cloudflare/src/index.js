@@ -414,11 +414,12 @@ export default {
           appKeyBundle: "/api/app-key-bundle/<credentialId>",
           nativeContract: {
             handoff: {
-              kinds: ["release", "setup", "delegate", "anchor"],
+              kinds: ["release", "setup", "delegate", "anchor",
+        "anchor-renew"],
               sourceLabel: "optional device/source label on " +
                 "delegate/anchor requests; returned in meta " +
                 "and grant, display only",
-              setup: "kind=setup, mode=release|delegate|anchor; " +
+              setup: "kind=setup, mode=release|delegate|anchor|anchor-renew; " +
                 "account " +
                 "(create ID profile-first or unlock), item " +
                 "create+seal, approve, one sheet; no payload " +

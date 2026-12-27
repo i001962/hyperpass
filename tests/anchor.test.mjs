@@ -173,6 +173,62 @@ await throws("revoke record dead after two minutes",
 check("revoke record adapter-valid while live",
   !(await verifyIpnsRecord(mainName, revokeRec.record)).error);
 
+// Identity chain: never grant from a delegate; one live
+// delegate per main name, older grants superseded history.
+{
+  const otherPub = await Anchor.pubFromSeed(
+    new Uint8Array(32).fill(11));
+  const otherName = Anchor.nameFromPub(otherPub);
+  await throws("grant from delegate key refused",
+    () => Consent.createAnchorDelegation(core, {
+      issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+      app: "example-app", item: "main-key", fid: 4294967472,
+      scopes: ["publish"], until: now + 7 * 86400, now,
+      delegatePub: otherPub,
+      anchor: { name: delegateName, targetName: otherName,
+        sequence: 1, validityUntil: now + 7 * 86400 } }),
+    "bad_grant");
+  // Re-allow same main name after revoke, then replace it:
+  // first replacement is superseded, exactly one stays live.
+  const mk = (pub, name, seq, sourceLabel) =>
+    Consent.createAnchorDelegation(core, {
+      issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+      app: "example-app", item: "main-key",
+      itemId: "itm_test1234", fid: 4294967472,
+      scopes: ["publish"], until: now + 7 * 86400, now,
+      sourceLabel, delegatePub: pub,
+      anchor: { name: mainName, targetName: name, sequence: seq,
+        validityUntil: now + 7 * 86400,
+        itemId: "itm_test1234" } });
+  const again = await mk(delegatePub, delegateName, 10, "Laptop");
+  const replaced = await mk(otherPub, otherName, 11, "Phone");
+  const liveSigners = core.signers.filter(x => x.anchor &&
+    x.anchor.name === mainName && !x.revoked &&
+    !x.superseded_at);
+  check("one live delegate per main name, older superseded",
+    liveSigners.length === 1 &&
+    liveSigners[0].id === replaced.signer.id &&
+    replaced.superseded.includes(again.signer.id) &&
+    core.signers.find(x => x.id === again.signer.id)
+      .superseded_by === replaced.signer.id);
+  const againGrant = Consent.buildDelegateGrant({
+    fid: 4294967472, app: "example-app", item: "main-key",
+    signer: again.signer, consent: again.consent,
+    receipt: again.receipt, ucan: again.ucan,
+    anchor: { name: mainName, targetName: delegateName,
+      value: "/ipns/" + delegateName, sequence: 10,
+      validityUntil: now + 7 * 86400 },
+    grantedBy: "owner" });
+  await throws("superseded grant refused with core",
+    () => Consent.verifyDelegateGrant(againGrant,
+      { can: "publish", at: now, core }), "revoked");
+  await throws("superseded grant cannot renew",
+    () => Consent.renewDelegation(core, {
+      issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+      signerId: again.signer.id, until: now + 14 * 86400, now }),
+    "revoked");
+}
+
 // Open verifier: one call checks grant + signed anchor record +
 // delegate action; contributor source carries no seed.
 {
@@ -240,6 +296,40 @@ const setupAnchor = parseAppKeyFragment(frag({ ...anchorReq,
 check("setup anchor fragment parses", !!setupAnchor.req &&
   setupAnchor.req.mode === "anchor" &&
   setupAnchor.req.sequence === 7);
+
+const renewFrag = parseAppKeyFragment(frag({ ...anchorReq,
+  kind: "anchor-renew", requestId: "anchor-renew-1234" }));
+check("anchor-renew fragment parses", !!renewFrag.req &&
+  renewFrag.req.kind === "anchor-renew" &&
+  renewFrag.req.sequence === 7 &&
+  renewFrag.req.targetPub.length === 32);
+const setupRenew = parseAppKeyFragment(frag({ ...anchorReq,
+  kind: "setup", mode: "anchor-renew" }));
+check("setup anchor-renew fragment parses", !!setupRenew.req &&
+  setupRenew.req.mode === "anchor-renew" &&
+  setupRenew.req.sequence === 7);
+const relayRenew = validateHandoffRequest({
+  kind: "setup", mode: "anchor-renew",
+  app: "example-app", item: "main-key", label: "Main key",
+  sourceLabel: "Laptop", scopes: ["publish"],
+  until: now + 30 * 86400, targetName: delegateName,
+  sequence: 7, requestId: "anchor-renew-relay-1",
+  publicKey: b64urlEncode(recipientPub),
+  expires: Date.now() + 300000 });
+check("relay setup anchor-renew accepted", !relayRenew.error &&
+  relayRenew.req.mode === "anchor-renew" &&
+  relayRenew.req.targetName === delegateName,
+  JSON.stringify(relayRenew));
+const relayRenewKind = validateHandoffRequest({
+  kind: "anchor-renew", app: "example-app", item: "main-key",
+  scopes: ["publish"], until: now + 30 * 86400,
+  targetName: delegateName, sequence: 7,
+  requestId: "anchor-renew-relay-2",
+  publicKey: b64urlEncode(recipientPub),
+  expires: Date.now() + 300000 });
+check("relay anchor-renew kind accepted", !relayRenewKind.error &&
+  relayRenewKind.req.kind === "anchor-renew",
+  JSON.stringify(relayRenewKind));
 
 const relayReq = validateHandoffRequest({ kind: "anchor",
   app: "example-app", item: "main-key", label: "Main key",

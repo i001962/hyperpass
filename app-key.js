@@ -56,7 +56,8 @@ export function parseAppKeyFragment(hash) {
   } catch (e) {
     return { error: "This app-key request is damaged. Try again." };
   }
-  if (!j || j.v !== 1 || !["release", "seal", "delegate", "anchor", "setup"].includes(j.kind) ||
+  if (!j || j.v !== 1 || !["release", "seal", "delegate", "anchor",
+      "anchor-renew", "setup"].includes(j.kind) ||
       typeof j.app !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.app) ||
       typeof j.item !== "string" ||
@@ -77,19 +78,19 @@ export function parseAppKeyFragment(hash) {
     requestId: j.requestId, expires, sdkId: j.sdkId };
   if (j.kind === "setup") {
     req.mode = j.mode === undefined ? "release" : j.mode;
-    if (!["release", "delegate", "anchor"].includes(req.mode))
+    if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
       return { error: "This setup request has a bad mode. Try again." };
   }
   if (j.kind === "release" || j.kind === "delegate" ||
-      j.kind === "anchor" || j.kind === "setup") {
+      (j.kind === "anchor" || j.kind === "anchor-renew") || j.kind === "setup") {
     let pub;
     try { pub = b64urlDecode(j.publicKey); } catch (e) { pub = null; }
     if (!pub || pub.length !== 65 || pub[0] !== 0x04)
       return { error: "This app-key request has a bad recipient key. Try again." };
     req.publicKey = pub;
-    if (j.kind === "delegate" || j.kind === "anchor" ||
+    if (j.kind === "delegate" || (j.kind === "anchor" || j.kind === "anchor-renew") ||
         (j.kind === "setup" &&
-          (req.mode === "delegate" || req.mode === "anchor"))) {
+          (req.mode === "delegate" || (req.mode === "anchor" || req.mode === "anchor-renew")))) {
       if (!Array.isArray(j.scopes) || !j.scopes.length ||
           j.scopes.length > 16 ||
           j.scopes.some(x => typeof x !== "string" || !x ||
@@ -104,8 +105,8 @@ export function parseAppKeyFragment(hash) {
       req.scopes = j.scopes.slice();
       req.until = Math.floor(until / 1000);
     }
-    if (j.kind === "anchor" ||
-        (j.kind === "setup" && req.mode === "anchor")) {
+    if ((j.kind === "anchor" || j.kind === "anchor-renew") ||
+        (j.kind === "setup" && (req.mode === "anchor" || req.mode === "anchor-renew"))) {
       let tPub = null;
       if (j.targetPub !== undefined) {
         try { tPub = b64urlDecode(j.targetPub); } catch (e) {}

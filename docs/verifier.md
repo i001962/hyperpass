@@ -138,10 +138,15 @@ Rules:
 
 Request one grant per device/contributor, each with its own
 delegate key and `sourceLabel` (for example `Laptop`, `Phone`,
-or a contributor name the app supplies). Settings →
-Permissions groups them by app, shows Active / Ends soon /
-Expired / Revoke queued / Revoked plus pointer expiry, and
-renews/revokes each separately.
+or a contributor name the app supplies). For anchor grants
+the pointer names one delegate per main name, so a new grant
+for the same main name supersedes the earlier live grant into
+History; Settings → Connected apps & devices groups by main
+name + app, shows the OG main name, FID, delegate, Active /
+Ends soon / Expired / Revoke queued / Revoked / Superseded
+plus pointer expiry, and renews/revokes the current grant.
+Renew existing access with `anchor-renew` (kind or setup
+mode): the sheet shows the existing grant first.
 
 Replacing a delegate: fetch the current pointer, request a
 fresh anchor grant for the new delegate key at current + 1,

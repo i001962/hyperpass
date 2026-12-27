@@ -12,6 +12,7 @@ Connected apps & devices  (active count; app access locked when sealed)
     <App> on <device>             [Active | Ends soon | Expired | Revoke queued] [•••]
       App access | Publishing access
       <plain scopes> · until <effective date>
+      Main name k51… · FID <n> · delegate <device>  (publishing)
       Approved <date> · Last used not reported
       History · N superseded grants   (collapsed, when repeated)
       Overflow: Renew 7/30 days, technical details, destructive
@@ -38,6 +39,12 @@ Rules:
 - Repeated grants for the same app + device + scopes collapse to
   the current card; older grants are History, labeled superseded,
   and do not inflate the active count.
+- Publishing access groups by OG main name + app: one live
+  delegate per main name on one card naming the main name, FID,
+  and delegate device; every older grant for that name is
+  History on the same card. Revoking the current delegate
+  moves the main name; history revokes are core-only and never
+  move the pointer.
 - One effective expiry is shown: the earlier of grant and public-
   name validity. Mismatches are explained in overflow details.
 - Removing one device/contributor does not remove others.

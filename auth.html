@@ -212,6 +212,13 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 .accessCard{background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:16px;padding:16px;margin:16px 0}
 .accessCard h2{font-size:17px;font-weight:600;margin:0 0 6px}
 .accessCard p{margin:6px 0}
+.identityChain{background:var(--hp-surface2);border:1px solid var(--hp-border);border-radius:16px;padding:14px 16px;margin:14px 0}
+.identityChain h2{font-size:16px;font-weight:600;margin:0 0 6px}
+.identityChain p{margin:6px 0;font-size:14px;line-height:1.45}
+.identityChain .chainRow{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--hp-border)}
+.identityChain .chainRow span{flex:1;min-width:0;font-size:14px;line-height:1.4}
+.identityChain .chainRow button{width:auto;margin:0;padding:6px 11px;font-size:13px;flex:none}
+.identityChain .chainWarn{color:var(--hp-danger);font-weight:500}
 .accessBadge{display:inline-block;flex:none;white-space:nowrap;border:1px solid var(--hp-border);border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--hp-fg);background:var(--hp-surface)}
 .accessLists{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
 .accessLists h3{font-size:13px;margin:0 0 6px;color:var(--hp-fg)}
@@ -2422,7 +2429,7 @@ function askScopeConsent(app, scopes, labels, reason, locked) {
           ? "Permissions already allowed keep their current expiry. " : "") +
         (newChecks.length && !isGuestSession()
           ? "Your passkey confirms this next. " : "") +
-        "Revoke anytime in Hyperpass settings.";
+        "Remove access anytime in Hyperpass settings.";
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
@@ -3414,13 +3421,25 @@ function showStep() {
   if (stage === "stepAdopt") {
     $("authHeadline").textContent = adoptState === "done"
       ? "Done" : adoptReq && adoptReq.kind === "setup"
-      ? "Set up your " + adoptReq.label + "?"
+      ? adoptReq.mode === "anchor-renew"
+        ? adoptConsentTitle()
+        : "Set up your " + adoptReq.label + "?"
       : adoptReq && adoptReq.kind === "seal"
       ? "Save this app key?" : adoptReq &&
-        (adoptReq.kind === "delegate" || adoptReq.kind === "anchor")
+        (adoptReq.kind === "delegate" ||
+          adoptReq.kind === "anchor" ||
+          adoptReq.kind === "anchor-renew")
       ? adoptConsentTitle() : "Release this app key?";
     $("authIntro").textContent = adoptReq &&
-        adoptReq.kind === "setup"
+        (adoptReq.kind === "anchor-renew" ||
+          (adoptReq.kind === "setup" &&
+            adoptReq.mode === "anchor-renew"))
+      ? adoptAppName() +
+        (adoptReq.sourceLabel ? " on " + adoptReq.sourceLabel : "") +
+        " is asking to renew publishing access. " +
+        "Your existing access is shown below; renew it, " +
+        "remove it, or allow it again."
+      : adoptReq && adoptReq.kind === "setup"
       ? "Account first, then your " + adoptReq.label +
         ", then you approve. Nothing is released until you approve."
       : adoptReq && (adoptReq.kind === "delegate" ||
@@ -3442,9 +3461,9 @@ function showStep() {
     $("authIntro").textContent = !(session && session.fid)
       ? "First, choose the Hypersnap ID to approve with."
       : pairingReq && pairingReq.kind === "device"
-      ? "Check the code, then approve. You can revoke this anytime."
+      ? "Check the code, then approve. You can remove access anytime."
       : "Approve only if you started this sign-in. " +
-        "You can revoke this anytime.";
+        "You can remove access anytime.";
   } else if (pairingRecovery && !session) {
     $("authHeadline").textContent = "Recover your Hypersnap ID";
     $("authIntro").textContent =
@@ -6847,8 +6866,8 @@ async function pairingApproveInner() {
   $("pairingDone").style.display = "block";
   $("pairingDone").textContent = pairingReq.kind === "device"
     ? "Approved. The other device is finishing sign-in as a guest. " +
-      "You can revoke its guest pass anytime in Settings."
-    : "Approved. Returning you now. Revoke anytime in Settings.";
+      "You can remove its guest pass anytime in Settings."
+    : "Approved. Returning you now. Remove access anytime in Settings.";
   $("pairingApprove").style.display = "none";
   $("pairingDeny").style.display = "none";
   $("pairingDeviceControls").style.display = "none";
@@ -7277,6 +7296,33 @@ function delegationSource(signer) {
       ? signer.label : null) ||
     ("Key …" + String(signer.did || signer.id).slice(-6));
 }
+function shortPublicName(name) {
+  return name ? String(name).slice(0, 4) + "…" +
+    String(name).slice(-6) : "";
+}
+function delegationDate(ts) {
+  return new Date(ts * 1000).toLocaleDateString(undefined,
+    { month: "short", day: "numeric", year: "numeric" });
+}
+function signerFid(signer) {
+  const m = String(signer.resource || "")
+    .match(/^hyperpass:\/\/fid\/([^/]+)\//);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+function anchorSigners() {
+  return ((appKeyOpened && appKeyOpened.core.signers) || [])
+    .filter(x => x.app && x.anchor);
+}
+// Current grant for one main name: latest live delegate. The
+// pointer names one delegate, so older grants are history.
+function currentAnchorSigner(list) {
+  return list.slice().sort((a, b) =>
+    Number(!!a.revoked || !!a.superseded_at) -
+      Number(!!b.revoked || !!b.superseded_at) ||
+    ((b.anchor && b.anchor.sequence) || 0) -
+      ((a.anchor && a.anchor.sequence) || 0) ||
+    (b.created || 0) - (a.created || 0))[0] || null;
+}
 function isOfflineError(e) {
   return !navigator.onLine || e instanceof TypeError ||
     /failed to fetch|network|load failed|offline/i
@@ -7291,10 +7337,25 @@ async function fetchCurrentAnchor(name) {
     throw new Error("current pointer check failed");
   return { ...current, sequence: Number(current.sequence) };
 }
+async function findMainKeyItem(masterName, preferredId) {
+  const items = (appKeyOpened.items || [])
+    .filter(i => !i.tombstone)
+    .sort((x, y) => Number(y.id === preferredId) -
+      Number(x.id === preferredId));
+  for (const item of items) {
+    let seed = null;
+    try {
+      seed = await Anchor.seedFromItemBytes(appKeyItemBytes(item));
+      const name = Anchor.nameFromPub(
+        await Anchor.pubFromSeed(seed));
+      if (name === masterName) return item;
+    } catch (e) {} finally { if (seed) seed.fill(0); }
+  }
+  return null;
+}
 async function anchorResign(signer, validityUntil, opts = {}) {
   const a = signer.anchor;
-  const item = (appKeyOpened.items || []).find(
-    i => !i.tombstone && i.id === a.item_id);
+  const item = await findMainKeyItem(a.name, a.item_id);
   if (!item)
     return { ok: false, missing: true, note:
       "The sealed main key is not in your app keys, so the " +
@@ -7312,11 +7373,17 @@ async function anchorResign(signer, validityUntil, opts = {}) {
           "pointer before signing, so it never guesses the " +
           "next sequence." };
       }
-      if (opts.revoke && current.published &&
+      if (current.published &&
           current.value !== "/ipns/" + a.target_name)
-        return { ok: true, superseded: true,
-          sequence: current.sequence, note:
-          "Your main name already points at a different key." };
+        return opts.revoke
+          ? { ok: true, superseded: true,
+              sequence: current.sequence, note:
+              "Your main name already points at a different key." }
+          : { ok: false, superseded: true,
+              sequence: current.sequence, note:
+              "Your main name already points at a different " +
+              "device, so this older access cannot be renewed. " +
+              "Allow the current device again instead." };
       const sequence = Math.max(a.sequence,
         current.sequence || 0) + 1;
       const signed = await Anchor.signAnchorRecord({ seed,
@@ -7359,20 +7426,24 @@ async function resealDelegations() {
   appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
   appKeyStoreEnvelope();
 }
-async function executeRevokeDelegation(signer) {
+async function executeRevokeDelegation(signer, opts = {}) {
   const source = delegationSource(signer);
   const now = Math.floor(Date.now() / 1000);
+  // History/superseded grants never move the pointer: only the
+  // current delegate's revoke re-signs the main name.
+  const coreOnly = opts.coreOnly || !!signer.superseded_at;
   let anchorResult = { ok: true, note: "" };
-  if (signer.anchor)
+  if (signer.anchor && !coreOnly)
     anchorResult = await anchorResign(signer, now + 120,
       { revoke: true });
-  if (signer.anchor && !anchorResult.ok &&
+  if (signer.anchor && !coreOnly && !anchorResult.ok &&
       !anchorResult.missing) {
     await Consent.queueRevokeDelegation(
       appKeyOpened.core, signer.id, now);
     await resealDelegations();
     return { queued: true, source, note:
-      "Revoke queued for " + source + ". Connect to revoke " +
+      "Removal queued for " + source + ". Connect to remove " +
+      "access " +
       "now; it finishes automatically when you reconnect " +
       "with app keys open. Until then, access ends " +
       new Date(Math.min(signer.expires || Infinity,
@@ -7382,12 +7453,63 @@ async function executeRevokeDelegation(signer) {
   await Consent.revokeDelegation(appKeyOpened.core, signer.id);
   await resealDelegations();
   return { queued: false, source, note:
-    "Revoked " + source + ". Future use is stopped; copies " +
+    "Removed access for " + source + ". " +
+    (signer.anchor ? "The app can no longer publish for " +
+      "main name " + shortPublicName(signer.anchor.name) +
+      " until you allow it again. " : "") +
+    "Future use is stopped; copies " +
     "already released cannot be recalled." +
-    (signer.anchor && anchorResult.ok &&
+    (signer.anchor && !coreOnly && anchorResult.ok &&
       !anchorResult.superseded
-      ? " Your main name stops pointing at this key " +
-        "within minutes."
+      ? " Your main name " + shortPublicName(signer.anchor.name) +
+        " stops pointing at this key within minutes."
+      : anchorResult.note ? " " + anchorResult.note : "") };
+}
+// Renew one existing grant. Grant expiry and pointer validity
+// move together or not at all; offline/superseded renewals
+// change nothing and say why. Shared by Settings and consent.
+async function renewExistingDelegation(signer, days) {
+  const source = delegationSource(signer);
+  const at = Math.floor(Date.now() / 1000);
+  const until = Math.max(at, signer.expires || at) + days * 86400;
+  if (until > at + MAX_DELEGATE_SECONDS)
+    throw new Error("Access already runs close to the 30-day " +
+      "limit. Renew closer to expiry.");
+  const coreBefore = JSON.parse(JSON.stringify(appKeyOpened.core));
+  let anchorResult = { ok: true, note: "" };
+  try {
+    if (signer.anchor) {
+      anchorResult = await anchorResign(signer, until);
+      if (!anchorResult.ok && !anchorResult.missing) {
+        appKeyOpened.core = coreBefore;
+        throw new Error(anchorResult.note ||
+          "Connect to renew now. Nothing changed; grant and " +
+          "pointer still end " + delegationDate(signer.expires) +
+          ".");
+      }
+    }
+    await Consent.renewDelegation(appKeyOpened.core, {
+      issuerPrivPkcs8: appKeyOpened.adminPriv,
+      issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+      signerId: signer.id, until });
+    await resealDelegations();
+  } catch (e) {
+    appKeyOpened.core = coreBefore;
+    if (signer.anchor && anchorResult.ok && !anchorResult.missing) {
+      const restored = appKeyOpened.core.signers
+        .find(x => x.id === signer.id);
+      await anchorResign(restored,
+        signer.anchor.validity_until).catch(() => null);
+      appKeyOpened.core = coreBefore;
+    }
+    throw e;
+  }
+  return { until, source, note: "Renewed " + source + " for " +
+    days + " more days, until " + delegationDate(until) + "." +
+    (signer.anchor && anchorResult.ok
+      ? " Your main name " + shortPublicName(signer.anchor.name) +
+        " keeps pointing at this key until " +
+        delegationDate(until) + "."
       : anchorResult.note ? " " + anchorResult.note : "") };
 }
 let queuedRevokeRunning = false;
@@ -7395,7 +7517,8 @@ async function processQueuedRevokes() {
   if (queuedRevokeRunning || !appKeyOpened ||
       !navigator.onLine) return [];
   const queued = (appKeyOpened.core.signers || [])
-    .filter(s => s.app && s.revoke_queued_at && !s.revoked);
+    .filter(s => s.app && s.revoke_queued_at && !s.revoked &&
+      !s.superseded_at);
   if (!queued.length) return [];
   queuedRevokeRunning = true;
   const done = [];
@@ -7429,7 +7552,7 @@ function renderDelegations() {
       Number(!!a.revoked) - Number(!!b.revoked) ||
       (a.expires || 0) - (b.expires || 0));
   connectedAppActive = signers.filter(s => !s.revoked &&
-    !s.revoke_queued_at &&
+    !s.superseded_at && !s.revoke_queued_at &&
     (!s.expires || s.expires > Math.floor(Date.now() / 1000))).length;
   updateConnectedCount();
   const unlockBtn = $("settingsDelegations");
@@ -7445,17 +7568,17 @@ function renderDelegations() {
   }
   const now = Math.floor(Date.now() / 1000);
   const active = signers.filter(s => !s.revoked &&
-    !s.revoke_queued_at &&
+    !s.superseded_at && !s.revoke_queued_at &&
     (!s.expires || s.expires > now)).length;
   const queuedCount = signers.filter(s =>
-    s.revoke_queued_at && !s.revoked).length;
+    s.revoke_queued_at && !s.revoked && !s.superseded_at).length;
   note.textContent = active + " connected app" +
     (active === 1 ? "" : "s") + " active" +
-    (queuedCount ? ", " + queuedCount + " revoke queued" : "") +
+    (queuedCount ? ", " + queuedCount + " removal queued" : "") +
     ". Each device or contributor is separate; removing one " +
     "does not remove the others." +
     (queuedCount && !navigator.onLine
-      ? " Connect to revoke now." : "");
+      ? " Connect to remove access now." : "");
   const dateWords = ts => new Date(ts * 1000)
     .toLocaleDateString(undefined,
       { month: "short", day: "numeric", year: "numeric" });
@@ -7465,33 +7588,38 @@ function renderDelegations() {
       : w[0].toUpperCase() + w.slice(1)).join(" ");
   const groups = new Map();
   for (const signer of signers) {
-    const key = [signer.app, delegationSource(signer),
-      (signer.scope || []).join(","),
-      signer.anchor ? signer.anchor.name : signer.resource || ""]
-      .join("|");
+    // Publishing access groups by the OG main name: one live
+    // delegate per main name, every older grant is History on
+    // that same card, whatever device label it carried.
+    const key = signer.anchor
+      ? "anchor|" + signer.anchor.name + "|" + signer.app
+      : [signer.app, delegationSource(signer),
+          (signer.scope || []).join(","),
+          signer.resource || ""].join("|");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(signer);
   }
   const currentSigners = [...groups.values()].map(list =>
-    list.slice().sort((a, b) =>
-      Number(!!a.revoked) - Number(!!b.revoked) ||
-      ((b.anchor && b.anchor.sequence) || 0) -
-        ((a.anchor && a.anchor.sequence) || 0) ||
+    list[0].anchor ? currentAnchorSigner(list)
+    : list.slice().sort((a, b) =>
+      Number(!!a.revoked || !!a.superseded_at) -
+        Number(!!b.revoked || !!b.superseded_at) ||
       (b.created || 0) - (a.created || 0) ||
       (b.expires || 0) - (a.expires || 0))[0]);
   const supersededCount = signers.length - currentSigners.length;
   connectedAppActive = currentSigners.filter(s => !s.revoked &&
-    !s.revoke_queued_at && (!s.expires || s.expires > now) &&
+    !s.superseded_at && !s.revoke_queued_at &&
+    (!s.expires || s.expires > now) &&
     !(s.anchor && s.anchor.validity_until <= now)).length;
   updateConnectedCount();
   note.textContent = connectedAppActive + " connected app" +
     (connectedAppActive === 1 ? "" : "s") + " active" +
-    (queuedCount ? ", " + queuedCount + " revoke queued" : "") +
+    (queuedCount ? ", " + queuedCount + " removal queued" : "") +
     (supersededCount ? ". " + supersededCount +
       " older grant" + (supersededCount === 1 ? " is" : "s are") +
       " superseded and collapsed under History." : ".") +
     (queuedCount && !navigator.onLine
-      ? " Connect to revoke now." : "");
+      ? " Connect to remove access now." : "");
   for (const signer of currentSigners) {
     const history = [...groups.values()].find(list =>
       list.includes(signer)).filter(x => x !== signer);
@@ -7500,9 +7628,11 @@ function renderDelegations() {
       signer.anchor.validity_until <= now;
     const renewBy = Math.min(signer.expires || Infinity,
       signer.anchor ? signer.anchor.validity_until : Infinity);
-    const queued = !!signer.revoke_queued_at && !signer.revoked;
-    const state = signer.revoked ? "Revoked"
-      : queued ? "Revoke queued"
+    const queued = !!signer.revoke_queued_at && !signer.revoked &&
+      !signer.superseded_at;
+    const state = signer.revoked ? "Removed"
+      : signer.superseded_at ? "Superseded"
+      : queued ? "Removal queued"
       : expired || pointerExpired ? "Expired"
       : renewBy - now <= 7 * 86400 ? "Ends soon" : "Active";
     const source = delegationSource(signer);
@@ -7513,13 +7643,19 @@ function renderDelegations() {
       signer.anchor ? signer.anchor.validity_until : Infinity);
     const scopeText = (signer.scope || []).map(delegateScopeWords)
       .join(", ") || "Use this app";
+    const fid = signerFid(signer);
     const meta = [scopeText + " · until " +
       (Number.isFinite(effectiveUntil)
-        ? dateWords(effectiveUntil) : "no expiry"),
-      (signer.created ? "Approved " + dateWords(signer.created) +
-        " · " : "") + "Last used not reported"];
+        ? dateWords(effectiveUntil) : "no expiry")];
+    if (signer.anchor) meta.push(
+      "Main name " + shortPublicName(signer.anchor.name) +
+      (fid ? " · FID " + fid : "") +
+      " · delegate " + source);
+    meta.push((signer.created
+      ? "Approved " + dateWords(signer.created) + " · " : "") +
+      "Last used not reported");
     if (queued) meta.push(
-      "Connect to revoke now; queued revoke finishes after reconnect");
+      "Connect to remove access now; queued removal finishes after reconnect");
     const mismatch = signer.anchor && signer.expires &&
       Math.abs(signer.expires - signer.anchor.validity_until) > 86400;
     const row = connectedCard({
@@ -7529,6 +7665,8 @@ function renderDelegations() {
       active: state === "Active" || state === "Ends soon",
       meta,
       fine: signer.app + " · " + source +
+        (signer.anchor ? " · Main name " + signer.anchor.name +
+          " · delegate name " + signer.anchor.target_name : "") +
         (mismatch ? " · Grant ends " + dateWords(signer.expires) +
           "; public name until " +
           dateWords(signer.anchor.validity_until) +
@@ -7548,7 +7686,9 @@ function renderDelegations() {
         const line = document.createElement("div");
         line.className = "connectedHistoryRow";
         const text = document.createElement("span");
-        text.textContent = (oldSigner.revoked ? "Revoked" :
+        text.textContent = delegationSource(oldSigner) + " · " +
+          (oldSigner.revoked ? "Removed" :
+          oldSigner.superseded_at ? "Superseded" :
           oldSigner.expires && oldSigner.expires <= now
             ? "Expired" : "Superseded") + " · until " +
           (oldSigner.expires ? dateWords(oldSigner.expires)
@@ -7556,13 +7696,14 @@ function renderDelegations() {
           (oldSigner.created ? " · approved " +
             dateWords(oldSigner.created) : "");
         line.appendChild(text);
-        if (!oldSigner.revoked) {
+        if (!oldSigner.revoked && !oldSigner.superseded_at) {
           const kill = document.createElement("button");
-          kill.className = "secondary"; kill.textContent = "Revoke";
+          kill.className = "secondary"; kill.textContent = "Remove";
           kill.onclick = async () => {
             kill.disabled = true;
             try {
-              const result = await executeRevokeDelegation(oldSigner);
+              const result = await executeRevokeDelegation(
+                oldSigner, { coreOnly: true });
               renderDelegations(); note.textContent = result.note;
             } catch (e) { note.textContent = e.message; }
           };
@@ -7572,18 +7713,18 @@ function renderDelegations() {
       }
       row.appendChild(hist);
     }
-    if (!signer.revoked) {
+    if (!signer.revoked && !signer.superseded_at) {
       const revoke = document.createElement("button");
       revoke.className = "destructive";
       revoke.textContent = queued
-        ? navigator.onLine ? "Revoke now"
-          : "Connect to revoke now"
+        ? navigator.onLine ? "Remove access now"
+          : "Connect to remove access now"
         : signer.anchor && !navigator.onLine
-          ? "Connect to revoke now" : "Revoke " + source;
+          ? "Connect to remove access now" : "Remove access";
       revoke.onclick = async () => {
         if (queued && !navigator.onLine) {
           note.textContent = "You're offline. Connect to " +
-            "revoke " + source + " now. The queued revoke " +
+            "remove access for " + source + " now. The queued removal " +
             "finishes automatically after reconnect with " +
             "app keys open.";
           return;
@@ -7592,27 +7733,32 @@ function renderDelegations() {
           revoke.dataset.confirm = "1";
           revoke.textContent = signer.anchor &&
             !navigator.onLine
-            ? "Queue revoke " + source
-            : "Confirm revoke " + source;
+            ? "Queue removal"
+            : "Confirm remove";
           note.textContent = signer.anchor &&
             !navigator.onLine
             ? "You're offline, so the pointer cannot move " +
-              "yet. Queue the revoke and it finishes after " +
-              "reconnect. Connect to revoke now."
+              "yet. Queue the removal and it finishes after " +
+              "reconnect. Connect to remove access now."
             : "Removing stops future use by " + source +
+              (signer.anchor ? " for main name " +
+                shortPublicName(signer.anchor.name) +
+                ". The app will be blocked from publishing " +
+                "for this name until you allow it again" : "") +
               (history.some(x => !x.revoked)
                 ? ", including older superseded grants" : "") +
               ". Other devices or contributors keep their " +
-              "access. Tap Confirm revoke to finish.";
+              "access. Tap Confirm remove to finish.";
           return;
         }
         try {
           revoke.disabled = true;
           const targets = [signer, ...history.filter(x =>
-            !x.revoked)];
+            !x.revoked && !x.superseded_at)];
           let result = null;
           for (const target of targets)
-            result = await executeRevokeDelegation(target);
+            result = await executeRevokeDelegation(target,
+              { coreOnly: target !== signer });
           renderDelegations();
           note.textContent = targets.length > 1 && !result.queued
             ? "Removed " + targets.length + " grants for " +
@@ -7632,61 +7778,13 @@ function renderDelegations() {
           renew.textContent = "Renew " + days + " days";
           renew.onclick = async () => {
             try {
-              const at = Math.floor(Date.now() / 1000);
-              const until = Math.max(at, signer.expires || at) +
-                days * 86400;
-              if (until > at + MAX_DELEGATE_SECONDS) {
-                note.textContent = "Access already runs close " +
-                  "to the 30-day limit. Renew closer to expiry.";
-                return;
-              }
-              // Grant expiry and pointer validity move together
-              // or not at all. Snapshot core; if either side
-              // fails after the pointer moved, sign it back to
-              // the old validity and restore the old grant.
-              const coreBefore = JSON.parse(JSON.stringify(
-                appKeyOpened.core));
-              let anchorResult = { ok: true, note: "" };
-              try {
-                if (signer.anchor) {
-                  anchorResult = await anchorResign(signer, until);
-                  if (!anchorResult.ok && !anchorResult.missing) {
-                    appKeyOpened.core = coreBefore;
-                    note.textContent = "Connect to renew now. " +
-                      "Nothing changed; grant and pointer still " +
-                      "end " + dateWords(signer.expires) + ".";
-                    return;
-                  }
-                }
-                await Consent.renewDelegation(appKeyOpened.core, {
-                  issuerPrivPkcs8: appKeyOpened.adminPriv,
-                  issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
-                  signerId: signer.id, until });
-                await resealDelegations();
-              } catch (e) {
-                appKeyOpened.core = coreBefore;
-                if (signer.anchor && anchorResult.ok &&
-                    !anchorResult.missing) {
-                  const restored = appKeyOpened.core.signers
-                    .find(x => x.id === signer.id);
-                  await anchorResign(restored,
-                    signer.anchor.validity_until).catch(() => null);
-                  appKeyOpened.core = coreBefore;
-                }
-                throw new Error("Renewal did not finish, so " +
-                  "grant and pointer still end " +
-                  dateWords(signer.expires) + ". " +
-                  String(e.message || e));
-              }
+              renew.disabled = true;
+              const result = await renewExistingDelegation(
+                signer, days);
               renderDelegations();
-              note.textContent = "Renewed " + source + " for " +
-                days + " more days, until " + dateWords(until) +
-                "." + (signer.anchor && anchorResult.ok
-                  ? " Your main name keeps pointing at this key " +
-                    "until " + dateWords(until) + "."
-                  : anchorResult.note
-                    ? " " + anchorResult.note : "");
-            } catch (e) { note.textContent = e.message; }
+              note.textContent = result.note;
+            } catch (e) { note.textContent = e.message;
+              renew.disabled = false; }
           };
           row._actions.appendChild(renew);
         }
@@ -8159,6 +8257,7 @@ async function appKeyOpenEnvelope(password) {
     }
   } finally { if (prf) prf.fill(0); }
   appKeyRefreshItems();
+  await appKeyIdentifyItems();
 }
 function appKeyRefreshItems() {
   if (adoptReq && adoptReq.kind === "setup" &&
@@ -8171,6 +8270,67 @@ function appKeyRefreshItems() {
     !i.tombstone && i.app === adoptReq.app && i.type === adoptReq.item);
   if (!appKeyItems.some(i => i.id === appKeySelectedId))
     appKeySelectedId = appKeyItems.length ? appKeyItems[0].id : null;
+}
+// Identity chain for anchor requests: derive each candidate
+// item's public name in memory (seed zeroed) so the sheet can
+// tell the OG main key from a delegate key sealed under the
+// same app/item. A delegate item must never be granted from:
+// revoking that grant could never move the main name.
+async function appKeyIdentifyItems() {
+  if (!adoptReq || !appKeyOpened || !isAnchorReq()) return;
+  adoptReq.itemNames = adoptReq.itemNames || {};
+  for (const item of appKeyItems || []) {
+    if (item.id in adoptReq.itemNames) continue;
+    let seed = null, name = null;
+    try {
+      seed = await Anchor.seedFromItemBytes(appKeyItemBytes(item));
+      name = Anchor.nameFromPub(await Anchor.pubFromSeed(seed));
+    } catch (e) { name = null; }
+    finally { if (seed) seed.fill(0); }
+    adoptReq.itemNames[item.id] = name;
+  }
+  const grants = anchorSigners();
+  const masterNames = new Set(grants.map(x => x.anchor.name));
+  const delegateNames = new Set(grants
+    .map(x => x.anchor.target_name)
+    .filter(n => !masterNames.has(n)));
+  const candidates = (appKeyItems || []).filter(i => {
+    const n = adoptReq.itemNames[i.id];
+    return n && !delegateNames.has(n);
+  });
+  if (!candidates.length) return;
+  if (adoptReq.explicitItemId &&
+      candidates.some(i => i.id === adoptReq.explicitItemId)) {
+    appKeySelectedId = adoptReq.explicitItemId; return;
+  }
+  const selectedName = adoptReq.itemNames[appKeySelectedId];
+  if (selectedName && !delegateNames.has(selectedName) &&
+      masterNames.has(selectedName)) return;
+  const latest = currentAnchorSigner(grants.filter(x =>
+    x.app === adoptReq.app));
+  const preferred =
+    candidates.find(i => latest &&
+      i.id === latest.anchor.item_id) ||
+    candidates.find(i =>
+      masterNames.has(adoptReq.itemNames[i.id])) ||
+    candidates.find(i => i.id === appKeySelectedId) ||
+    candidates[0];
+  appKeySelectedId = preferred.id;
+}
+function selectedAnchorIdentity() {
+  const item = (appKeyItems || [])
+    .find(i => i.id === appKeySelectedId) || null;
+  const names = (adoptReq && adoptReq.itemNames) || {};
+  const name = item ? names[item.id] : null;
+  const grants = anchorSigners();
+  const masterNames = new Set(grants.map(x => x.anchor.name));
+  const isDelegate = !!name && !masterNames.has(name) &&
+    grants.some(x => x.anchor.target_name === name);
+  return { item, name: name || null, identified: !!item &&
+      item.id in names,
+    isDelegate, invalid: !!item && item.id in names && !name,
+    grants: name ? grants.filter(x => x.anchor.name === name)
+      : [] };
 }
 function appKeyStoreEnvelope() {
   const rec = load();
@@ -8193,6 +8353,8 @@ async function appKeyAddItem(bytes, label) {
   appKeyStoreEnvelope();
   appKeyRefreshItems();
   appKeySelectedId = item.id;
+  adoptReq.explicitItemId = item.id;
+  await appKeyIdentifyItems();
   return item;
 }
 function appKeyItemBytes(item) {
@@ -8224,6 +8386,8 @@ function adoptAppName() {
     : w[0].toUpperCase() + w.slice(1)).join(" ") || app;
 }
 function adoptConsentTitle() {
+  if (isAnchorRenewReq())
+    return "Renew " + adoptAppName() + " publishing access?";
   const scopes = (adoptReq && adoptReq.scopes) || [];
   const verb = scopes.length === 1 &&
       /^(publish|post|post\.publish|cast\.publish)$/.test(scopes[0])
@@ -8231,15 +8395,23 @@ function adoptConsentTitle() {
   return verb ? "Allow " + adoptAppName() + " to " + verb + "?"
     : "Allow " + adoptAppName() + " access?";
 }
+function isAnchorRenewReq() {
+  return adoptReq && (adoptReq.kind === "anchor-renew" ||
+    (adoptReq.kind === "setup" &&
+      adoptReq.mode === "anchor-renew"));
+}
 function isAnchorReq() {
   return adoptReq && (adoptReq.kind === "anchor" ||
-    (adoptReq.kind === "setup" && adoptReq.mode === "anchor"));
+    adoptReq.kind === "anchor-renew" ||
+    (adoptReq.kind === "setup" &&
+      (adoptReq.mode === "anchor" ||
+       adoptReq.mode === "anchor-renew")));
 }
 function isScopedReq() {
   return adoptReq && (adoptReq.kind === "delegate" ||
-    adoptReq.kind === "anchor" ||
+    isAnchorReq() ||
     (adoptReq.kind === "setup" &&
-      (adoptReq.mode === "delegate" || adoptReq.mode === "anchor")));
+      adoptReq.mode === "delegate"));
 }
 const MAX_DELEGATE_SECONDS = 30 * 86400;
 function delegateGrant() {
@@ -8288,6 +8460,18 @@ async function appKeyApprove() {
         throw new Error("That permission already expired. Try again from the app.");
       const item = appKeyItems.find(i => i.id === appKeySelectedId);
       if (!item) throw new Error("Choose your main key first, or seal one.");
+      await appKeyIdentifyItems();
+      const identity = selectedAnchorIdentity();
+      if (identity.isDelegate)
+        throw new Error("That is a delegate key, not your main " +
+          "key. Choose the main key for " +
+          shortPublicName((anchorSigners().find(x =>
+            x.anchor.target_name === identity.name) || {})
+            .anchor?.name || identity.name) +
+          " so you can renew or revoke access later.");
+      if (identity.invalid)
+        throw new Error("That sealed item is not a main key. " +
+          "Choose your main key, or seal one.");
       const targetPub = adoptReq.targetPub ||
         Anchor.pubFromName(adoptReq.targetName);
       if (!targetPub)
@@ -8455,8 +8639,10 @@ function appKeyAccountText() {
     return (adoptReq.wallet.displayName || "your Hypersnap ID") +
       " · FID " + adoptReq.wallet.fid;
   const a = appKeyAccount();
-  if (!a) return "your Hypersnap ID";
-  return accountName(a) + (a.fid ? " · FID " + a.fid : "");
+  const fid = (a && a.fid) || (session && session.fid) || null;
+  if (!a) return "your Hypersnap ID" +
+    (fid ? " · FID " + fid : "");
+  return accountName(a) + (fid ? " · FID " + fid : "");
 }
 function appKeyOtherItems() {
   return (appKeyOpened ? appKeyOpened.items : []).filter(i =>
@@ -8530,13 +8716,16 @@ function appKeySetupStepIndex() {
   if (!unlocked) return 0;
   if (!appKeyOpened) return 1;
   if (adoptReq.mode === "delegate") return 2;
-  if (adoptReq.mode === "anchor")
+  if (adoptReq.mode === "anchor" ||
+      adoptReq.mode === "anchor-renew")
     return appKeyItems && appKeyItems.length ? 2 : 1;
   return appKeyItems && appKeyItems.length ? 2 : 1;
 }
 function renderSetupSteps() {
   const ol = $("adoptSteps");
-  if (!adoptReq || adoptReq.kind !== "setup" || adoptError) {
+  if (!adoptReq || adoptReq.kind !== "setup" || adoptError ||
+      (adoptReq.mode === "anchor-renew" &&
+        appKeyOpened && appKeyItems && appKeyItems.length)) {
     ol.style.display = "none"; ol.innerHTML = ""; return;
   }
   const at = appKeySetupStepIndex();
@@ -8769,6 +8958,181 @@ async function walletApproveGrant() {
   }
   showStep();
 }
+
+// Consent identity chain: OG account + main name first, then
+// what that name already delegated, with renew/revoke for the
+// existing grant in this same sheet. Allow never grants from
+// a delegate key.
+function renderAnchorIdentity(extra) {
+  if (!isAnchorReq() || !appKeyOpened) return null;
+  if ((appKeyItems || []).some(i =>
+      !(adoptReq.itemNames && i.id in adoptReq.itemNames)) &&
+      !adoptReq.identifying) {
+    adoptReq.identifying = true;
+    appKeyIdentifyItems().then(() => {
+      adoptReq.identifying = false; renderAdopt();
+    }).catch(() => { adoptReq.identifying = false; });
+  }
+  const identity = selectedAnchorIdentity();
+  const card = document.createElement("div");
+  card.className = "identityChain"; card.id = "anchorIdentity";
+  const h = document.createElement("h2");
+  h.textContent = "Your main name"; card.appendChild(h);
+  const line = (text, cls) => {
+    const el = document.createElement("p");
+    if (cls) el.className = cls;
+    el.textContent = text; card.appendChild(el); return el;
+  };
+  const all = anchorSigners();
+  let groups;
+  if (identity.isDelegate) {
+    const og = all.filter(x =>
+      x.anchor.target_name === identity.name);
+    line("That sealed item is a delegate key for main name " +
+      shortPublicName(og.length ? og[0].anchor.name : "") +
+      ", not the main key. Choose the main key below. " +
+      "Granting from a delegate would strand the main name: " +
+      "revoking could never move it.", "chainWarn");
+    groups = [og];
+  } else if (identity.invalid) {
+    line("That sealed item is not a main key. Choose your " +
+      "main key below, or seal one.", "chainWarn");
+    groups = [];
+  } else if (identity.name) {
+    line(appKeyAccountText() + " · Main name " +
+      shortPublicName(identity.name) +
+      (identity.item && identity.item.label
+        ? " · " + identity.item.label : ""));
+    line("This name stays yours. " + adoptAppName() +
+      " gets replaceable publishing access for it; your main " +
+      "key never leaves Hyperpass.");
+    groups = [identity.grants];
+  } else if (identity.item) {
+    line("Checking which sealed key is your main key…");
+    groups = [];
+  } else {
+    line(appKeyAccountText() +
+      ". No sealed main key for this request yet.");
+    const byMaster = new Map();
+    for (const g of all) {
+      if (!byMaster.has(g.anchor.name))
+        byMaster.set(g.anchor.name, []);
+      byMaster.get(g.anchor.name).push(g);
+    }
+    groups = [...byMaster.values()];
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const targetName = adoptReq.targetName ||
+    (adoptReq.targetPub ? Anchor.nameFromPub(adoptReq.targetPub)
+      : null);
+  for (const grants of groups) {
+    if (!grants.length) {
+      line(isAnchorRenewReq()
+        ? "No existing access to renew for this name yet. " +
+          "Allow below creates it for the same main name."
+        : "No device can publish for this name yet.");
+      continue;
+    }
+    const current = currentAnchorSigner(grants);
+    const history = grants.filter(x => x !== current);
+    const head = document.createElement("p");
+    const b = document.createElement("b");
+    b.textContent = "Already allowed for main name " +
+      shortPublicName(current.anchor.name);
+    head.appendChild(b); card.appendChild(head);
+    const effective = Math.min(current.expires || Infinity,
+      current.anchor.validity_until);
+    const state = current.revoked ? "Removed"
+      : current.superseded_at ? "Superseded"
+      : current.revoke_queued_at ? "Removal queued"
+      : effective <= now ? "Expired" : "Active";
+    const row = document.createElement("div");
+    row.className = "chainRow";
+    const text = document.createElement("span");
+    text.textContent = delegationSource(current) + " · " +
+      (current.scope || []).map(delegateScopeWords).join(", ") +
+      " · until " + delegationDate(effective) + " · " + state;
+    row.appendChild(text);
+    if (!current.revoked && !current.superseded_at) {
+      if (Math.max(now, current.expires || now) + 7 * 86400 <=
+          now + MAX_DELEGATE_SECONDS) {
+        const renew = document.createElement("button");
+        renew.className = "secondary";
+        renew.textContent = "Renew 7 days";
+        renew.onclick = async () => {
+          renew.disabled = true;
+          try {
+            const r = await renewExistingDelegation(current, 7);
+            adoptNoteText = r.note;
+          } catch (e) { adoptNoteText = e.message; }
+          renderAdopt();
+        };
+        row.appendChild(renew);
+      }
+      const revoke = document.createElement("button");
+      revoke.className = "destructive";
+      revoke.textContent = current.revoke_queued_at &&
+          !navigator.onLine ? "Connect to remove access now"
+        : "Remove access";
+      revoke.onclick = async () => {
+        if (revoke.dataset.confirm !== "1") {
+          revoke.dataset.confirm = "1";
+          revoke.textContent = "Confirm remove";
+          adoptNoteText = "Removing stops " +
+            delegationSource(current) + " publishing for main " +
+            "name " + shortPublicName(current.anchor.name) +
+            ". The app will be blocked from publishing for " +
+            "this name until you allow it again. " +
+            "Tap Confirm remove to finish.";
+          const note = $("adoptNote");
+          if (note) note.textContent = adoptNoteText;
+          return;
+        }
+        revoke.disabled = true;
+        try {
+          let r = await executeRevokeDelegation(current);
+          for (const old of history.filter(x =>
+              !x.revoked && !x.superseded_at))
+            await executeRevokeDelegation(old, { coreOnly: true });
+          adoptNoteText = r.note;
+        } catch (e) { adoptNoteText = e.message; }
+        renderAdopt();
+      };
+      row.appendChild(revoke);
+    }
+    card.appendChild(row);
+    if (targetName && current.anchor.target_name === targetName &&
+        state === "Active")
+      line("This device is already allowed until " +
+        delegationDate(effective) + ". Renew or remove it " +
+        "above, or tap " +
+        (isAnchorRenewReq() ? "Renew access" : "Allow") +
+        " to replace that grant with the duration below.");
+    if (history.length) {
+      const hist = document.createElement("details");
+      hist.className = "connectedHistory";
+      const sum = document.createElement("summary");
+      sum.textContent = "History · " + history.length +
+        " older grant" + (history.length === 1 ? "" : "s");
+      hist.appendChild(sum);
+      for (const old of history) {
+        const r = document.createElement("div");
+        r.className = "connectedHistoryRow";
+        const t = document.createElement("span");
+        t.textContent = delegationSource(old) + " · " +
+          (old.revoked ? "Removed" : old.superseded_at
+            ? "Superseded" : old.expires && old.expires <= now
+            ? "Expired" : "Superseded") + " · until " +
+          (old.expires ? delegationDate(old.expires)
+            : "no expiry");
+        r.appendChild(t); hist.appendChild(r);
+      }
+      card.appendChild(hist);
+    }
+  }
+  extra.appendChild(card);
+  return identity;
+}
 function renderAdopt() {
   const body = $("adoptBody"), box = $("adoptAccounts"),
     site = $("appKeyDetail"), primary = $("adoptPrimary"),
@@ -8793,7 +9157,9 @@ function renderAdopt() {
   }
   if (adoptState === "done") {
     body.textContent = isAnchorReq()
-      ? adoptAppName() + " can publish until " +
+      ? adoptAppName() + (isAnchorRenewReq()
+          ? " publishing access renewed until "
+          : " can publish until ") +
         new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
           .toLocaleDateString(undefined,
             { month: "short", day: "numeric", year: "numeric" }) +
@@ -8912,7 +9278,9 @@ function renderAdopt() {
     const nm = document.createElement("span"); nm.className = "acctName";
     nm.textContent = accountName(a);
     const fd = document.createElement("span"); fd.className = "acctFid";
-    fd.textContent = a.fid ? "FID " + a.fid : "Not registered yet";
+    const rowFid = a.fid || (session && session.custody === a.custody
+      ? session.fid : null);
+    fd.textContent = rowFid ? "FID " + rowFid : "Not registered yet";
     meta.append(nm, fd);
     const chev = document.createElement("span");
     chev.className = "acctChevron"; chev.textContent = "›";
@@ -9064,7 +9432,12 @@ function renderAdopt() {
       (isAnchorReq() && appKeyItems.length)) {
     site.textContent = adoptReq.wallet
       ? "Your wallet will sign this permission once."
-      : "Nothing is shared until you tap Allow.";
+      : isAnchorRenewReq()
+        ? "Nothing changes until you tap Renew access, " +
+          "Remove access, or Allow."
+        : "Nothing is shared until you tap Allow.";
+    const anchorIdentity = isAnchorReq()
+      ? renderAnchorIdentity(extra) : null;
     if (isAnchorReq() && appKeyItems.length > 1) {
       appKeyItems.forEach(item => {
         const b = document.createElement("button");
@@ -9077,11 +9450,63 @@ function renderAdopt() {
         nm.textContent = item.label || adoptReq.item;
         const fd = document.createElement("span");
         fd.className = "acctFid";
-        fd.textContent = adoptReq.app + " / " + adoptReq.item;
+        const itemName = adoptReq.itemNames &&
+          adoptReq.itemNames[item.id];
+        const itemIsDelegate = itemName && anchorSigners()
+          .some(x => x.anchor.target_name === itemName &&
+            x.anchor.name !== itemName);
+        fd.textContent = itemName
+          ? (itemIsDelegate ? "Delegate key · " : "Main name ") +
+            shortPublicName(itemName)
+          : adoptReq.itemNames && item.id in adoptReq.itemNames
+            ? "Not a main key" : "Checking key…";
         meta.append(nm, fd); b.appendChild(meta);
-        b.onclick = () => { appKeySelectedId = item.id; renderAdopt(); };
+        b.onclick = () => { appKeySelectedId = item.id;
+          adoptReq.explicitItemId = item.id; renderAdopt(); };
         extra.appendChild(b);
       });
+    }
+    if (isAnchorReq() && anchorIdentity &&
+        (anchorIdentity.isDelegate || anchorIdentity.invalid)) {
+      // No usable main key selected: seal the real main key
+      // here instead of granting from the delegate.
+      const sealBox = document.createElement("details");
+      sealBox.open = true;
+      const sealSum = document.createElement("summary");
+      sealSum.textContent = "Seal your main key instead";
+      sealBox.appendChild(sealSum);
+      for (const other of appKeyOtherItems()) {
+        const b = document.createElement("button");
+        b.className = "acctRow secondary";
+        b.textContent = "Copy " + (other.label || other.type) +
+          " (" + other.app + " / " + other.type + ")";
+        b.onclick = () => appKeyCopyExisting(other);
+        sealBox.appendChild(b);
+      }
+      const pasteText = document.createElement("textarea");
+      pasteText.rows = 4; pasteText.autocomplete = "off";
+      pasteText.setAttribute("autocapitalize", "none");
+      pasteText.spellcheck = false;
+      pasteText.placeholder = "Paste your main key file " +
+        "contents here, on Hyperpass only. It is sealed on " +
+        "this device and never shown again.";
+      const pasteBtn = document.createElement("button");
+      pasteBtn.className = "secondary";
+      pasteBtn.textContent = "Seal pasted main key";
+      pasteBtn.onclick = async () => {
+        const text = pasteText.value;
+        if (!text) { adoptNoteText = "Paste your main key first.";
+          renderAdopt(); return; }
+        pasteText.value = "";
+        await appKeySealCopy(A.enc.encode(text), adoptReq.label,
+          "Main key sealed. Check the main name above, then Allow.");
+      };
+      const createBtn = document.createElement("button");
+      createBtn.className = "secondary";
+      createBtn.textContent = "Create a new main key instead";
+      createBtn.onclick = appKeyCreate;
+      sealBox.append(pasteText, pasteBtn, createBtn);
+      extra.appendChild(sealBox);
     }
     const grant = delegateGrant();
     const scopeFs = document.createElement("fieldset");
@@ -9144,9 +9569,20 @@ function renderAdopt() {
         "ends or you remove it. Your full key is never released.";
       how.append(sum, detail); extra.appendChild(how);
     }
+    const anchorBlocked = isAnchorReq() && anchorIdentity &&
+      (anchorIdentity.isDelegate || anchorIdentity.invalid ||
+       !anchorIdentity.identified);
+    const renewExisting = isAnchorRenewReq() && anchorIdentity &&
+      anchorIdentity.grants.some(x => !x.revoked &&
+        !x.superseded_at && x.expires > Date.now() / 1000);
     primary.textContent = adoptState === "sending"
-      ? "Allowing…" : adoptReq.wallet ? "Allow with wallet" : "Allow";
-    primary.disabled = adoptState === "sending" ||
+      ? isAnchorRenewReq() ? "Renewing…" : "Allowing…"
+      : anchorBlocked
+      ? anchorIdentity.identified
+        ? "Choose your main key" : "Checking your main key…"
+      : adoptReq.wallet ? "Allow with wallet"
+      : renewExisting ? "Renew access" : "Allow";
+    primary.disabled = adoptState === "sending" || anchorBlocked ||
       !delegateGrant().scopes.length;
     primary.onclick = adoptReq.wallet
       ? walletApproveGrant : appKeyApprove;
@@ -9183,6 +9619,7 @@ function renderAdopt() {
     primary.disabled = adoptState === "sending";
     primary.onclick = appKeyApprove;
   } else {
+    if (isAnchorReq()) renderAnchorIdentity(extra);
     // First-seal: no matching item yet. Seal one first, then
     // return here to Approve. Sources: another sealed item,
     // pasted opaque payload, brand-new random item, imported file.

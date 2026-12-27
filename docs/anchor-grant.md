@@ -66,10 +66,32 @@ await Hyperpass.anchorAppKey({
 account first (create ID profile-first or unlock), then the
 main item, then approve, in one sheet.
 
-Native: handoff relay `kind: "anchor"` or
-`kind: "setup", mode: "anchor"` with the same fields
-(`docs/native-headless-api.md`). No delegate seed transits
-the relay; only its public key/name.
+Renewing existing access: `Hyperpass.anchorRenewAppKey({…same
+fields})`, `setupAppKey({mode: "anchor-renew", …})`, relay
+`kind: "anchor-renew"` or `kind: "setup", mode:
+"anchor-renew"`. The sheet opens on the identity chain: OG
+account + main name first, then the grant that name already
+made, with Renew/Revoke for that existing grant in the sheet.
+The primary action is **Renew access** when a live grant
+exists; it returns a fresh grant + record for the app to
+publish, superseding the old grant. With no existing grant it
+says so and Allow creates access for the same main name.
+
+Native: handoff relay `kind: "anchor"` / `"anchor-renew"` or
+`kind: "setup", mode: "anchor"` / `"anchor-renew"` with the
+same fields (`docs/native-headless-api.md`). No delegate seed
+transits the relay; only its public key/name.
+
+Identity chain guard: candidate sealed items are identified
+by their public name in the sheet. A delegate key sealed
+under the same app/item is labeled **Delegate key**, the OG
+main key is auto-selected, and granting from a delegate is
+refused in the sheet and in `createAnchorDelegation` — a
+delegate-on-delegate grant could never move the main name on
+revoke. One live delegate per main name: a new grant
+supersedes earlier live grants for that name into History;
+superseded grants do not verify against core and cannot
+renew.
 
 The user may grant a subset of scopes and a shorter duration
 (1/7/30 days or a shorter as-requested date; default 7,
@@ -136,9 +158,11 @@ The anchor alone is not authorization.
   that are refused or capped by user choice in the sheet.
   `anchor.validityUntil` is the pointer end; `until` is the
   grant end.
-- **Renew**: user renews in Settings → Connected apps & devices → Review
-  scoped app access (7/30 more days, extending from the
-  current end; renewal never shortens a longer grant).
+- **Renew**: user renews in Settings → Connected apps &
+  devices, in the consent sheet's existing-grant panel, or by
+  the app re-requesting `anchor-renew` (7/30 more days,
+  extending from the current end; renewal never shortens a
+  longer grant).
   Hyperpass fetches the current pointer, signs + posts a
   superseding record at max(local, current) + 1 (standard
   base64 POST body; adapter also accepts base64url), then

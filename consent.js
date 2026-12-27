@@ -278,6 +278,17 @@
         !Number.isSafeInteger(anchor.validityUntil) ||
         anchor.validityUntil <= at || anchor.validityUntil > until)
       fail("bad_grant", "anchor fields invalid");
+    // Identity chain guard: a name that is already the delegate
+    // target of another main name cannot become a main name.
+    // Granting from the delegate would strand the original main
+    // name: revoking the new grant could never move it.
+    if (anchor.name === anchor.targetName)
+      fail("bad_grant", "main name cannot point at itself");
+    if ((core.signers || []).some(s => s.anchor &&
+        s.anchor.target_name === anchor.name &&
+        s.anchor.name !== anchor.name))
+      fail("bad_grant",
+        "that key is a delegate, not the main key");
     const did = didKeyFromEd25519(delegatePub);
     const withUri = resource || resourceUri({ fid, app, item });
     const capabilities = scopes.map(can => ({ with: withUri, can }));
@@ -296,7 +307,23 @@
         sequence: anchor.sequence,
         validity_until: anchor.validityUntil,
         item_id: anchor.itemId || itemId || null } };
-    core.signers = (core.signers || []).concat(signer);
+    // One live delegate per main name: the pointer names exactly
+    // one delegate, so a new grant for the same main name
+    // supersedes every earlier live grant for it. Superseded
+    // grants stay in core as history; they no longer verify
+    // against core and cannot be renewed back to life.
+    const superseded = (core.signers || []).filter(s =>
+      s.anchor && s.anchor.name === anchor.name &&
+      !s.revoked && !s.superseded_at);
+    const supersededIds = new Set(superseded.map(s => s.id));
+    core.signers = (core.signers || []).map(s =>
+      supersededIds.has(s.id)
+        ? { ...s, superseded_at: at, superseded_by: signer.id,
+            revoke_queued_at: null } : s).concat(signer);
+    core.consents = (core.consents || []).map(c =>
+      supersededIds.has(c.signer_id) && !c.revoked
+        ? { ...c, revoked: true, revoked_at: at,
+            superseded: true } : c);
     const consent = { id: "con_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       app, item_id: itemId || null, action: "anchor",
@@ -307,7 +334,12 @@
     const receipt = await appendReceipt(core, { kind: "grant", app,
       signer_id: signer.id, consent_id: consent.id, scopes,
       until, at });
-    return { signer, ucan, consent, receipt };
+    for (const old of superseded)
+      await appendReceipt(core, { kind: "supersede",
+        app: old.app, signer_id: old.id,
+        scopes: old.scope || [], until: old.expires || 0, at });
+    return { signer, ucan, consent, receipt,
+      superseded: [...supersededIds] };
   }
   // Record a superseding anchor record (renew/revoke) on the
   // signer so the next one increments from the right sequence.
@@ -347,7 +379,8 @@
     const at = now || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
     if (!signer) fail("revoked", "unknown signer");
-    if (signer.revoked) return { signer, queued: false };
+    if (signer.revoked || signer.superseded_at)
+      return { signer, queued: false };
     if (!signer.revoke_queued_at) {
       core.signers = core.signers.map(s => s.id === signerId
         ? { ...s, revoke_queued_at: at } : s);
@@ -376,7 +409,8 @@
       signerId, until, now }) {
     const at = now || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
-    if (!signer || signer.revoked) fail("revoked", "signer revoked or unknown");
+    if (!signer || signer.revoked || signer.superseded_at)
+      fail("revoked", "signer revoked, superseded, or unknown");
     assertDelegateUntil(until, at);
     // Renewal only extends. A short renew choice must never cut
     // a longer live grant short.
@@ -403,8 +437,9 @@
   async function verifyDelegation(core, { signerId, ucan, can, at }) {
     const now = at || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
-    if (!signer || signer.revoked || (signer.expires && signer.expires <= now))
-      fail("revoked", "delegation revoked or expired");
+    if (!signer || signer.revoked || signer.superseded_at ||
+        (signer.expires && signer.expires <= now))
+      fail("revoked", "delegation revoked, superseded, or expired");
     if (can && !(signer.scope || []).includes(can))
       fail("revoked", "scope not granted");
     await verifyUcan(ucan, { audience: signer.did,
@@ -839,9 +874,10 @@
     if (opts.core) {
       const signer = (opts.core.signers || []).find(
         s => s.id === grant.signerId);
-      if (!signer || signer.revoked ||
+      if (!signer || signer.revoked || signer.superseded_at ||
           (signer.expires && signer.expires <= now))
-        fail("revoked", "delegate grant revoked or expired in core");
+        fail("revoked",
+          "delegate grant revoked, superseded, or expired in core");
       if (signer.did !== grant.signerDid)
         fail("bad_grant", "core signer does not match grant");
     }

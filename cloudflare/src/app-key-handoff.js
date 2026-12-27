@@ -44,9 +44,11 @@ function b64uBytes(v) {
 }
 
 export function validateHandoffRequest(body, now = Date.now()) {
-  if (!body || !["release", "setup", "delegate", "anchor"]
+  if (!body || !["release", "setup", "delegate", "anchor",
+        "anchor-renew"]
         .includes(body.kind))
-    return { error: "only release, setup, delegate, and anchor " +
+    return { error: "only release, setup, delegate, anchor, and " +
+      "anchor-renew " +
       "handoffs are supported" };
   if (body.payload !== undefined)
     return { error: "payload must not transit the relay; setup " +
@@ -78,12 +80,12 @@ export function validateHandoffRequest(body, now = Date.now()) {
     publicKey: String(body.publicKey), expires };
   if (body.kind === "setup") {
     req.mode = body.mode === undefined ? "release" : body.mode;
-    if (!["release", "delegate", "anchor"].includes(req.mode))
+    if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
       return { error: "bad setup mode" };
   }
-  if (body.kind === "delegate" || body.kind === "anchor" ||
+  if (body.kind === "delegate" || (body.kind === "anchor" || body.kind === "anchor-renew") ||
       (body.kind === "setup" &&
-        (req.mode === "delegate" || req.mode === "anchor"))) {
+        (req.mode === "delegate" || (req.mode === "anchor" || req.mode === "anchor-renew")))) {
     if (!Array.isArray(body.scopes) || !body.scopes.length ||
         body.scopes.length > 16 ||
         body.scopes.some(x => typeof x !== "string" || !x ||
@@ -98,8 +100,8 @@ export function validateHandoffRequest(body, now = Date.now()) {
     req.scopes = body.scopes.slice();
     req.until = Math.floor(until / 1000);
   }
-  if (body.kind === "anchor" ||
-      (body.kind === "setup" && req.mode === "anchor")) {
+  if ((body.kind === "anchor" || body.kind === "anchor-renew") ||
+      (body.kind === "setup" && (req.mode === "anchor" || req.mode === "anchor-renew"))) {
     // Caller-held delegate key: public half and/or its name,
     // plus the next anchor sequence. No delegate seed ever
     // transits the relay.
@@ -201,9 +203,9 @@ function validateMeta(meta, rec) {
     out.itemId = meta.itemId;
   }
   const delegate = rec && (rec.kind === "delegate" ||
-    rec.kind === "anchor" ||
+    (rec.kind === "anchor" || rec.kind === "anchor-renew") ||
     (rec.kind === "setup" &&
-      (rec.mode === "delegate" || rec.mode === "anchor")));
+      (rec.mode === "delegate" || (rec.mode === "anchor" || rec.mode === "anchor-renew"))));
   if (delegate) {
     // The user may grant less than the app asked for: scopes a
     // non-empty subset of the request, expiry no later than
@@ -247,8 +249,8 @@ function validateMeta(meta, rec) {
         return { error: "bad result meta grantedBy" };
       out.grantedBy = meta.grantedBy;
     }
-    const anchored = rec.kind === "anchor" ||
-      (rec.kind === "setup" && rec.mode === "anchor");
+    const anchored = (rec.kind === "anchor" || rec.kind === "anchor-renew") ||
+      (rec.kind === "setup" && (rec.mode === "anchor" || rec.mode === "anchor-renew"));
     if (anchored) {
       // Anchor meta is public routing data: main name, delegate
       // name, sequence, validity, and the signed record itself

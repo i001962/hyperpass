@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "fc66192bff935e28f093aba68c70cef1e94d3880e5b28d2ff02207800cf75b89";
+  let authHash = "82f8d3a149e3c991342ef1fff55b05ded3e7638d8e68ebe5144d47e55712ee8b";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1032,16 +1032,16 @@
     if (expires < 1e12) expires *= 1000;
     if (expires <= Date.now()) throw new Error("expired");
     if ((kind === "release" || kind === "delegate" ||
-         kind === "anchor" || kind === "setup") &&
+         (kind === "anchor" || kind === "anchor-renew") || kind === "setup") &&
         !/^[A-Za-z0-9_-]{80,100}$/.test(String(opts.publicKey || "")))
       throw new Error(kind + "AppKey: publicKey must be raw P-256 base64url");
     const mode = kind === "setup"
       ? (opts.mode === undefined ? "release" : String(opts.mode)) : null;
     if (kind === "setup" &&
-        !["release", "delegate", "anchor"].includes(mode))
-      throw new Error("setupAppKey: mode must be release, delegate, or anchor");
-    const scoped = kind === "delegate" || kind === "anchor" ||
-      (kind === "setup" && (mode === "delegate" || mode === "anchor"));
+        !["release", "delegate", "anchor", "anchor-renew"].includes(mode))
+      throw new Error("setupAppKey: mode must be release, delegate, anchor, or anchor-renew");
+    const scoped = kind === "delegate" || (kind === "anchor" || kind === "anchor-renew") ||
+      (kind === "setup" && (mode === "delegate" || (mode === "anchor" || mode === "anchor-renew")));
     if (scoped &&
         (!Array.isArray(opts.scopes) || !opts.scopes.length ||
          !(Number(opts.until) > 0)))
@@ -1050,8 +1050,8 @@
         Math.floor(Date.now() / 1000) + 30 * 86400)
       throw new Error(kind +
         "AppKey: delegate access ends within 30 days");
-    const anchored = kind === "anchor" ||
-      (kind === "setup" && mode === "anchor");
+    const anchored = (kind === "anchor" || kind === "anchor-renew") ||
+      (kind === "setup" && (mode === "anchor" || mode === "anchor-renew"));
     if (anchored && (!opts.targetPub && !opts.targetName ||
         !Number.isSafeInteger(Number(opts.sequence)) ||
         Number(opts.sequence) < 1))
@@ -1611,6 +1611,15 @@
     //     requestId, publicKey, expires, purpose });
     async anchorAppKey(opts) {
       return appKeyRequest("anchor", opts);
+    },
+    // Renew existing publishing access for the same main name
+    // and delegate key. The sheet shows the OG main name and
+    // the existing grant first, with renew/revoke there; the
+    // primary action renews and returns a fresh grant + record
+    // for the app to publish. Same fields as anchorAppKey, or
+    // setupAppKey({mode: "anchor-renew", ...}).
+    async anchorRenewAppKey(opts) {
+      return appKeyRequest("anchor-renew", opts);
     },
     async verifyAnchorRecord(name, record, opts) {
       return (await loadAnchor()).verifyAnchorRecord(name, record, opts);
