@@ -35,7 +35,7 @@ const result = await Hyperpass.setupAppKey({
 | Unlocked, app keys closed | "Open my app keys" | Passkey PRF step-up opens sealed envelope; no-PRF providers set/use an app-key password instead, never a dead end |
 | ID, no matching item | "Account ready. No <label> yet"; create+seal is primary, copy/paste/import collapsed under "Use an existing item instead" | Create and seal my <label> → Approve |
 | Item exists | Matching items listed, choose one; consequence copy plain (permanent copy vs scoped) | Approve — release app key / allow scoped access |
-| Delegate mode | Scope checkboxes in plain words + duration choice (default 7; 1/7/30 or shorter as requested, max 30 days), "does not get your full key", "not a permanent copy", revoke/renew in Settings → Permissions named; no full item needed or moved | Approve — allow scoped access |
+| Delegate mode | Scope checkboxes in plain words + duration choice (default 7; 1/7/30 or shorter as requested, max 30 days), "does not get your full key", "not a permanent copy", revoke/renew in Settings → Connected apps & devices named; no full item needed or moved | Approve — allow scoped access |
 | Done / cancelled / expired | Plain outcome naming account + app; nothing released on cancel/expire | Close, return to app |
 
 `releaseAppKey` / `sealAppKey` / `delegateAppKey` remain the

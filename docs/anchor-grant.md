@@ -136,7 +136,7 @@ The anchor alone is not authorization.
   that are refused or capped by user choice in the sheet.
   `anchor.validityUntil` is the pointer end; `until` is the
   grant end.
-- **Renew**: user renews in Settings → Permissions → Review
+- **Renew**: user renews in Settings → Connected apps & devices → Review
   scoped app access (7/30 more days, extending from the
   current end; renewal never shortens a longer grant).
   Hyperpass fetches the current pointer, signs + posts a

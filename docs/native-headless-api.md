@@ -129,7 +129,7 @@ app: read result.meta, decrypt result locally, wipe
   still ask, and the user can still say no. Consent copy says
   Hyperpass does not know what the key is for.
 - Revocation: scoped app access is reviewed in Hyperpass web
-  Settings → Permissions → Review scoped app access, with plain
+  Settings → Connected apps & devices, with plain
   Optional `sourceLabel` on delegate/anchor requests names the
   device/source in Settings, result meta, and the grant
   (display only, never authority).

@@ -43,7 +43,7 @@
       return new Error("This ID has reached the network limit of " +
         "1000 permission records. Expired permissions still count " +
         "until removed. Remove expired permissions from a device " +
-        "with full access (Settings, Permissions), then try again.");
+        "with full access (Settings, Connected apps & devices), then try again.");
     if (/nonce|replay/i.test(msg))
       return new Error("Another device or app just changed this " +
         "ID's permissions, so this approval went stale. Try again; " +

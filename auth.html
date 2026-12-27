@@ -78,8 +78,9 @@ details:not([open])>:not(summary){display:none!important}
  transform:rotate(0deg);transform-origin:center;transition:transform .15s}
 #stepKeys details[open]>summary::before{transform:rotate(90deg)}
 #settingsXDetails>summary>span:first-of-type,
-#settingsBackupDetails>summary>span:first-of-type{flex:1}
-#settingsXSummaryMeta,#settingsBackupSummaryMeta{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settingsBackupDetails>summary>span:first-of-type,
+#settingsPermissions>summary>span:first-of-type{flex:1}
+#settingsXSummaryMeta,#settingsBackupSummaryMeta,#signerCount{color:var(--hp-muted);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #settingsBackupSummaryMeta.warn{color:var(--hp-danger);font-weight:500}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 #accountSwitch{margin:14px 0 4px}
@@ -135,6 +136,48 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 .settingsSection:first-child{border-top:none;padding-top:0;margin-top:0}
 .settingsSection>h2,.settingsSection>details>summary{font-size:16px;font-weight:500;color:var(--hp-fg);margin:0 0 8px}
 .settingsSection>details{margin:0}
+.connectedIntro{color:var(--hp-muted);font-size:14px;line-height:1.45}
+.connectedGroup{margin:18px 0 8px;font-size:13px;font-weight:600;
+ letter-spacing:.02em;color:var(--hp-muted);text-transform:uppercase}
+.connectedCard{position:relative;border:1px solid var(--hp-border);
+ border-radius:14px;padding:12px 14px;margin:8px 0;
+ background:var(--hp-surface)}
+.connectedHead{display:flex;align-items:flex-start;gap:10px}
+.connectedTitle{flex:1;min-width:0;font-weight:600;line-height:1.35;
+ overflow-wrap:anywhere}
+.connectedType{color:var(--hp-muted);font-size:13px;line-height:1.4;
+ margin-top:2px;overflow-wrap:anywhere}
+.connectedStatus{flex:none;border:1px solid var(--hp-border);
+ border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;
+ color:var(--hp-muted)}
+.connectedStatus.active{color:var(--hp-ok)}
+.connectedMeta{margin:6px 0 0;font-size:14px;line-height:1.45}
+.connectedMeta b{font-weight:600}
+.connectedFine{color:var(--hp-muted);font-size:12px;margin-top:8px;
+ overflow-wrap:anywhere}
+.connectedMenu{position:absolute;top:8px;right:8px;margin:0;z-index:3}
+.connectedMenu>summary{list-style:none;cursor:pointer;width:36px;
+ height:36px;display:flex;align-items:center;justify-content:center;
+ border-radius:50%;color:var(--hp-muted);font-size:20px;margin:0}
+.connectedMenu>summary::-webkit-details-marker{display:none}
+#stepKeys .connectedMenu>summary::before{display:none}
+.connectedMenuPanel{position:absolute;right:0;top:40px;width:230px;
+ max-width:78vw;background:var(--hp-surface);border:1px solid
+ var(--hp-border);border-radius:14px;padding:8px;
+ box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.connectedMenuPanel button{display:block;width:100%;margin:0;
+ padding:9px 10px;text-align:left;background:transparent;border:none;
+ color:var(--hp-fg);font-size:14px;border-radius:9px}
+.connectedMenuPanel button.destructive{color:var(--hp-danger)}
+.connectedMenuPanel p{margin:6px 10px;color:var(--hp-muted);
+ font-size:12px;line-height:1.4}
+.connectedHistory{margin:8px 0 0;font-size:13px;color:var(--hp-muted)}
+.connectedHistory summary{margin:0;cursor:pointer}
+.connectedHistoryRow{display:flex;align-items:center;gap:8px;
+ padding:7px 0;border-top:1px solid var(--hp-border)}
+.connectedHistoryRow span{flex:1}
+.connectedHistoryRow button{width:auto;margin:0;padding:5px 9px;
+ font-size:12px}
 .settingsSection>details>summary{cursor:pointer;padding:2px 0}
 .profilePreview{display:flex;align-items:center;gap:14px;margin:16px 0}
 .profilePreview .acctAvatar{width:64px;height:64px;font-size:22px}
@@ -524,12 +567,14 @@ no server record, anyone can re-check it.</p>
 </details>
 </details>
 </div>
-<div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
-<div id="signerList">Loading signers…</div>
-<p><b>Scoped app access</b><br>Apps you allowed to post or publish for a limited time, without your full key. Revoke or renew here.</p>
-<button id="settingsDelegations" class="secondary">Review scoped app access</button>
-<div id="delegationList"></div>
+<div class="settingsSection"><details id="settingsPermissions"><summary><span>Connected apps &amp; devices</span><span id="signerCount"></span></summary>
+<p class="connectedIntro">Apps, devices, and sessions that can act with your Hypersnap ID. Removing access stops future use. Copies already released cannot be recalled.</p>
+<h3 class="connectedGroup">Connected apps</h3>
+<div id="delegationList"><p class="connectedIntro">App access is locked with your app keys.</p></div>
+<button id="settingsDelegations" class="secondary">Unlock to review app access</button>
 <p id="delegationNote" aria-live="polite"></p>
+<h3 class="connectedGroup">Devices &amp; sessions</h3>
+<div id="signerList">Loading devices and sessions…</div>
 </details></div>
 <div class="settingsSection"><details id="settingsCustody"><summary>Passkey and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
@@ -1467,7 +1512,8 @@ function plainLimitError(e, kind) {
   if (isSignerCapError(e))
     return new Error("This ID has reached the network limit of " +
       SIGNER_RECORD_CAP + " permission records. Expired permissions " +
-      "still count until removed. Open Settings, Permissions, and " +
+      "still count until removed. Open Settings, Connected " +
+      "apps & devices, and " +
       "remove expired permissions, then try again.");
   if (/rate_limit|rate limit|too many requests/i.test(msg)) {
     if (kind === "key")
@@ -3372,11 +3418,16 @@ function showStep() {
       : adoptReq && adoptReq.kind === "seal"
       ? "Save this app key?" : adoptReq &&
         (adoptReq.kind === "delegate" || adoptReq.kind === "anchor")
-      ? "Allow scoped access?" : "Release this app key?";
+      ? adoptConsentTitle() : "Release this app key?";
     $("authIntro").textContent = adoptReq &&
         adoptReq.kind === "setup"
       ? "Account first, then your " + adoptReq.label +
         ", then you approve. Nothing is released until you approve."
+      : adoptReq && (adoptReq.kind === "delegate" ||
+          adoptReq.kind === "anchor")
+      ? adoptAppName() +
+        (adoptReq.sourceLabel ? " on " + adoptReq.sourceLabel : "") +
+        " is asking for permission. You are granting access."
       : "Sealed app keys, released only with your approval.";
     renderAdopt();
   } else if (stage === "stepDevicePass") {
@@ -6087,13 +6138,59 @@ document.querySelectorAll(".backHome").forEach(b => b.onclick = () => {
 });
 if (location.hash.includes("account=1"))
   document.querySelectorAll(".backHome").forEach(b => b.style.display = "none");
+let connectedNetworkActive = 0, connectedAppActive = null,
+  connectedExpired = 0;
+function updateConnectedCount() {
+  const el = $("signerCount"); if (!el) return;
+  const active = connectedNetworkActive +
+    (connectedAppActive || 0);
+  el.textContent = active + " active" +
+    (connectedExpired ? " · " + connectedExpired + " expired" : "") +
+    (connectedAppActive === null ? " · app access locked" : "");
+}
+function connectedCard({ title, type, status, active, meta, fine }) {
+  const row = document.createElement("div");
+  row.className = "connectedCard";
+  const head = document.createElement("div");
+  head.className = "connectedHead";
+  const left = document.createElement("div");
+  left.className = "connectedTitle";
+  left.textContent = title;
+  const sub = document.createElement("div");
+  sub.className = "connectedType"; sub.textContent = type;
+  left.appendChild(sub);
+  const pill = document.createElement("span");
+  pill.className = "connectedStatus" + (active ? " active" : "");
+  pill.textContent = status;
+  pill.style.marginRight = "38px";
+  head.append(left, pill); row.appendChild(head);
+  for (const lineText of meta || []) {
+    const line = document.createElement("p");
+    line.className = "connectedMeta"; line.textContent = lineText;
+    row.appendChild(line);
+  }
+  const menu = document.createElement("details");
+  menu.className = "connectedMenu";
+  const summary = document.createElement("summary");
+  summary.textContent = "•••";
+  summary.setAttribute("aria-label", "More actions for " + title);
+  const panel = document.createElement("div");
+  panel.className = "connectedMenuPanel";
+  if (fine) {
+    const f = document.createElement("p"); f.textContent = fine;
+    panel.appendChild(f);
+  }
+  menu.append(summary, panel); row.appendChild(menu);
+  row._actions = panel;
+  return row;
+}
 async function loadSigners() {
   const el = $("signerList"); if (!el) return;
   if (!session || !session.fid) {
-    el.textContent = "Unlock your account to see permissions.";
+    el.textContent = "Unlock your account to see connected devices.";
     log("permissions: no session yet"); return;
   }
-  el.textContent = "Loading signers for FID " + session.fid + "…";
+  el.textContent = "Loading devices and sessions…";
   log("permissions: loading signers");
   try {
     const r = await Promise.race([readSigners(session.fid), new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),8000))]);
@@ -6101,22 +6198,25 @@ async function loadSigners() {
     const live = (r.signers||[]).filter(x => !x.expiresAt || x.expiresAt > now);
     const expired = (r.signers||[]).filter(x =>
       x.expiresAt && x.expiresAt <= now);
-    el.innerHTML = live.length ? "" : "No active permissions.";
+    el.innerHTML = live.length ? "" : "No active devices or sessions.";
     // Expired records still count toward the network cap of 1000
     // permission records per ID until removed; say so and offer
     // the cleanup instead of hiding them.
-    $("signerCount").textContent = "(" + live.length + " active" +
-      (expired.length ? " · " + expired.length + " expired" : "") + ")";
+    connectedNetworkActive = live.length;
+    connectedExpired = expired.length;
+    updateConnectedCount();
     if (expired.length && !isGuestSession()) {
       const note = document.createElement("p");
-      note.textContent = expired.length + " expired permission" +
+      note.textContent = expired.length + " expired device or app " +
+        "permission" +
         (expired.length === 1 ? "" : "s") + " still count toward " +
         "the network limit of " + SIGNER_RECORD_CAP +
         " permission records for this ID. Removing them frees " +
         "room and changes nothing else.";
       el.appendChild(note);
       const clean = document.createElement("button");
-      clean.textContent = "Remove expired permissions";
+      clean.textContent = "Remove expired access";
+      clean.className = "secondary";
       clean.onclick = async () => {
         if (!(await requireCustody())) return;
         clean.disabled = true;
@@ -6145,7 +6245,8 @@ async function loadSigners() {
     }
     if (live.length > 1 && !isGuestSession()) {
       const all = document.createElement("button");
-      all.textContent = "Revoke all except this device";
+      all.textContent = "Remove all except this device";
+      all.className = "secondary";
       all.onclick = async () => {
         if (!(await requireCustody())) return;
         let done = 0;
@@ -6174,17 +6275,36 @@ async function loadSigners() {
       el.appendChild(all);
     }
     for (const sg of live) {
-      const row = document.createElement("div");
-      const exp = sg.expiresAt ? new Date(sg.expiresAt*1000).toLocaleDateString() : "no expiry";
+      const exp = sg.expiresAt ? new Date(sg.expiresAt*1000)
+        .toLocaleDateString(undefined,
+          { month: "short", day: "numeric", year: "numeric" })
+        : "No expiry";
       const labels = JSON.parse(localStorage.getItem("hp-signer-labels") || "{}");
-      row.textContent = (sg.key === mine ? "This device · " : labels[sg.key] ? labels[sg.key] + " · " : (sg.scopes||[]).length >= 8 ? "Other device · " : "App · ") +
-        sg.key.slice(0,10) + "… " + (sg.scopes||[]).map(x=>WORD[x]||x).join(", ") +
-        " until " + exp + " ";
+      const isMine = sg.key === mine;
+      const title = isMine ? "This device"
+        : labels[sg.key] || ((sg.scopes||[]).length >= 8
+          ? "Other device" : "Connected app session");
+      const type = isMine
+        ? (isGuestSession() ? "Guest pass · this browser"
+          : "Device session · this browser")
+        : labels[sg.key] && /device pass/i.test(labels[sg.key])
+          ? "Guest pass"
+          : (sg.scopes||[]).length >= 8 ? "Device session"
+          : "App session";
+      const endsSoon = sg.expiresAt &&
+        sg.expiresAt - now <= 7 * 86400;
+      const row = connectedCard({ title, type,
+        status: endsSoon ? "Ends soon" : "Active", active: true,
+        meta: [((sg.scopes||[]).map(x=>WORD[x]||x).join(", ") ||
+            "Sign in") + " · until " + exp,
+          isMine ? "Active now on this device"
+            : "Last used not reported by the network"],
+        fine: "Technical key " + sg.key.slice(0,10) + "…" });
       const b = document.createElement("button");
       const guestOwn = isGuestSession() && sg.key === mine;
-      b.textContent = guestOwn ? "Remove from this device" : "Revoke";
-      b.className = "secondary";
-      b.style.cssText = "width:auto;padding:6px 12px";
+      b.textContent = guestOwn ? "Remove from this device"
+        : "Remove access";
+      b.className = "destructive";
       if (isGuestSession() && !guestOwn) b.style.display = "none";
       b.onclick = async () => {
         if (guestOwn) {
@@ -6214,9 +6334,9 @@ async function loadSigners() {
         }
         log("revoked " + sg.key.slice(0,10) + "…"); row.remove(); loadSigners();
       };
-      row.appendChild(b); el.appendChild(row);
+      row._actions.appendChild(b); el.appendChild(row);
     }
-  } catch (e) { el.textContent = "Could not load signers: " + e.message;
+  } catch (e) { el.textContent = "Could not load devices and sessions: " + e.message;
     log("signers load failed: " + e.message); }
 }
 loadSigners();
@@ -7296,7 +7416,8 @@ window.addEventListener("online", async () => {
     if (note) note.textContent = done.map(x => x.note).join(" ");
   }
 });
-// Scoped delegations in the app-key bundle: list, revoke, renew.
+// Connected app access in the app-key bundle: same list as
+// devices/sessions, one card per app + device/contributor.
 // Passkey step-up opens the envelope; records + receipts reseal.
 function renderDelegations() {
   const box = $("delegationList"),
@@ -7307,8 +7428,19 @@ function renderDelegations() {
       String(a.app).localeCompare(String(b.app)) ||
       Number(!!a.revoked) - Number(!!b.revoked) ||
       (a.expires || 0) - (b.expires || 0));
+  connectedAppActive = signers.filter(s => !s.revoked &&
+    !s.revoke_queued_at &&
+    (!s.expires || s.expires > Math.floor(Date.now() / 1000))).length;
+  updateConnectedCount();
+  const unlockBtn = $("settingsDelegations");
+  if (unlockBtn) unlockBtn.style.display = "none";
   if (!signers.length) {
-    note.textContent = "No scoped app access yet.";
+    box.innerHTML = "";
+    const empty = document.createElement("p");
+    empty.className = "connectedIntro";
+    empty.textContent = "No connected apps yet.";
+    box.appendChild(empty);
+    note.textContent = "";
     return;
   }
   const now = Math.floor(Date.now() / 1000);
@@ -7317,33 +7449,52 @@ function renderDelegations() {
     (!s.expires || s.expires > now)).length;
   const queuedCount = signers.filter(s =>
     s.revoke_queued_at && !s.revoked).length;
-  note.textContent = "Scoped app access: " + active + " active" +
+  note.textContent = active + " connected app" +
+    (active === 1 ? "" : "s") + " active" +
     (queuedCount ? ", " + queuedCount + " revoke queued" : "") +
-    (signers.length - active - queuedCount
-      ? ", " + (signers.length - active - queuedCount) +
-        " expired or revoked" : "") +
-    ". Each device or contributor is separate; revoking one " +
-    "does not revoke the others." +
+    ". Each device or contributor is separate; removing one " +
+    "does not remove the others." +
     (queuedCount && !navigator.onLine
       ? " Connect to revoke now." : "");
   const dateWords = ts => new Date(ts * 1000)
     .toLocaleDateString(undefined,
       { month: "short", day: "numeric", year: "numeric" });
-  let lastApp = null;
+  const appTitle = app => String(app).split(/[-_]+/)
+    .filter(Boolean).map(w =>
+      /^(id|ai|cms|api)$/i.test(w) ? w.toUpperCase()
+      : w[0].toUpperCase() + w.slice(1)).join(" ");
+  const groups = new Map();
   for (const signer of signers) {
-    if (signer.app !== lastApp) {
-      lastApp = signer.app;
-      const head = document.createElement("p");
-      const count = signers.filter(x => x.app === signer.app).length;
-      const strong = document.createElement("b");
-      strong.textContent = signer.app;
-      head.append(strong, document.createTextNode(
-        count > 1 ? " · " + count + " devices or contributors"
-          : ""));
-      box.appendChild(head);
-    }
-    const row = document.createElement("div");
-    const text = document.createElement("p");
+    const key = [signer.app, delegationSource(signer),
+      (signer.scope || []).join(","),
+      signer.anchor ? signer.anchor.name : signer.resource || ""]
+      .join("|");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(signer);
+  }
+  const currentSigners = [...groups.values()].map(list =>
+    list.slice().sort((a, b) =>
+      Number(!!a.revoked) - Number(!!b.revoked) ||
+      ((b.anchor && b.anchor.sequence) || 0) -
+        ((a.anchor && a.anchor.sequence) || 0) ||
+      (b.created || 0) - (a.created || 0) ||
+      (b.expires || 0) - (a.expires || 0))[0]);
+  const supersededCount = signers.length - currentSigners.length;
+  connectedAppActive = currentSigners.filter(s => !s.revoked &&
+    !s.revoke_queued_at && (!s.expires || s.expires > now) &&
+    !(s.anchor && s.anchor.validity_until <= now)).length;
+  updateConnectedCount();
+  note.textContent = connectedAppActive + " connected app" +
+    (connectedAppActive === 1 ? "" : "s") + " active" +
+    (queuedCount ? ", " + queuedCount + " revoke queued" : "") +
+    (supersededCount ? ". " + supersededCount +
+      " older grant" + (supersededCount === 1 ? " is" : "s are") +
+      " superseded and collapsed under History." : ".") +
+    (queuedCount && !navigator.onLine
+      ? " Connect to revoke now." : "");
+  for (const signer of currentSigners) {
+    const history = [...groups.values()].find(list =>
+      list.includes(signer)).filter(x => x !== signer);
     const expired = signer.expires && signer.expires <= now;
     const pointerExpired = signer.anchor &&
       signer.anchor.validity_until <= now;
@@ -7355,28 +7506,75 @@ function renderDelegations() {
       : expired || pointerExpired ? "Expired"
       : renewBy - now <= 7 * 86400 ? "Ends soon" : "Active";
     const source = delegationSource(signer);
-    text.textContent = source + ": " +
-      (signer.scope || []).map(delegateScopeWords).join(", ") +
-      " · " + state +
-      (signer.expires
-        ? (signer.revoked ? " · was until "
-          : expired ? " " : " until ") + dateWords(signer.expires)
-        : "") +
-      (signer.anchor
-        ? pointerExpired
-          ? " · your main name stopped pointing at this key " +
-            dateWords(signer.anchor.validity_until) +
-            "; renew to point it again"
-          : " · your main name points at this replaceable " +
-            "key until " + dateWords(signer.anchor.validity_until)
-        : "") +
-      (queued
-        ? " · Connect to revoke now; queued revoke finishes " +
-          "after reconnect" : "");
-    row.appendChild(text);
+    const receipts = (appKeyOpened.core.receipts || [])
+      .filter(r => r.signer_id === signer.id);
+    const lastReceipt = receipts[receipts.length - 1];
+    const effectiveUntil = Math.min(signer.expires || Infinity,
+      signer.anchor ? signer.anchor.validity_until : Infinity);
+    const scopeText = (signer.scope || []).map(delegateScopeWords)
+      .join(", ") || "Use this app";
+    const meta = [scopeText + " · until " +
+      (Number.isFinite(effectiveUntil)
+        ? dateWords(effectiveUntil) : "no expiry"),
+      (signer.created ? "Approved " + dateWords(signer.created) +
+        " · " : "") + "Last used not reported"];
+    if (queued) meta.push(
+      "Connect to revoke now; queued revoke finishes after reconnect");
+    const mismatch = signer.anchor && signer.expires &&
+      Math.abs(signer.expires - signer.anchor.validity_until) > 86400;
+    const row = connectedCard({
+      title: appTitle(signer.app) + " on " + source,
+      type: signer.anchor ? "Publishing access" : "App access",
+      status: state,
+      active: state === "Active" || state === "Ends soon",
+      meta,
+      fine: signer.app + " · " + source +
+        (mismatch ? " · Grant ends " + dateWords(signer.expires) +
+          "; public name until " +
+          dateWords(signer.anchor.validity_until) +
+          "; effective access ends " + dateWords(effectiveUntil)
+          : signer.anchor ? " · Public name points here until " +
+            dateWords(signer.anchor.validity_until) : "") +
+        (lastReceipt && lastReceipt.at ? " · Last changed " +
+          dateWords(lastReceipt.at) : "") });
+    if (history.length) {
+      const hist = document.createElement("details");
+      hist.className = "connectedHistory";
+      const sum = document.createElement("summary");
+      sum.textContent = "History · " + history.length +
+        " superseded grant" + (history.length === 1 ? "" : "s");
+      hist.appendChild(sum);
+      for (const oldSigner of history) {
+        const line = document.createElement("div");
+        line.className = "connectedHistoryRow";
+        const text = document.createElement("span");
+        text.textContent = (oldSigner.revoked ? "Revoked" :
+          oldSigner.expires && oldSigner.expires <= now
+            ? "Expired" : "Superseded") + " · until " +
+          (oldSigner.expires ? dateWords(oldSigner.expires)
+            : "no expiry") +
+          (oldSigner.created ? " · approved " +
+            dateWords(oldSigner.created) : "");
+        line.appendChild(text);
+        if (!oldSigner.revoked) {
+          const kill = document.createElement("button");
+          kill.className = "secondary"; kill.textContent = "Revoke";
+          kill.onclick = async () => {
+            kill.disabled = true;
+            try {
+              const result = await executeRevokeDelegation(oldSigner);
+              renderDelegations(); note.textContent = result.note;
+            } catch (e) { note.textContent = e.message; }
+          };
+          line.appendChild(kill);
+        }
+        hist.appendChild(line);
+      }
+      row.appendChild(hist);
+    }
     if (!signer.revoked) {
       const revoke = document.createElement("button");
-      revoke.className = "secondary";
+      revoke.className = "destructive";
       revoke.textContent = queued
         ? navigator.onLine ? "Revoke now"
           : "Connect to revoke now"
@@ -7401,26 +7599,36 @@ function renderDelegations() {
             ? "You're offline, so the pointer cannot move " +
               "yet. Queue the revoke and it finishes after " +
               "reconnect. Connect to revoke now."
-            : "Revoking stops future use by " + source +
-              " only. Other devices or contributors keep " +
-              "their access. Tap Confirm revoke to finish.";
+            : "Removing stops future use by " + source +
+              (history.some(x => !x.revoked)
+                ? ", including older superseded grants" : "") +
+              ". Other devices or contributors keep their " +
+              "access. Tap Confirm revoke to finish.";
           return;
         }
         try {
           revoke.disabled = true;
-          const result = await executeRevokeDelegation(signer);
+          const targets = [signer, ...history.filter(x =>
+            !x.revoked)];
+          let result = null;
+          for (const target of targets)
+            result = await executeRevokeDelegation(target);
           renderDelegations();
-          note.textContent = result.note;
+          note.textContent = targets.length > 1 && !result.queued
+            ? "Removed " + targets.length + " grants for " +
+              source + ". Future use is stopped; copies already " +
+              "released cannot be recalled."
+            : result.note;
         } catch (e) { note.textContent = e.message; }
       };
-      row.appendChild(revoke);
+      row._actions.appendChild(revoke);
       if (!queued) {
         const renewOptions = [7, 30].filter(days =>
           Math.max(now, signer.expires || now) + days * 86400 <=
             now + MAX_DELEGATE_SECONDS);
         for (const days of renewOptions) {
           const renew = document.createElement("button");
-          renew.className = "secondary";
+          renew.className = "";
           renew.textContent = "Renew " + days + " days";
           renew.onclick = async () => {
             try {
@@ -7480,14 +7688,14 @@ function renderDelegations() {
                     ? " " + anchorResult.note : "");
             } catch (e) { note.textContent = e.message; }
           };
-          row.appendChild(renew);
+          row._actions.appendChild(renew);
         }
         if (!renewOptions.length && !expired) {
           const renewNote = document.createElement("p");
           renewNote.textContent = "Renewal opens closer to " +
             "expiry; access never runs more than 30 days " +
             "without your approval.";
-          row.appendChild(renewNote);
+          row._actions.appendChild(renewNote);
         }
       }
     }
@@ -8008,6 +8216,20 @@ function delegateScopeWords(scope) {
   const words = String(scope).split(/[\/._-]+/).filter(Boolean)
     .map(w => w[0].toUpperCase() + w.slice(1));
   return words.join(" ") || String(scope);
+}
+function adoptAppName() {
+  const app = (adoptReq && adoptReq.app) || "This app";
+  return String(app).split(/[-_]+/).filter(Boolean).map(w =>
+    /^(id|ai|cms|api)$/i.test(w) ? w.toUpperCase()
+    : w[0].toUpperCase() + w.slice(1)).join(" ") || app;
+}
+function adoptConsentTitle() {
+  const scopes = (adoptReq && adoptReq.scopes) || [];
+  const verb = scopes.length === 1 &&
+      /^(publish|post|post\.publish|cast\.publish)$/.test(scopes[0])
+    ? delegateScopeWords(scopes[0]).toLowerCase() : null;
+  return verb ? "Allow " + adoptAppName() + " to " + verb + "?"
+    : "Allow " + adoptAppName() + " access?";
 }
 function isAnchorReq() {
   return adoptReq && (adoptReq.kind === "anchor" ||
@@ -8571,15 +8793,12 @@ function renderAdopt() {
   }
   if (adoptState === "done") {
     body.textContent = isAnchorReq()
-      ? "Scoped access allowed until " +
+      ? adoptAppName() + " can publish until " +
         new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
-          .toLocaleDateString() +
-        ". Your main name points at the app's replaceable key " +
-        "until " +
-        new Date((adoptReq.anchorValidityUntil ||
-          adoptReq.grantedUntil || adoptReq.until) * 1000)
-          .toLocaleDateString() +
-        ". Revoke or renew it in Settings, Permissions." +
+          .toLocaleDateString(undefined,
+            { month: "short", day: "numeric", year: "numeric" }) +
+        ". Remove or renew this access in Settings, " +
+        "Connected apps & devices." +
         (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.kind === "setup"
       ? "You're set up as " + appKeyAccountText() + ". Your " +
@@ -8588,10 +8807,10 @@ function renderAdopt() {
       : adoptReq.kind === "seal"
       ? "App key saved, sealed in your app-key bundle."
       : adoptReq.kind === "delegate"
-      ? "Scoped access allowed until " +
+      ? adoptAppName() + " access allowed until " +
         new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
           .toLocaleDateString() +
-        ". Revoke or renew it in Settings, Permissions." +
+        ". Remove or renew it in Settings, Connected apps & devices." +
         (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.handoffId
         ? "App key released, sealed to the requesting app. " +
@@ -8633,42 +8852,60 @@ function renderAdopt() {
         : "Next, your " + adoptReq.label + ". It is created " +
           "here and sealed in your app keys. " +
           adoptReq.app + " gets nothing until you approve.")
-    : (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
-    (isScopedReq()
-      ? "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
-        " asks to: " +
-        adoptReq.scopes.map(delegateScopeWords).join(", ") +
-        ". Choose what to allow and for how long below. " +
-        (isAnchorReq()
-          ? "Your main name stays the same and will point at " +
-            "a replaceable key " + adoptReq.app + " holds" +
-            (adoptReq.sourceLabel
-              ? " for " + adoptReq.sourceLabel : "") +
-            ", so it can update what the name shows until " +
-            "the date you choose. The key, and the service " +
-            "showing it, can be replaced without changing " +
-            "your main name. "
-          : "") +
-        "It does not get your full key, and this is not a " +
-        "permanent copy. Access ends within 30 days; renewal " +
-        "needs your approval. " + (adoptReq.wallet
-          ? "It ends on the date you choose."
-          : "You can revoke or renew this in Settings, " +
-            "Permissions; revoking stops future use.")
+    : isScopedReq()
+      ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+        "Account: " + appKeyAccountText() + ". " +
+        "Choose the permissions and how long they last. " +
+        "Your full key stays with you, access ends " +
+        "automatically, and you can remove it anytime in " +
+        "Settings, Connected apps & devices."
       : adoptReq.kind === "seal"
-      ? "Save this item for " + appKeyAccountText() + ", sealed under " +
+      ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+        "Save this item for " + appKeyAccountText() + ", sealed under " +
         adoptReq.app + " / " + adoptReq.item +
         ". Hyperpass does not know what it is for, and it is never shown."
-      : "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
+      : (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+        "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
         " will receive a copy of your sealed " +
         (adoptReq.label || adoptReq.item) + " item, handed over " +
         "sealed to that app and never shown here. This is a " +
         "permanent copy, not a temporary permission: once " +
         "released, that copy cannot be taken back or expired. " +
         "Hyperpass does not know " +
-        "what the item is for.");
+        "what the item is for.";
   const selected = appKeySelectedCustody();
-  knownAccounts().filter(a => !a.guest).forEach(a => {
+  const allAccounts = knownAccounts().filter(a => !a.guest)
+    .slice().sort((a, b) =>
+      Number(b.custody === selected) -
+      Number(a.custody === selected));
+  const accountUnlocked = session && session.custodyPriv &&
+    session.custody === selected;
+  let visibleAccounts = allAccounts;
+  if (accountUnlocked && !adoptReq.showAccounts)
+    visibleAccounts = allAccounts.filter(a =>
+      a.custody === selected).slice(0, 1);
+  else if (!adoptReq.showAccounts && !adoptReq.accountSearch)
+    visibleAccounts = allAccounts.slice(0, 3);
+  if (adoptReq.accountSearch) {
+    const q = adoptReq.accountSearch.toLowerCase();
+    visibleAccounts = allAccounts.filter(a =>
+      accountName(a).toLowerCase().includes(q) ||
+      String(a.fid || "").includes(q));
+  }
+  if (allAccounts.length > 3 &&
+      !(accountUnlocked && !adoptReq.showAccounts)) {
+    const search = document.createElement("input");
+    search.type = "search"; search.placeholder = "Search accounts";
+    search.value = adoptReq.accountSearch || "";
+    search.setAttribute("aria-label", "Search accounts");
+    search.oninput = () => { adoptReq.accountSearch = search.value;
+      renderAdopt(); const again = box.querySelector("input");
+      if (again) { again.focus();
+        again.setSelectionRange(again.value.length,
+          again.value.length); } };
+    box.appendChild(search);
+  }
+  visibleAccounts.forEach(a => {
     const b = document.createElement("button");
     b.className = "acctRow" + (a.custody === selected ? "" : " secondary");
     const meta = document.createElement("span"); meta.className = "acctMeta";
@@ -8684,6 +8921,19 @@ function renderAdopt() {
     b.onclick = () => appKeyUnlockAccount(a);
     box.appendChild(b);
   });
+  if (allAccounts.length > 1 &&
+      ((accountUnlocked && !adoptReq.showAccounts) ||
+       (!adoptReq.showAccounts && !adoptReq.accountSearch &&
+        allAccounts.length > 3))) {
+    const more = document.createElement("button");
+    more.className = "quiet";
+    more.textContent = accountUnlocked
+      ? "Use a different account"
+      : "Show all " + allAccounts.length + " accounts";
+    more.onclick = () => { adoptReq.showAccounts = true;
+      renderAdopt(); };
+    box.appendChild(more);
+  }
   const isDelegate = adoptReq.kind === "delegate" ||
     (adoptReq.kind === "setup" && adoptReq.mode === "delegate");
   const unlocked = (session && session.custodyPriv &&
@@ -8812,17 +9062,9 @@ function renderAdopt() {
   } else if ((adoptReq.kind === "delegate" ||
       (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) ||
       (isAnchorReq() && appKeyItems.length)) {
-    site.textContent = "Time-bound permission for " + adoptReq.app +
-      (adoptReq.wallet
-        ? ". Your wallet signs one typed permission; the signed " +
-          "proof goes to the app sealed, and it ends on the date " +
-          "you choose."
-        : ". A consent record and audit receipt are saved with " +
-          "your app keys.") +
-      (isAnchorReq()
-        ? " Your sealed " + adoptReq.label +
-          " signs one pointer record here; it is never released."
-        : "");
+    site.textContent = adoptReq.wallet
+      ? "Your wallet will sign this permission once."
+      : "Nothing is shared until you tap Allow.";
     if (isAnchorReq() && appKeyItems.length > 1) {
       appKeyItems.forEach(item => {
         const b = document.createElement("button");
@@ -8844,7 +9086,7 @@ function renderAdopt() {
     const grant = delegateGrant();
     const scopeFs = document.createElement("fieldset");
     const scopeLegend = document.createElement("legend");
-    scopeLegend.textContent = "Allow " + adoptReq.app + " to";
+    scopeLegend.textContent = "Permissions";
     scopeFs.appendChild(scopeLegend);
     adoptReq.scopes.forEach(scope => {
       const label = document.createElement("label");
@@ -8867,7 +9109,7 @@ function renderAdopt() {
     extra.appendChild(scopeFs);
     const durFs = document.createElement("fieldset");
     const durLegend = document.createElement("legend");
-    durLegend.textContent = "For how long";
+    durLegend.textContent = "Access ends";
     durFs.appendChild(durLegend);
     const options = delegateDurationOptions();
     if (!adoptReq.grantUntil)
@@ -8892,12 +9134,18 @@ function renderAdopt() {
       label.append(radio, span); durFs.appendChild(label);
     });
     extra.appendChild(durFs);
+    if (isAnchorReq()) {
+      const how = document.createElement("details");
+      const sum = document.createElement("summary");
+      sum.textContent = "How this works";
+      const detail = document.createElement("p");
+      detail.textContent = "Your public name stays the same. " +
+        adoptAppName() + " publishes updates for it until access " +
+        "ends or you remove it. Your full key is never released.";
+      how.append(sum, detail); extra.appendChild(how);
+    }
     primary.textContent = adoptState === "sending"
-      ? "Allowing…" : adoptReq.wallet
-        ? "Approve with wallet — sign once"
-        : isAnchorReq()
-          ? "Approve — point my name at their key"
-          : "Approve — allow scoped access";
+      ? "Allowing…" : adoptReq.wallet ? "Allow with wallet" : "Allow";
     primary.disabled = adoptState === "sending" ||
       !delegateGrant().scopes.length;
     primary.onclick = adoptReq.wallet

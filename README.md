@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-ajN/Xf2eMOUAREfHRF1/wktEJ4XC1EoYfJKsbqziUiouuVhNMhRcqMh8d8mvwKrR" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-obSkYe4qqN9WRh4NZXw+SP6A+ysYXNQQ6ERqrflsemnesU01DC+eVbd/u9Rdrro9" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -418,7 +418,7 @@ apps get the same sequence over the relay pairing request
 meta + ciphertext, single-read): `docs/native-headless-api.md`.
 Scoped delegate and anchor grants keep the main key sealed:
 each device/contributor gets a replaceable scoped key with
-expiry, renew, and revoke in Settings → Permissions. Hosts and
+expiry, renew, and revoke in Settings → Connected apps & devices. Hosts and
 gateways verify grants, signed actions, anchor records, status,
 and contributor aggregation with the open verifier contract in
 `docs/verifier.md` (`docs/delegate-grant.md`,
@@ -576,7 +576,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-ajN/Xf2eMOUAREfHRF1/wktEJ4XC1EoYfJKsbqziUiouuVhNMhRcqMh8d8mvwKrR" crossorigin="anonymous"></script>
+            integrity="sha384-obSkYe4qqN9WRh4NZXw+SP6A+ysYXNQQ6ERqrflsemnesU01DC+eVbd/u9Rdrro9" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

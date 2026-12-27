@@ -1876,7 +1876,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pP.locator("#settingsBackupRow").screenshot({ path:
     process.env.HOME + "/workspace/your_files/hyperpass-pako/settings-pako-mobile.png" });
-  // Review scoped app access: renew then revoke a delegation.
+  // Connected apps & devices: renew then revoke app access.
   const scoped = await pP.evaluate(async () => {
     const now = Math.floor(Date.now() / 1000);
     appKeyEnv = await Pako.create({
@@ -1899,9 +1899,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       app: "example-app", item: "thing", scopes: ["thing/read"],
       until: now + 30 * 86400, fid: 4294967999,
       sourceLabel: "Phone" });
+    await Consent.createDelegation(appKeyOpened.core, {
+      issuerPrivPkcs8: appKeyOpened.adminPriv,
+      issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+      app: "example-app", item: "thing", scopes: ["thing/read"],
+      until: now + 2 * 86400, fid: 4294967999,
+      sourceLabel: "Laptop" });
+    appKeyOpened.core.signers[2].created = now - 86400;
     document.getElementById("settingsPermissions").open = true;
     renderDelegations();
     const before = document.getElementById("delegationList").textContent;
+    const cardCount = document.querySelectorAll(
+      "#delegationList .connectedCard").length;
+    const countNote = document.getElementById(
+      "delegationNote").textContent;
     const renew = [...document.querySelectorAll("#delegationList button")]
       .find(b => b.textContent === "Renew 7 days");
     renew.click();
@@ -1914,7 +1925,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const confirmLabel = revoke.textContent;
     revoke.click();
     await new Promise(r => setTimeout(r, 800));
-    return { before, afterRenew, renewNote, confirmLabel,
+    return { before, cardCount, countNote, afterRenew, renewNote, confirmLabel,
       afterRevoke: document.getElementById("delegationList").textContent,
       revokeNote: document.getElementById("delegationNote").textContent,
       revoked: appKeyOpened.core.signers[0].revoked,
@@ -1922,10 +1933,17 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       laptopUntil: appKeyOpened.core.signers[0].expires,
       now };
   });
-  check("Review scoped app access renews then revokes",
-    /example-app · 2 devices or contributors/.test(scoped.before) &&
-    /Laptop: Thing Read · Ends soon/.test(scoped.before) &&
-    /Phone: Thing Read · Active/.test(scoped.before) &&
+  check("Connected apps renews then revokes, unified cards",
+    /Example App on Laptop/.test(scoped.before) &&
+    /Thing Read · until/.test(scoped.before) &&
+    /Last used not reported/.test(scoped.before) &&
+    /Ends soon/.test(scoped.before) &&
+    /Example App on Phone/.test(scoped.before) &&
+    scoped.cardCount === 2 &&
+    /History · 1 superseded grant/.test(scoped.before) &&
+    /2 connected apps active/.test(scoped.countNote) &&
+    /1 older grant is superseded/.test(scoped.countNote) &&
+    !/Scoped app access/.test(scoped.before) &&
     /Renewed Laptop for 7 more days/.test(scoped.renewNote) &&
     scoped.laptopUntil >= scoped.now + 8 * 86400 - 5 &&
     scoped.confirmLabel === "Confirm revoke Laptop" &&
@@ -1941,7 +1959,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .scrollIntoView({ block: "center" });
   });
   await pP.locator("#settingsPermissions").screenshot({ path:
-    path.join(shotDirP, "hyperpass-review-scoped-access.png") });
+    path.join(shotDirP, "hyperpass-connected-apps-devices.png") });
   // Profile card: name top, signed-in dot with text label, FID once.
   const card = await pP.evaluate(() => {
     document.getElementById("settingsBackupDetails").open = true;
@@ -4289,13 +4307,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     { timeout: 15000 });
   const frameC = pA.frames().find(f => f.url().includes("#app-key="));
   await frameC.waitForFunction(() =>
-    /Allow scoped access/.test(
+    /Allow Example App access\?/.test(
       document.getElementById("authHeadline").textContent) &&
-    /Thing Read, Thing Write/.test(
+    /granting access/.test(
+      document.getElementById("authIntro").textContent) &&
+    /full key stays with you/.test(
       document.getElementById("adoptBody").textContent) &&
-    /does not get your full key/.test(
-      document.getElementById("adoptBody").textContent) &&
-    /revoke or renew/.test(
+    /Connected apps & devices/.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
   check("delegateAppKey overlay scoped consent inside host page", true);
@@ -4323,8 +4341,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     grantUi.grant.scopes.join() === "thing/read" &&
     grantUi.grant.until < Math.floor(Date.now() / 1000) + 8 * 86400 &&
     grantUi.defaultUntil < Math.floor(Date.now() / 1000) + 8 * 86400 &&
-    /ends within 30 days/.test(grantUi.body) &&
-    /not a permanent copy/.test(grantUi.body),
+    /access ends automatically/.test(grantUi.body) &&
+    !/pointer|scoped access/i.test(grantUi.body),
     JSON.stringify(grantUi));
   await pA.waitForTimeout(900);
   await pA.screenshot({ path: path.join(shotDirA,
@@ -4358,7 +4376,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await frameC.click("#adoptWalletApprove");
   await frameC.waitForFunction(() =>
     document.getElementById("adoptPrimary").textContent ===
-      "Approve with wallet — sign once" &&
+      "Allow with wallet" &&
     /Wallet User · FID 4294967472/.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
@@ -4482,15 +4500,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     { timeout: 15000 });
   const frameE = pA.frames().find(f => f.url().includes("#app-key="));
   await frameE.waitForFunction(() =>
-    /Allow scoped access/.test(
+    /Allow Example App to publish\?/.test(
       document.getElementById("authHeadline").textContent) &&
-    /main name stays the same/.test(
-      document.getElementById("adoptBody").textContent) &&
-    /for Test device/.test(
-      document.getElementById("adoptBody").textContent) &&
-    /replaceable key/.test(
-      document.getElementById("adoptBody").textContent) &&
-    /does not get your full key/.test(
+    /Example App on Test device is asking/.test(
+      document.getElementById("authIntro").textContent) &&
+    /granting access/.test(
+      document.getElementById("authIntro").textContent) &&
+    !/pointer|main name|replaceable key/i.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
   check("anchorAppKey overlay plain consent inside host page", true);
@@ -4519,7 +4535,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await frameE.waitForFunction(() =>
     document.getElementById("adoptPrimary").textContent ===
-      "Approve — point my name at their key",
+      "Allow",
     null, { timeout: 15000 });
   await pA.waitForTimeout(700);
   await pA.screenshot({ path: path.join(shotDirA,
@@ -4609,9 +4625,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     renderDelegations();
   }, anchorProof.meta);
   await pS.waitForFunction(() =>
-    /Test device: Publish · Ends soon/.test(
+    /Example App on Test device/.test(
       document.getElementById("delegationList").textContent) &&
-    /main name points at this replaceable key until/.test(
+    /Publish · until/.test(
       document.getElementById("delegationList").textContent),
     null, { timeout: 15000 });
   // Another device advanced the pointer to sequence 20.
@@ -4800,10 +4816,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     expires: Date.now() + 600000 });
   await pN.goto(delReq.body.approveUrl);
   await pN.waitForFunction(() =>
-    /Allow scoped access/.test(
-      document.getElementById("authHeadline").textContent) &&
-    /Thing Read/.test(
-      document.getElementById("adoptBody").textContent),
+    /Allow Example App access\?/.test(
+      document.getElementById("authHeadline").textContent),
     null, { timeout: 15000 });
   check("native delegate approve sheet scoped consent", true);
   await pN.waitForTimeout(600);

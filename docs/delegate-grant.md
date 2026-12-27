@@ -119,8 +119,7 @@ App sequence/content meaning remains app-owned.
 - Expiry binds everywhere: UCAN `exp` = `until`; verify refuses
   after it. Default approval is 7 days, maximum 30 days from
   approval or renewal. There is no silent extension.
-- Renew: user renews in Hyperpass Settings → Permissions →
-  Review scoped app access (7/30 more days from the current
+- Renew: user renews in Hyperpass Settings → Connected apps & devices (7/30 more days from the current
   end; never shortening), producing a fresh UCAN
   for the same `signerDid` with later `exp`. Deliver that UCAN to
   the app (re-request flow or your own channel) and verify with

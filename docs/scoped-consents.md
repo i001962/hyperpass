@@ -79,7 +79,7 @@ actions, renew/revoke): `docs/delegate-grant.md`.
 The consent sheet lets the user uncheck scopes and pick the
 duration (default 7 days; 1/7/30 or shorter as requested,
 never later than asked and never over 30 days); the sealed payload and result meta carry the granted
-scopes/until. Settings → Permissions → Review scoped app access
+scopes/until. Settings → Connected apps & devices
 lists delegations grouped by app/device with plain scope
 words, Active/Ends soon/Expired/Revoked state, pointer expiry,
 Renew 7/30 more days (extend-only, still within 30 days of
