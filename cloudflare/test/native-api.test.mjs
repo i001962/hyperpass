@@ -198,6 +198,8 @@ test("handoff result meta bound to request, flags carried", () => {
   assert.equal(out.status, "done");
   assert.equal(out.result.meta.fid, "4294967472");
   assert.equal(out.result.meta.profile.display, "Typed Name");
+  assert.equal(out.result.meta.displayName, "Typed Name");
+  assert.equal(out.result.meta.profile.displayName, "Typed Name");
   assert.deepEqual(out.result.meta.setup, meta.setup);
   assert.equal(out.result.meta.injected, undefined);
   assert.match(validateHandoffResult(
@@ -215,4 +217,34 @@ test("handoff result meta bound to request, flags carried", () => {
     { result: { publicKey: pub65, ciphertext: "abc",
       meta: { ...meta, setup: { ...meta.setup,
         createdItem: "yes" } } } }, req).error, /setup flags/);
+});
+
+test("delegate meta: user may grant less, never more", () => {
+  const until = Math.floor(Date.now() / 1000) + 30 * 86400;
+  const { req } = validateHandoffRequest({ ...handoffReq,
+    kind: "delegate", scopes: ["thing/read", "thing/write"],
+    until });
+  const meta = { v: 1, fid: "4294967472", displayName: "Typed Name",
+    profile: { displayName: "Typed Name", pfp: null, url: null },
+    app: "example-app", item: "signer", label: "Example signer",
+    itemId: "itm_abcdefgh12345678",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    scopes: ["thing/read"], until: until - 23 * 86400,
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) } };
+  const out = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abcDEF123_-",
+      meta } }, req);
+  assert.equal(out.status, "done");
+  assert.deepEqual(out.result.meta.scopes, ["thing/read"]);
+  assert.equal(out.result.meta.until, until - 23 * 86400);
+  assert.equal(out.result.meta.displayName, "Typed Name");
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, scopes: [] } } }, req).error, /delegation/);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, until: until + 86400 } } }, req).error,
+    /delegation/);
 });

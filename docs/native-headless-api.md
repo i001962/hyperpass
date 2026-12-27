@@ -67,13 +67,18 @@ app: read result.meta, decrypt result locally, wipe
   recipient key to the session the user started, since app and
   purpose text are self-asserted by the requesting app.
 - Result: `{publicKey, ciphertext, meta}`. `meta` is the
-  contract in `docs/ftue-pairing-states.md`: `fid`, `profile`
-  (display/pfp/url or null), `app`, `item`, `label`, setup
+  contract in `docs/ftue-pairing-states.md`: `fid`, `displayName`,
+  `profile` (display/displayName/pfp/url or null), `app`, `item`,
+  `label`, setup
   flags `{mode, createdAccount, createdItem, existingItem}`
   on setup results, `itemId`, delegate `signerId`/`signerDid`/
   `scopes`/`until`, and consent `proof` ids. The relay bounds
-  meta and binds it to the registered request (app/item, mode,
-  scopes/until must match); unknown fields are dropped.
+  meta and binds it to the registered request (app/item, mode;
+  delegate scopes must be a non-empty subset of the request and
+  `until` no later than requested, because the user chooses what
+  to allow and for how long: 1/7/30 days or as requested, never
+  more than asked); unknown fields are dropped. Read granted
+  scopes/until from meta, not from your request.
   Setup/delegate results without meta are refused. Meta is
   routing/setup data, not authorization: verify the sealed
   body and capability binding for anything security-critical.
@@ -116,8 +121,10 @@ app: read result.meta, decrypt result locally, wipe
   plus user-initiated flow is the binding; a malicious app can
   still ask, and the user can still say no. Consent copy says
   Hyperpass does not know what the key is for.
-- Revocation: if the item is a signer, revoke it in Hyperpass
-  web Settings → Permissions (KEY_REMOVE) or let its TTL lapse.
+- Revocation: scoped app access is reviewed in Hyperpass web
+  Settings → Permissions → Review scoped app access, with plain
+  scope words, expiry date, Renew 7/30 days, and two-tap Revoke.
+  Network signers revoke there too (KEY_REMOVE), or let TTL lapse.
   Already-released bytes are not recalled; rotate the item in
   the bundle to cut off future releases.
 - Release is a copy, not a grant. Request expiry and the consent

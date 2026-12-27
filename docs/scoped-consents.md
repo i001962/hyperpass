@@ -70,8 +70,12 @@ envelope as item release, check code binds the request).
 Native apps use the same records via the handoff relay once a
 `delegate` kind is added there; today the relay is release-only.
 
-Settings → Backup → App-key bundle → Review scoped app access
-lists delegations with Revoke and Renew 30 days. Revoke marks
+The consent sheet lets the user uncheck scopes and pick the
+duration (1/7/30 days, or as requested, never later than the
+app asked); the sealed payload and result meta carry the granted
+scopes/until. Settings → Permissions → Review scoped app access
+lists delegations with plain scope words, expiry, Renew 7/30
+days, and two-tap Revoke. Revoke marks
 signer + consents revoked and appends a receipt; renew re-issues
 the UCAN with a later `exp` and appends a receipt. Neither
 recalls bytes already released.
@@ -98,11 +102,17 @@ later until. Revoke is the core record; if the signer was also
 registered at the network layer, revoke there too (KEY_REMOVE
 typed data, wallet-signed) so both layers stop honoring it.
 
-Blocker: the approve-panel wallet-sign step (injected /
-WalletConnect provider inside the consent overlay, account
-picker before signing) is not wired yet; the verification and
-record layer above is shipped and tested, and the existing BYO
-wallet flow already proves typed-data-only signing in the SDK.
+Approve-panel wallet sign is wired for delegate grants:
+"Approve with my wallet instead" discovers injected EIP-6963
+wallets, account is picked before any signing prompt, custody
+must resolve to an FID, and the wallet signs exactly one
+ConsentGrant. The signed proof travels in the sealed payload
+with the signer seed + UCAN; result meta carries granted
+scopes/until and displayName. WalletConnect inside the approve
+panel is not wired (injected only); real WalletConnect pairing
+remains unproven. Wallet-only grants have no bundle record, so
+early revoke is a verifier-side check, not a Settings flip;
+expiry is enforced by the verifier and copy says so.
 
 ## Delegated-key proof binding
 
@@ -152,7 +162,7 @@ check core or the network layer live.
 
 ## Not solved here
 
-Native handoff `delegate` kind, approve-panel external-wallet
+Approve-panel external-wallet
 sign step, multi-device sync of consent/receipt state (merge
 rules exist for items; core comes from the newer manifest),
 scope registry/signed app claims, and network-layer absolute

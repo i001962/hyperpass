@@ -103,7 +103,8 @@ export function validateHandoffRequest(body, now = Date.now()) {
 // setup flags, and consent proof ids so the requesting app can
 // finish its own setup. The relay validates and bounds meta and
 // binds it to the registered request (app/item, setup mode,
-// delegate scopes/until); unknown fields are dropped. Meta is
+// delegate scopes subset + expiry no later than requested);
+// unknown fields are dropped. Meta is
 // routing data, not authorization.
 function validateMeta(meta, rec) {
   if (meta === undefined || meta === null) {
@@ -130,11 +131,14 @@ function validateMeta(meta, rec) {
     const pfp = clean(meta.profile.pfp, 512) || null;
     if (pfp && !/^https:\/\//.test(pfp))
       return { error: "bad result meta profile pfp" };
-    profile = { display: clean(meta.profile.display, 128) || null,
-      pfp, url };
+    const display = clean(meta.profile.display ||
+      meta.profile.displayName, 128) || null;
+    profile = { display, displayName: display, pfp, url };
   }
   const out = { v: 1,
     fid: meta.fid == null ? null : String(meta.fid),
+    displayName: profile ? profile.displayName
+      : clean(meta.displayName, 128) || null,
     profile,
     app: clean(meta.app, 64), item: clean(meta.item, 64),
     label: clean(meta.label, 128) };
@@ -160,17 +164,26 @@ function validateMeta(meta, rec) {
   const delegate = rec && (rec.kind === "delegate" ||
     (rec.kind === "setup" && rec.mode === "delegate"));
   if (delegate) {
+    // The user may grant less than the app asked for: scopes a
+    // non-empty subset of the request, expiry no later than
+    // requested. Granting more than asked is refused.
+    const scopesOk = Array.isArray(meta.scopes) &&
+      meta.scopes.length > 0 &&
+      meta.scopes.every(x => rec.scopes.includes(x)) &&
+      new Set(meta.scopes).size === meta.scopes.length;
+    const until = Number(meta.until);
     if (!idOk(meta.signerId, "sgn") ||
         typeof meta.signerDid !== "string" ||
         !/^did:key:z[1-9A-HJ-NP-Za-km-z]{20,128}$/
           .test(meta.signerDid) ||
-        JSON.stringify(meta.scopes) !== JSON.stringify(rec.scopes) ||
-        Number(meta.until) !== Number(rec.until))
+        !scopesOk ||
+        !Number.isFinite(until) || until <= 0 ||
+        until > Number(rec.until))
       return { error: "bad result meta delegation" };
     out.signerId = meta.signerId;
     out.signerDid = meta.signerDid;
-    out.scopes = rec.scopes.slice();
-    out.until = rec.until;
+    out.scopes = meta.scopes.slice();
+    out.until = until;
   }
   if (meta.proof !== undefined) {
     const p = meta.proof;

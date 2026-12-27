@@ -520,14 +520,16 @@ no server record, anyone can re-check it.</p>
 <p>One sealed file other apps can extend with their own keys. Your passkey opens it; add a bundle password if you want a second way in. Apps only ever get their own item, after you allow it.</p>
 <form autocomplete="off"><input id="pakoPassword" type="password" placeholder="Bundle password (optional)" autocomplete="new-password"></form>
 <button id="settingsSavePako" class="secondary">Save app-key bundle</button>
-<button id="settingsDelegations" class="secondary">Review scoped app access</button>
-<div id="delegationList"></div>
 <p id="pakoNote" aria-live="polite"></p>
 </details>
 </details>
 </div>
 <div class="settingsSection"><details id="settingsPermissions"><summary>Permissions <span id="signerCount"></span></summary>
 <div id="signerList">Loading signers…</div>
+<p><b>Scoped app access</b><br>Apps you allowed to post or publish for a limited time, without your full key. Revoke or renew here.</p>
+<button id="settingsDelegations" class="secondary">Review scoped app access</button>
+<div id="delegationList"></div>
+<p id="delegationNote" aria-live="polite"></p>
 </details></div>
 <div class="settingsSection"><details id="settingsCustody"><summary>Passkey and recovery</summary>
 <p id="passkeyState" aria-live="polite"></p>
@@ -598,7 +600,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1628";
+const APP_VERSION = "v2026.12.26-1716";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -7143,30 +7145,40 @@ async function importPakoText(env, expectedCustody) {
 // Scoped delegations in the app-key bundle: list, revoke, renew.
 // Passkey step-up opens the envelope; records + receipts reseal.
 async function renderDelegations() {
-  const box = $("delegationList"), note = $("pakoNote");
+  const box = $("delegationList"),
+    note = $("delegationNote") || $("pakoNote");
   box.innerHTML = "";
   const signers = (appKeyOpened.core.signers || []).filter(s => s.app);
   if (!signers.length) {
     note.textContent = "No scoped app access yet.";
     return;
   }
-  note.textContent = "Scoped app access in your app-key bundle:";
+  note.textContent = "Scoped app access you allowed:";
   for (const signer of signers) {
     const row = document.createElement("div");
     const text = document.createElement("p");
     const expired = signer.expires &&
       signer.expires * 1000 <= Date.now();
+    const when = signer.expires ? new Date(signer.expires * 1000)
+      .toLocaleDateString(undefined,
+        { month: "short", day: "numeric", year: "numeric" }) : "";
     text.textContent = signer.app + ": " +
-      (signer.scope || []).join(", ") + " · " +
-      (signer.revoked ? "revoked"
-        : expired ? "expired"
-        : "until " + new Date(signer.expires * 1000).toLocaleDateString());
+      (signer.scope || []).map(delegateScopeWords).join(", ") +
+      " · " + (signer.revoked ? "revoked"
+        : expired ? "expired " + when : "until " + when);
     row.appendChild(text);
     if (!signer.revoked) {
       const revoke = document.createElement("button");
       revoke.className = "secondary";
       revoke.textContent = "Revoke " + signer.app;
       revoke.onclick = async () => {
+        if (revoke.dataset.confirm !== "1") {
+          revoke.dataset.confirm = "1";
+          revoke.textContent = "Confirm revoke " + signer.app;
+          note.textContent = "Revoking stops future use by " +
+            signer.app + ". Tap Confirm revoke to finish.";
+          return;
+        }
         try {
           await Consent.revokeDelegation(appKeyOpened.core, signer.id);
           appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
@@ -7178,29 +7190,34 @@ async function renderDelegations() {
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(revoke);
-      const renew = document.createElement("button");
-      renew.className = "secondary";
-      renew.textContent = "Renew 30 days";
-      renew.onclick = async () => {
-        try {
-          const until = Math.floor(Date.now() / 1000) + 30 * 86400;
-          await Consent.renewDelegation(appKeyOpened.core, {
-            issuerPrivPkcs8: appKeyOpened.adminPriv,
-            issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
-            signerId: signer.id, until });
-          appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
-          appKeyStoreEnvelope();
-          renderDelegations();
-          note.textContent = "Renewed " + signer.app + " for 30 days.";
-        } catch (e) { note.textContent = e.message; }
-      };
-      row.appendChild(renew);
+      for (const days of [7, 30]) {
+        const renew = document.createElement("button");
+        renew.className = "secondary";
+        renew.textContent = "Renew " + days + " days";
+        renew.onclick = async () => {
+          try {
+            const until = Math.floor(Date.now() / 1000) +
+              days * 86400;
+            await Consent.renewDelegation(appKeyOpened.core, {
+              issuerPrivPkcs8: appKeyOpened.adminPriv,
+              issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+              signerId: signer.id, until });
+            appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
+            appKeyStoreEnvelope();
+            renderDelegations();
+            note.textContent = "Renewed " + signer.app + " for " +
+              days + " days, until " + new Date(until * 1000)
+                .toLocaleDateString() + ".";
+          } catch (e) { note.textContent = e.message; }
+        };
+        row.appendChild(renew);
+      }
     }
     box.appendChild(row);
   }
 }
 $("settingsDelegations").onclick = async () => {
-  const note = $("pakoNote");
+  const note = $("delegationNote") || $("pakoNote");
   try {
     if (!(await requireCustody())) {
       note.textContent = "Unlock your account first.";
@@ -7458,8 +7475,16 @@ function appKeyExit() {
 // without another round trip.
 function appKeyResultMeta(extra) {
   const profile = currentProfile();
-  return { v: 1, fid: session && session.fid ? String(session.fid) : null,
-    profile: profile ? { display: profile.display || null,
+  const wallet = adoptReq && adoptReq.wallet;
+  return { v: 1, fid: wallet ? String(wallet.fid)
+      : session && session.fid ? String(session.fid) : null,
+    displayName: wallet ? wallet.displayName || null
+      : profile ? profile.display || null : null,
+    profile: wallet ? { display: wallet.displayName || null,
+        displayName: wallet.displayName || null,
+        pfp: wallet.pfp || null, url: null }
+      : profile ? { display: profile.display || null,
+      displayName: profile.display || null,
       pfp: profile.pfp || null, url: profile.url || null } : null,
     app: adoptReq.app, item: adoptReq.item,
     label: adoptReq.label,
@@ -7662,6 +7687,40 @@ function appKeyItemBytes(item) {
   if (typeof payload === "string") return A.enc.encode(payload);
   return A.enc.encode(JSON.stringify(payload || null));
 }
+// Delegate grant the user actually approves: scopes are a subset
+// of what the app asked for, expiry never later than requested.
+// The app proposes; the user chooses what and how long. This is
+// the time-bound permission, never a permanent key copy.
+function delegateScopeWords(scope) {
+  const known = { "cast.publish": "Post", "cast.remove": "Remove posts",
+    "reaction.like": "Like", "reaction.recast": "Recast",
+    "reaction.remove": "Remove likes", "link.follow": "Follow",
+    "link.unfollow": "Unfollow", "profile.update": "Update profile",
+    "post": "Post", "publish": "Publish", "post.publish": "Publish posts" };
+  if (known[scope]) return known[scope];
+  const words = String(scope).split(/[\/._-]+/).filter(Boolean)
+    .map(w => w[0].toUpperCase() + w.slice(1));
+  return words.join(" ") || String(scope);
+}
+function delegateGrant() {
+  const asked = adoptReq.scopes || [];
+  const scopes = (adoptReq.grantScopes || asked)
+    .filter(x => asked.includes(x));
+  const until = Math.min(adoptReq.grantUntil || adoptReq.until,
+    adoptReq.until);
+  return { scopes, until };
+}
+function delegateDurationOptions() {
+  const now = Math.floor(Date.now() / 1000);
+  const opts = [1, 7, 30].map(d => ({ days: d,
+    until: now + d * 86400, label: d === 1 ? "1 day" : d + " days" }))
+    .filter(o => o.until <= adoptReq.until + 3600);
+  if (!opts.some(o => Math.abs(o.until - adoptReq.until) < 3600))
+    opts.push({ days: 0, until: adoptReq.until,
+      label: "Until " + new Date(adoptReq.until * 1000)
+        .toLocaleDateString() + " (as requested)" });
+  return opts;
+}
 async function appKeyApprove() {
   if (!adoptReq || adoptState === "sending") return;
   const { appKeyExpired, sealReleasePayload } =
@@ -7677,16 +7736,21 @@ async function appKeyApprove() {
       // item and released sealed to the recipient. The
       // full-strength item never moves; revoke/renew in Settings.
       const now = Math.floor(Date.now() / 1000);
+      const grant = delegateGrant();
+      if (!grant.scopes.length)
+        throw new Error("Choose at least one permission, or cancel.");
+      if (grant.until <= now)
+        throw new Error("That permission already expired. Try again from the app.");
       const del = await Consent.createDelegation(appKeyOpened.core, {
         issuerPrivPkcs8: appKeyOpened.adminPriv,
         issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
         app: adoptReq.app, item: adoptReq.item,
-        fid: session.fid, scopes: adoptReq.scopes,
-        until: adoptReq.until, now, label: adoptReq.label });
+        fid: session.fid, scopes: grant.scopes,
+        until: grant.until, now, label: adoptReq.label });
       const payload = A.enc.encode(JSON.stringify({
         seed: Pako.b64u(del.seed), ucan: del.ucan,
         signerId: del.signer.id, signerDid: del.signer.did,
-        scopes: adoptReq.scopes, until: adoptReq.until }));
+        scopes: grant.scopes, until: grant.until }));
       del.seed.fill(0);
       const item = await appKeyAddItem(payload, adoptReq.label);
       del.consent.item_id = item.id;
@@ -7696,12 +7760,13 @@ async function appKeyApprove() {
       adoptState = "done";
       appKeySendResult({ ...body, meta: appKeyResultMeta({
         itemId: item.id, signerId: del.signer.id,
-        signerDid: del.signer.did, scopes: adoptReq.scopes,
-        until: adoptReq.until,
+        signerDid: del.signer.did, scopes: grant.scopes,
+        until: grant.until,
         proof: { consentId: del.consent.id,
           receiptHash: del.receipt.hash } }) }, null);
+      adoptReq.grantedUntil = grant.until;
       log("scoped delegation created for " + adoptReq.app +
-        " scopes " + adoptReq.scopes.join(","));
+        " scopes " + grant.scopes.join(","));
       showStep(); return;
     }
     if (adoptReq.kind === "seal") {
@@ -7754,6 +7819,9 @@ function appKeyAccount() {
       ? { custody: selected, fid: session.fid } : null);
 }
 function appKeyAccountText() {
+  if (adoptReq && adoptReq.wallet)
+    return (adoptReq.wallet.displayName || "your Hypersnap ID") +
+      " · FID " + adoptReq.wallet.fid;
   const a = appKeyAccount();
   if (!a) return "your Hypersnap ID";
   return accountName(a) + (a.fid ? " · FID " + a.fid : "");
@@ -7921,6 +7989,143 @@ function appKeyProfileForm(extra, primary) {
   sync();
   setTimeout(() => name.focus({ preventScroll: true }), 250);
 }
+
+// External-wallet approve for delegate grants: the wallet is
+// custody, picked before any signing prompt, and signs exactly
+// one EIP-712 ConsentGrant naming fid/custody/app/item/signer/
+// scopes/resource/nonce/deadline/until. No passkey, no bundle,
+// no generic signing. The signed proof travels in the sealed
+// payload; expiry is enforced by the verifier. Early revoke for
+// wallet-only grants has no bundle record to flip, so copy says
+// the grant ends at expiry instead of promising Settings revoke.
+async function discoverWallets() {
+  const found = new Map();
+  const onAnnounce = e => {
+    const d = e.detail || {};
+    if (d.provider && d.info)
+      found.set(d.info.uuid || d.info.rdns || d.info.name,
+        { name: d.info.name || "Wallet", provider: d.provider });
+  };
+  window.addEventListener("eip6963:announceProvider", onAnnounce);
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  await sleep(600);
+  window.removeEventListener("eip6963:announceProvider", onAnnounce);
+  if (!found.size && window.ethereum)
+    found.set("injected", { name: "Wallet", provider: window.ethereum });
+  return [...found.values()];
+}
+async function walletPickProvider(entry) {
+  try {
+    const accounts = await entry.provider.request(
+      { method: "eth_requestAccounts" });
+    if (!accounts || !accounts.length)
+      throw new Error("No account came back from that wallet.");
+    adoptReq.walletProvider = entry;
+    if (accounts.length > 1) {
+      adoptReq.walletAccounts = accounts;
+      adoptNoteText = "Choose the account that holds your ID.";
+    } else await walletPickAccount(accounts[0]);
+  } catch (e) {
+    adoptNoteText = e && e.code === 4001
+      ? "You declined in your wallet. Nothing was approved."
+      : String(e.message || e).slice(0, 240);
+  }
+  showStep();
+}
+async function walletPickAccount(custody) {
+  try {
+    const found = await readNativeAccount(custody);
+    if (!found || !found.fid)
+      throw new Error("That wallet is not listed as the custody " +
+        "wallet for a Hypersnap ID. Pick another account, or " +
+        "approve with your passkey instead.");
+    let displayName = found.displayName || "", pfp = null;
+    try {
+      const prof = await nodeProfile(found.fid);
+      displayName = prof.profile.display || displayName;
+      pfp = prof.profile.pfp || null;
+    } catch (e) {}
+    adoptReq.wallet = { custody, fid: found.fid, displayName, pfp };
+    adoptReq.walletAccounts = null;
+    adoptNoteText = "";
+  } catch (e) { adoptNoteText = String(e.message || e).slice(0, 300); }
+}
+async function walletStartApprove() {
+  adoptNoteText = "Looking for your wallet…"; renderAdopt();
+  const wallets = await discoverWallets();
+  if (!wallets.length) {
+    adoptNoteText = "No wallet found in this browser. Open this " +
+      "page in your wallet browser, or approve with your passkey.";
+    renderAdopt(); return;
+  }
+  if (wallets.length > 1) {
+    adoptReq.walletProviders = wallets;
+    adoptNoteText = "Choose your wallet.";
+    renderAdopt(); return;
+  }
+  await walletPickProvider(wallets[0]);
+}
+async function walletApproveGrant() {
+  if (!adoptReq || !adoptReq.wallet || adoptState === "sending") return;
+  const { appKeyExpired, sealReleasePayload } =
+    await import("./app-key.js");
+  if (appKeyExpired(adoptReq)) { adoptState = "expired"; showStep(); return; }
+  adoptState = "sending"; adoptNoteText = ""; renderAdopt();
+  try {
+    const grant = delegateGrant();
+    if (!grant.scopes.length)
+      throw new Error("Choose at least one permission, or cancel.");
+    const now = Math.floor(Date.now() / 1000);
+    if (grant.until <= now)
+      throw new Error("That permission already expired. Try again from the app.");
+    const kp = await crypto.subtle.generateKey(
+      { name: "Ed25519" }, true, ["sign", "verify"]);
+    const pub = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    const seed = Pako.unb64u(jwk.d);
+    const signerDid = Consent.didKeyFromEd25519(pub);
+    const resource = Consent.resourceUri({ fid: adoptReq.wallet.fid,
+      app: adoptReq.app, item: adoptReq.item });
+    const nonce = String(BigInt("0x" + A.hex(A.rand(8))));
+    const typedData = Consent.eip712ConsentGrant({
+      fid: adoptReq.wallet.fid, custody: adoptReq.wallet.custody,
+      app: adoptReq.app, item: adoptReq.item, signerDid,
+      scopes: grant.scopes, resource, nonce,
+      deadline: now + 600, until: grant.until });
+    const signature = await adoptReq.walletProvider.provider.request({
+      method: "eth_signTypedData_v4",
+      params: [adoptReq.wallet.custody, JSON.stringify(typedData)] });
+    const core = { signers: [], consents: [], receipts: [] };
+    const rec = await Consent.recordExternalGrant(core, {
+      typedData, signature,
+      typedDataDigest: td => H.typedDataDigest(td),
+      recoverAddress: (digest, sig) => A.recoverAddress(digest, sig),
+      signerSeed: seed, at: now });
+    const payload = A.enc.encode(JSON.stringify({
+      seed: Pako.b64u(seed), ucan: rec.ucan,
+      signerId: rec.signer.id, signerDid,
+      scopes: grant.scopes, until: grant.until,
+      proof: { typedData, signature } }));
+    seed.fill(0);
+    const body = await sealReleasePayload(adoptReq, payload);
+    adoptState = "done"; adoptReq.grantedUntil = grant.until;
+    appKeySendResult({ ...body, meta: appKeyResultMeta({
+      itemId: "itm_" + Pako.b64u(A.rand(12)),
+      signerId: rec.signer.id, signerDid,
+      scopes: grant.scopes, until: grant.until,
+      proof: { consentId: rec.consent.id,
+        receiptHash: rec.receipt.hash } }) }, null);
+    log("wallet delegation created for " + adoptReq.app +
+      " scopes " + grant.scopes.join(","));
+  } catch (e) {
+    adoptState = "consent";
+    adoptNoteText = e && e.code === 4001
+      ? "You declined in your wallet. Nothing was approved."
+      : String(e.message || e).slice(0, 300);
+  }
+  showStep();
+}
 function renderAdopt() {
   const body = $("adoptBody"), box = $("adoptAccounts"),
     site = $("appKeyDetail"), primary = $("adoptPrimary"),
@@ -7952,8 +8157,9 @@ function renderAdopt() {
       ? "App key saved, sealed in your app-key bundle."
       : adoptReq.kind === "delegate"
       ? "Scoped access allowed until " +
-        new Date(adoptReq.until * 1000).toLocaleDateString() +
-        ". Revoke or renew it in Settings under Backup." +
+        new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
+          .toLocaleDateString() +
+        ". Revoke or renew it in Settings, Permissions." +
         (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.handoffId
         ? "App key released, sealed to the requesting app. " +
@@ -7999,11 +8205,14 @@ function renderAdopt() {
     (adoptReq.kind === "delegate" ||
         (adoptReq.kind === "setup" && adoptReq.mode === "delegate")
       ? "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
-        " gets a new scoped signer for: " +
-        adoptReq.scopes.join(", ") + ", until " +
-        new Date(adoptReq.until * 1000).toLocaleDateString() +
-        ". It does not get your full key. You can revoke or " +
-        "renew this in Settings; revoking stops future use."
+        " asks to: " +
+        adoptReq.scopes.map(delegateScopeWords).join(", ") +
+        ". Choose what to allow and for how long below. " +
+        "It does not get your full key, and this is not a " +
+        "permanent copy. " + (adoptReq.wallet
+          ? "It ends on the date you choose."
+          : "You can revoke or renew this in Settings, " +
+            "Permissions; revoking stops future use.")
       : adoptReq.kind === "seal"
       ? "Save this item for " + appKeyAccountText() + ", sealed under " +
         adoptReq.app + " / " + adoptReq.item +
@@ -8033,8 +8242,11 @@ function renderAdopt() {
     b.onclick = () => appKeyUnlockAccount(a);
     box.appendChild(b);
   });
-  const unlocked = session && session.custodyPriv &&
-    session.custody === selected;
+  const isDelegate = adoptReq.kind === "delegate" ||
+    (adoptReq.kind === "setup" && adoptReq.mode === "delegate");
+  const unlocked = (session && session.custodyPriv &&
+    session.custody === selected) ||
+    (isDelegate && adoptReq.wallet);
   if (!unlocked) {
     const known = knownAccounts().filter(a => !a.guest);
     if (adoptReq.kind === "setup" &&
@@ -8072,7 +8284,40 @@ function renderAdopt() {
         extra.appendChild(create);
       }
     }
-  } else if (!session.fid) {
+    if (isDelegate) {
+      if (adoptReq.walletProviders) {
+        adoptReq.walletProviders.forEach(w => {
+          const b = document.createElement("button");
+          b.className = "secondary";
+          b.textContent = "Use " + w.name;
+          b.onclick = () => { adoptReq.walletProviders = null;
+            walletPickProvider(w); };
+          extra.appendChild(b);
+        });
+      } else if (adoptReq.walletAccounts) {
+        adoptReq.walletAccounts.forEach(addr => {
+          const b = document.createElement("button");
+          b.className = "secondary";
+          b.textContent = addr.slice(0, 6) + "…" + addr.slice(-4);
+          b.onclick = async () => { await walletPickAccount(addr);
+            showStep(); };
+          extra.appendChild(b);
+        });
+      } else {
+        const wb = document.createElement("button");
+        wb.className = "secondary";
+        wb.id = "adoptWalletApprove";
+        wb.textContent = "Approve with my wallet instead";
+        wb.onclick = walletStartApprove;
+        extra.appendChild(wb);
+        const wp = document.createElement("p");
+        wp.textContent = "Your wallet signs one typed permission. " +
+          "No passkey, and the app never gets your full key. " +
+          "The permission ends on the date you choose.";
+        extra.appendChild(wp);
+      }
+    }
+  } else if (!(session && session.fid) && !(isDelegate && adoptReq.wallet)) {
     // Pending account: finish registration/profile/backup in
     // this sheet before any item work.
     site.textContent = "Your keys are ready. Register to mint " +
@@ -8083,7 +8328,7 @@ function renderAdopt() {
       adoptReq.creating = true; adoptReq.registerStarted = true;
       showStep(); $("register").click();
     };
-  } else if (!appKeyOpened) {
+  } else if (!appKeyOpened && !(isDelegate && adoptReq.wallet)) {
     if (adoptReq.appKeyNoPrf) {
       site.textContent = "This passkey cannot open app keys " +
         "here, so use an app-key password. It creates or opens " +
@@ -8124,15 +8369,72 @@ function renderAdopt() {
     }
   } else if (adoptReq.kind === "delegate" ||
       (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) {
-    site.textContent = "Scoped signer for " + adoptReq.app +
-      " / " + adoptReq.item + ": " + adoptReq.scopes.join(", ") +
-      " until " + new Date(adoptReq.until * 1000).toLocaleString() +
-      ". A consent record and audit receipt are saved in your " +
-      "app-key bundle.";
+    site.textContent = "Time-bound permission for " + adoptReq.app +
+      (adoptReq.wallet
+        ? ". Your wallet signs one typed permission; the signed " +
+          "proof goes to the app sealed, and it ends on the date " +
+          "you choose."
+        : ". A consent record and audit receipt are saved in your " +
+          "app-key bundle.");
+    const grant = delegateGrant();
+    const scopeFs = document.createElement("fieldset");
+    const scopeLegend = document.createElement("legend");
+    scopeLegend.textContent = "Allow " + adoptReq.app + " to";
+    scopeFs.appendChild(scopeLegend);
+    adoptReq.scopes.forEach(scope => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.className = "delegateScope";
+      box.value = scope; box.checked = grant.scopes.includes(scope);
+      box.onchange = () => {
+        adoptReq.grantScopes = [...extra.querySelectorAll(
+          ".delegateScope:checked")].map(x => x.value);
+        primary.disabled = !adoptReq.grantScopes.length ||
+          adoptState === "sending";
+      };
+      const span = document.createElement("span");
+      span.textContent = delegateScopeWords(scope);
+      const small = document.createElement("small");
+      small.textContent = scope; span.appendChild(small);
+      label.append(box, span); scopeFs.appendChild(label);
+    });
+    extra.appendChild(scopeFs);
+    const durFs = document.createElement("fieldset");
+    const durLegend = document.createElement("legend");
+    durLegend.textContent = "For how long";
+    durFs.appendChild(durLegend);
+    const options = delegateDurationOptions();
+    if (!adoptReq.grantUntil)
+      adoptReq.grantUntil = (options.filter(o => o.days)
+        .pop() || options[0]).until;
+    options.forEach(o => {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const radio = document.createElement("input");
+      radio.type = "radio"; radio.name = "delegateDuration";
+      radio.className = "delegateDuration";
+      radio.value = String(o.until);
+      radio.checked = Math.abs(o.until - adoptReq.grantUntil) < 3600;
+      radio.onchange = () => { adoptReq.grantUntil = o.until; };
+      const span = document.createElement("span");
+      span.textContent = o.label;
+      const small = document.createElement("small");
+      small.textContent = "Ends " + new Date(o.until * 1000)
+        .toLocaleDateString(undefined,
+          { month: "short", day: "numeric", year: "numeric" });
+      span.appendChild(small);
+      label.append(radio, span); durFs.appendChild(label);
+    });
+    extra.appendChild(durFs);
     primary.textContent = adoptState === "sending"
-      ? "Allowing…" : "Approve — allow scoped access";
-    primary.disabled = adoptState === "sending";
-    primary.onclick = appKeyApprove;
+      ? "Allowing…" : adoptReq.wallet
+        ? "Approve with wallet — sign once"
+        : "Approve — allow scoped access";
+    primary.disabled = adoptState === "sending" ||
+      !delegateGrant().scopes.length;
+    primary.onclick = adoptReq.wallet
+      ? walletApproveGrant : appKeyApprove;
   } else if (adoptReq.kind === "seal") {
     site.textContent = "Searched " + appKeyAccountText() +
       " sealed items. Will save as: " + adoptReq.label +

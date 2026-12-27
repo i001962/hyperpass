@@ -1802,7 +1802,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primary && backupIdle.primaryClass === "" &&
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
-      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako","settingsDelegations"]) &&
+      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako"]) &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
     /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
@@ -1856,27 +1856,30 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
       app: "example-app", item: "thing", scopes: ["thing/read"],
       until: now + 86400, fid: 4294967999 });
-    document.getElementById("settingsBackupDetails").open = true;
+    document.getElementById("settingsPermissions").open = true;
     renderDelegations();
     const before = document.getElementById("delegationList").textContent;
     const renew = [...document.querySelectorAll("#delegationList button")]
-      .find(b => b.textContent === "Renew 30 days");
+      .find(b => b.textContent === "Renew 7 days");
     renew.click();
     await new Promise(r => setTimeout(r, 800));
     const afterRenew = document.getElementById("delegationList").textContent;
-    const renewNote = document.getElementById("pakoNote").textContent;
+    const renewNote = document.getElementById("delegationNote").textContent;
     const revoke = [...document.querySelectorAll("#delegationList button")]
       .find(b => b.textContent === "Revoke example-app");
     revoke.click();
+    const confirmLabel = revoke.textContent;
+    revoke.click();
     await new Promise(r => setTimeout(r, 800));
-    return { before, afterRenew, renewNote,
+    return { before, afterRenew, renewNote, confirmLabel,
       afterRevoke: document.getElementById("delegationList").textContent,
-      revokeNote: document.getElementById("pakoNote").textContent,
+      revokeNote: document.getElementById("delegationNote").textContent,
       revoked: appKeyOpened.core.signers[0].revoked };
   });
   check("Review scoped app access renews then revokes",
-    /example-app: thing\/read/.test(scoped.before) &&
-    /Renewed example-app for 30 days/.test(scoped.renewNote) &&
+    /example-app: Thing Read/.test(scoped.before) &&
+    /Renewed example-app for 7 days/.test(scoped.renewNote) &&
+    scoped.confirmLabel === "Confirm revoke example-app" &&
     /revoked/.test(scoped.afterRevoke) && scoped.revoked &&
     /Future use is stopped/.test(scoped.revokeNote),
     JSON.stringify(scoped));
@@ -1887,7 +1890,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     document.getElementById("delegationList")
       .scrollIntoView({ block: "center" });
   });
-  await pP.locator("#settingsBackupRow").screenshot({ path:
+  await pP.locator("#settingsPermissions").screenshot({ path:
     path.join(shotDirP, "hyperpass-review-scoped-access.png") });
   // Profile card: name top, signed-in dot with text label, FID once.
   const card = await pP.evaluate(() => {
@@ -4224,10 +4227,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .replace(/\//g, "_").replace(/=+$/, "");
     window.__appKey = "pending";
     Hyperpass.delegateAppKey({ app: "example-app", item: "thing",
-      scopes: ["thing/read"], until: Math.floor(Date.now() / 1000) + 86400,
+      scopes: ["thing/read", "thing/write"],
+      until: Math.floor(Date.now() / 1000) + 30 * 86400,
       requestId: "harness-request-3", publicKey,
       expires: Date.now() + 300000, purpose: "Read your thing" })
-      .then(() => { window.__appKey = "resolved"; })
+      .then(r => { window.__appKey = "resolved";
+        window.__appKeyResult = r; })
       .catch(e => { window.__appKey = "rejected:" + e.message; });
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
@@ -4236,7 +4241,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await frameC.waitForFunction(() =>
     /Allow scoped access/.test(
       document.getElementById("authHeadline").textContent) &&
-    /scoped signer for: thing\/read/.test(
+    /Thing Read, Thing Write/.test(
       document.getElementById("adoptBody").textContent) &&
     /does not get your full key/.test(
       document.getElementById("adoptBody").textContent) &&
@@ -4244,13 +4249,83 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
   check("delegateAppKey overlay scoped consent inside host page", true);
+  const grantUi = await frameC.evaluate(() => {
+    // Simulate the unlocked approve state to prove the grant
+    // controls: uncheck one scope, pick 7 days.
+    session = { fid: 4294967472, custody: "0x" + "11".repeat(20),
+      custodyPriv: new Uint8Array(32).fill(7) };
+    appKeyOpened = { core: { signers: [], consents: [] },
+      items: [] };
+    renderAdopt();
+    const boxes = [...document.querySelectorAll(".delegateScope")];
+    const durs = [...document.querySelectorAll(".delegateDuration")];
+    boxes.find(b => b.value === "thing/write").click();
+    const seven = durs[1];
+    seven.click();
+    return { scopes: boxes.map(b => b.value + ":" + b.checked),
+      durations: durs.length,
+      grant: delegateGrant(),
+      body: document.getElementById("adoptBody").textContent };
+  });
+  check("delegate consent: user narrows scopes + duration",
+    grantUi.durations >= 3 &&
+    grantUi.grant.scopes.join() === "thing/read" &&
+    grantUi.grant.until < Math.floor(Date.now() / 1000) + 8 * 86400 &&
+    /not a permanent copy/.test(grantUi.body),
+    JSON.stringify(grantUi));
   await pA.waitForTimeout(900);
   await pA.screenshot({ path: path.join(shotDirA,
     "delegate-scoped-consent-overlay.png") });
-  await frameC.click("#adoptCancel");
+  // External-wallet approve: mock injected wallet signs the one
+  // ConsentGrant typed struct; account picked before signing.
+  await frameC.evaluate(() => {
+    session = null; appKeyOpened = null;
+    adoptReq.wallet = null; adoptReq.grantScopes = null;
+    adoptReq.grantUntil = null; adoptState = "consent";
+    const priv = new Uint8Array(32).fill(7);
+    const custody = A.custodyAddress(priv);
+    window.__walletCalls = [];
+    window.ethereum = { request: async ({ method, params }) => {
+      window.__walletCalls.push(method);
+      if (method === "eth_requestAccounts") return [custody];
+      if (method === "eth_signTypedData_v4") {
+        const td = JSON.parse(params[1]);
+        window.__walletTyped = td;
+        return "0x" + A.hex(A.custodySign(priv,
+          H.typedDataDigest(td)));
+      }
+      throw new Error("unexpected " + method);
+    } };
+    readNativeAccount = async () => ({ fid: 4294967472,
+      displayName: "Wallet User" });
+    nodeProfile = async () => ({ fid: "4294967472",
+      profile: { display: "Wallet User", pfp: null } });
+    renderAdopt();
+  });
+  await frameC.click("#adoptWalletApprove");
+  await frameC.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Approve with wallet — sign once" &&
+    /Wallet User · FID 4294967472/.test(
+      document.getElementById("adoptBody").textContent),
+    null, { timeout: 15000 });
+  await pA.screenshot({ path: path.join(shotDirA,
+    "delegate-wallet-approve-overlay.png") });
+  const walletCallsBefore = await frameC.evaluate(() =>
+    window.__walletCalls.slice());
+  await frameC.click("#adoptPrimary");
   await pA.waitForFunction(() =>
-    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
-  check("delegateAppKey cancel rejects plainly", true);
+    window.__appKey === "resolved", null, { timeout: 15000 });
+  const walletProof = await pA.evaluate(() => ({
+    meta: window.__appKeyResult.meta,
+    ciphertext: !!window.__appKeyResult.ciphertext }));
+  check("delegate wallet approve: one typed sign, sealed result",
+    walletCallsBefore.join() === "eth_requestAccounts" &&
+    walletProof.ciphertext &&
+    walletProof.meta.displayName === "Wallet User" &&
+    walletProof.meta.scopes.join() === "thing/read,thing/write" &&
+    walletProof.meta.until > Math.floor(Date.now() / 1000),
+    JSON.stringify(walletProof));
   // Setup variant: FTUE stepper + profile-first, cancel rejects.
   await pA.evaluate(async () => {
     const kp = await crypto.subtle.generateKey(
@@ -4369,15 +4444,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pN.waitForFunction(() =>
     /Allow scoped access/.test(
       document.getElementById("authHeadline").textContent) &&
-    /scoped signer for: thing\/read/.test(
+    /Thing Read/.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
   check("native delegate approve sheet scoped consent", true);
   await pN.waitForTimeout(600);
   await pN.screenshot({ path: path.join(shotDirN,
     "native-delegate-approve-mobile.png") });
-  const meta = { v: 1, fid: "4294967472",
-    profile: { display: "Typed Name", pfp: null, url: null },
+  const meta = { v: 1, fid: "4294967472", displayName: "Typed Name",
+    profile: { display: "Typed Name", displayName: "Typed Name",
+      pfp: null, url: null },
     app: "example-app", item: "thing", label: "Thing",
     itemId: "itm_abcdefgh12345678",
     signerId: "sgn_abcdefgh12345678",
@@ -4397,6 +4473,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     done.body.result.ciphertext === "abcDEF123_-" &&
     done.body.result.meta.fid === "4294967472" &&
     done.body.result.meta.profile.display === "Typed Name" &&
+    done.body.result.meta.displayName === "Typed Name" &&
     reread.body.status === "expired" && !reread.body.result,
     JSON.stringify({ done: done.body, reread: reread.body }));
   await ctxN.close();
