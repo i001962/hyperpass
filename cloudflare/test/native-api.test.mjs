@@ -279,3 +279,49 @@ test("delegate meta: user may grant less, never more", () => {
       meta: { ...meta, until: until + 86400 } } }, req).error,
     /delegation/);
 });
+
+test("existing-grant remove finishes removed, not cancelled", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const until = now + 7 * 86400;
+  const targetPub = Buffer.alloc(32, 9).toString("base64url");
+  const { req } = validateHandoffRequest({ ...handoffReq,
+    kind: "anchor-renew", item: "main-key",
+    scopes: ["publish"], until, targetPub, sequence: 99 });
+  const name = "k51" + "a".repeat(50);
+  const targetName = "k51" + "b".repeat(50);
+  const meta = { v: 1, fid: "4294967472",
+    displayName: "Typed Name", profile: null,
+    app: "example-app", item: "main-key", label: "Main key",
+    sourceLabel: "Test device", status: "removed",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    signerPub: targetPub,
+    resource:
+      "hyperpass://fid/4294967472/app/example-app/item/main-key",
+    grantedBy: "owner", scopes: ["publish"],
+    until: now + 120, effectiveUntil: now + 120,
+    grantUntil: until, pointerUntil: now + 120,
+    accessBlocked: true, removedAt: now, queuedAt: null,
+    anchor: { name, targetName, value: "/ipns/" + targetName,
+      sequence: 32, validity: new Date((now + 120) * 1000)
+        .toISOString().replace(/\.\d+Z$/, "Z"),
+      validityUntil: now + 120, record: "abcDEF123_-" },
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) } };
+  const out = validateHandoffResult(
+    { status: "removed", result: { status: "removed", meta } },
+    req);
+  assert.equal(out.status, "removed");
+  assert.equal(out.result.meta.accessBlocked, true);
+  assert.equal(out.result.meta.effectiveUntil, now + 120);
+  assert.equal(out.result.meta.anchor.sequence, 32);
+  assert.equal(out.result.ciphertext, undefined);
+  assert.match(validateHandoffResult(
+    { status: "removed",
+      result: { status: "cancelled", meta } }, req).error,
+    /status result/);
+  assert.match(validateHandoffResult(
+    { status: "removed", result: { status: "removed",
+      meta: { ...meta, accessBlocked: "yes" } } }, req).error,
+    /status fields/);
+});

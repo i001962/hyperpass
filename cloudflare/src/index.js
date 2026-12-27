@@ -226,8 +226,10 @@ export class PairingRoom extends DurableObject {
     if (!receiptHash || rec.receiptHash !== receiptHash)
       return { status: "denied" };
     const out = { status: rec.status, expires: rec.expires,
-      ...(rec.status === "done" ? { result: rec.result } : {}) };
-    if (["done", "cancelled", "expired"].includes(rec.status))
+      ...(["done", "removed", "removal-queued", "renewed"]
+        .includes(rec.status) ? { result: rec.result } : {}) };
+    if (["done", "cancelled", "expired", "removed",
+        "removal-queued", "renewed"].includes(rec.status))
       await this.ctx.storage.deleteAll();
     return out;
   }
@@ -435,7 +437,10 @@ export default {
               resultMeta: "result.meta {v,fid,profile,app,item," +
                 "label,setup{mode,createdAccount,createdItem," +
                 "existingItem},itemId,signerId,signerDid,scopes," +
-                "until,proof} beside ciphertext",
+                "until,proof} beside ciphertext; existing-grant " +
+                "Remove/Renew finishes removed|removal-queued|" +
+                "renewed with result.meta status/effectiveUntil/" +
+                "pointerUntil/accessBlocked/anchor, no ciphertext",
               release: "/api/app-key-handoff/request",
               approve: "/auth#app-key-handoff=<id>",
               poll: "/api/app-key-handoff/<id>/status",

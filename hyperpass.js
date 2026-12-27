@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "82f8d3a149e3c991342ef1fff55b05ded3e7638d8e68ebe5144d47e55712ee8b";
+  let authHash = "73f1758878d303b8036b421266a3012bab5134bbdae903cbdbe292e6fa99693c";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1614,10 +1614,20 @@
     },
     // Renew existing publishing access for the same main name
     // and delegate key. The sheet shows the OG main name and
-    // the existing grant first, with renew/revoke there; the
+    // the existing grant first, with renew/remove there; the
     // primary action renews and returns a fresh grant + record
     // for the app to publish. Same fields as anchorAppKey, or
     // setupAppKey({mode: "anchor-renew", ...}).
+    // Existing-grant panel actions are terminal status results,
+    // never "cancelled": Remove resolves {status:"removed" |
+    // "removal-queued", meta:{effectiveUntil, pointerUntil,
+    // accessBlocked, anchor, signerId, scopes, proof}} with no
+    // ciphertext; panel Renew resolves {status:"renewed", meta}
+    // with the new expiry/anchor/UCAN. Check result.status
+    // before treating a result as a sealed grant. On removed or
+    // removal-queued the app must stop honoring/publishing with
+    // that delegate; meta.anchor.record is the superseding
+    // two-minute pointer record when one was signed.
     async anchorRenewAppKey(opts) {
       return appKeyRequest("anchor-renew", opts);
     },

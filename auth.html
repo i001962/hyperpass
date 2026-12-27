@@ -653,7 +653,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-0915";
+const APP_VERSION = "v2026.12.27-1310";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3420,7 +3420,10 @@ function showStep() {
   $("authIntro").style.display = settingsStage ? "none" : "";
   if (stage === "stepAdopt") {
     $("authHeadline").textContent = adoptState === "done"
-      ? "Done" : adoptReq && adoptReq.kind === "setup"
+      ? "Done" : adoptState === "removed"
+      ? "Access removed" : adoptState === "removal-queued"
+      ? "Removal queued" : adoptState === "renewed"
+      ? "Access renewed" : adoptReq && adoptReq.kind === "setup"
       ? adoptReq.mode === "anchor-renew"
         ? adoptConsentTitle()
         : "Set up your " + adoptReq.label + "?"
@@ -3430,7 +3433,12 @@ function showStep() {
           adoptReq.kind === "anchor" ||
           adoptReq.kind === "anchor-renew")
       ? adoptConsentTitle() : "Release this app key?";
-    $("authIntro").textContent = adoptReq &&
+    $("authIntro").textContent =
+      ["removed", "removal-queued", "renewed"]
+        .includes(adoptState)
+      ? adoptAppName() + " has been told. Return to the app " +
+        "to finish."
+      : adoptReq &&
         (adoptReq.kind === "anchor-renew" ||
           (adoptReq.kind === "setup" &&
             adoptReq.mode === "anchor-renew"))
@@ -7377,7 +7385,12 @@ async function anchorResign(signer, validityUntil, opts = {}) {
           current.value !== "/ipns/" + a.target_name)
         return opts.revoke
           ? { ok: true, superseded: true,
-              sequence: current.sequence, note:
+              sequence: current.sequence,
+              currentValue: current.value,
+              currentValidityUntil: current.validity
+                ? Math.floor(Date.parse(current.validity) / 1000)
+                : null,
+              note:
               "Your main name already points at a different key." }
           : { ok: false, superseded: true,
               sequence: current.sequence, note:
@@ -7410,7 +7423,12 @@ async function anchorResign(signer, validityUntil, opts = {}) {
       Consent.noteAnchorRecord(appKeyOpened.core, signer.id,
         { sequence: signed.sequence,
           validityUntil: signed.validityUntil });
-      return { ok: true, sequence: signed.sequence, note: "" };
+      return { ok: true, sequence: signed.sequence, note: "",
+        anchor: { name: signed.name,
+          targetName: signed.targetName, value: signed.value,
+          sequence: signed.sequence, validity: signed.validity,
+          validityUntil: signed.validityUntil,
+          record: Anchor.b64u(signed.record) } };
     }
     return { ok: false, note:
       "The pointer changed while revoking. Connect and try again." };
@@ -7438,10 +7456,21 @@ async function executeRevokeDelegation(signer, opts = {}) {
       { revoke: true });
   if (signer.anchor && !coreOnly && !anchorResult.ok &&
       !anchorResult.missing) {
-    await Consent.queueRevokeDelegation(
+    const queued = await Consent.queueRevokeDelegation(
       appKeyOpened.core, signer.id, now);
     await resealDelegations();
-    return { queued: true, source, note:
+    const receipt = [...(appKeyOpened.core.receipts || [])]
+      .reverse().find(r => r.signer_id === signer.id &&
+        r.kind === "revoke-queued");
+    return { queued: true, status: "removal-queued", source,
+      signer: queued.signer || signer, receipt,
+      anchorResult,
+      effectiveUntil: Math.min(signer.expires || Infinity,
+        signer.anchor.validity_until),
+      pointerUntil: signer.anchor.validity_until,
+      accessBlocked: Math.min(signer.expires || Infinity,
+        signer.anchor.validity_until) <= now,
+      note:
       "Removal queued for " + source + ". Connect to remove " +
       "access " +
       "now; it finishes automatically when you reconnect " +
@@ -7450,13 +7479,31 @@ async function executeRevokeDelegation(signer, opts = {}) {
         signer.anchor.validity_until) * 1000)
         .toLocaleDateString() + " at the latest." };
   }
-  await Consent.revokeDelegation(appKeyOpened.core, signer.id);
+  const receipt = await Consent.revokeDelegation(
+    appKeyOpened.core, signer.id, now);
   await resealDelegations();
-  return { queued: false, source, note:
+  const pointerUntil = anchorResult.anchor
+    ? anchorResult.anchor.validityUntil
+    : signer.anchor ? signer.anchor.validity_until : null;
+  const accessBlocked = !signer.anchor || coreOnly ||
+    anchorResult.superseded ||
+    (anchorResult.ok && pointerUntil <= now + 120) ||
+    pointerUntil <= now;
+  return { queued: false, status: "removed", source, signer,
+    receipt, anchorResult, removedAt: now,
+    effectiveUntil: signer.anchor && !accessBlocked
+      ? Math.min(signer.expires || Infinity, pointerUntil)
+      : now,
+    pointerUntil, accessBlocked, note:
     "Removed access for " + source + ". " +
-    (signer.anchor ? "The app can no longer publish for " +
-      "main name " + shortPublicName(signer.anchor.name) +
-      " until you allow it again. " : "") +
+    (signer.anchor && accessBlocked
+      ? "The app can no longer publish for " +
+        "main name " + shortPublicName(signer.anchor.name) +
+        " until you allow it again. "
+      : signer.anchor
+      ? "Access is removed in Hyperpass; the public name " +
+        "still points at this key until " +
+        delegationDate(pointerUntil) + ". " : "") +
     "Future use is stopped; copies " +
     "already released cannot be recalled." +
     (signer.anchor && !coreOnly && anchorResult.ok &&
@@ -7488,7 +7535,8 @@ async function renewExistingDelegation(signer, days) {
           ".");
       }
     }
-    await Consent.renewDelegation(appKeyOpened.core, {
+    var renewed = await Consent.renewDelegation(
+      appKeyOpened.core, {
       issuerPrivPkcs8: appKeyOpened.adminPriv,
       issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
       signerId: signer.id, until });
@@ -7504,7 +7552,16 @@ async function renewExistingDelegation(signer, days) {
     }
     throw e;
   }
-  return { until, source, note: "Renewed " + source + " for " +
+  return { status: "renewed", until, source, signer,
+    receipt: renewed && renewed.receipt,
+    ucan: renewed && renewed.ucan, anchorResult,
+    effectiveUntil: signer.anchor && anchorResult.missing
+      ? Math.min(until, signer.anchor.validity_until) : until,
+    pointerUntil: anchorResult.anchor
+      ? anchorResult.anchor.validityUntil
+      : signer.anchor ? signer.anchor.validity_until : null,
+    accessBlocked: false,
+    note: "Renewed " + source + " for " +
     days + " more days, until " + delegationDate(until) + "." +
     (signer.anchor && anchorResult.ok
       ? " Your main name " + shortPublicName(signer.anchor.name) +
@@ -8109,7 +8166,8 @@ function appKeyResultMeta(extra) {
     ...(extra || {}) };
 }
 function appKeySendResult(result, error) {
-  if (!adoptReq) return;
+  if (!adoptReq || adoptReq.resultSent) return;
+  adoptReq.resultSent = true;
   if (adoptReq.handoffId) {
     // Native handoff: sealed result (or cancel) goes to the relay
     // mailbox; the app polls with its receipt secret. Custody and
@@ -8117,7 +8175,11 @@ function appKeySendResult(result, error) {
     if (adoptReq.handoffSent) return;
     adoptReq.handoffSent = true;
     const handoffId = adoptReq.handoffId;
-    const payload = JSON.stringify(error ? { error } : { result });
+    const payload = JSON.stringify(error ? { error }
+      : result && result.status &&
+          result.status !== "done"
+        ? { status: result.status, result }
+        : { result });
     (async () => {
       // The app polls this mailbox; a dropped POST would strand
       // it until expiry, so retry briefly before giving up.
@@ -8144,6 +8206,51 @@ function appKeySendResult(result, error) {
   window.parent.postMessage({ type: "hyperpass-app-key-result",
     sdkId: adoptReq.sdkId, result: result || null,
     error: error || null }, target);
+}
+// Existing-grant actions inside a request are terminal outcomes,
+// not a prelude to Cancel. Remove/renew sends its status to the
+// requesting app immediately, with the effective expiry and the
+// superseding pointer record when one was signed, then the sheet
+// offers Return to app. The app must stop honoring the delegate
+// on removed/removal-queued; it never hears "cancelled" for an
+// action the user actually took.
+function finishExistingGrantStatus(result, signer) {
+  const status = result.status;
+  const consent = [...(appKeyOpened.core.consents || [])]
+    .reverse().find(c => c.signer_id === signer.id);
+  const anchor = result.anchorResult &&
+    result.anchorResult.anchor || null;
+  const meta = appKeyResultMeta({
+    status, sourceLabel: signer.source_label ||
+      adoptReq.sourceLabel || null,
+    signerId: signer.id, signerDid: signer.did,
+    signerPub: signer.public_key, resource: signer.resource,
+    grantedBy: "owner", scopes: signer.scope || [],
+    until: result.effectiveUntil,
+    effectiveUntil: result.effectiveUntil,
+    grantUntil: signer.expires || null,
+    pointerUntil: result.pointerUntil || null,
+    accessBlocked: !!result.accessBlocked,
+    removedAt: result.removedAt || null,
+    queuedAt: status === "removal-queued"
+      ? Math.floor(Date.now() / 1000) : null,
+    ...(anchor ? { anchor } : signer.anchor ? { anchor: {
+      name: signer.anchor.name,
+      targetName: signer.anchor.target_name,
+      value: "/ipns/" + signer.anchor.target_name,
+      sequence: signer.anchor.sequence,
+      validityUntil: result.pointerUntil ||
+        signer.anchor.validity_until } } : {}),
+    ...(result.ucan ? { ucan: result.ucan } : {}),
+    ...(consent && result.receipt ? { proof: {
+      consentId: consent.id,
+      receiptHash: result.receipt.hash } } : {}) });
+  adoptReq.grantStatus = { status, meta, note: result.note,
+    source: result.source };
+  adoptState = status;
+  adoptNoteText = "";
+  appKeySendResult({ status, meta }, null);
+  showStep();
 }
 function appKeySelectedCustody() {
   if (session && session.custody) return session.custody;
@@ -8724,6 +8831,8 @@ function appKeySetupStepIndex() {
 function renderSetupSteps() {
   const ol = $("adoptSteps");
   if (!adoptReq || adoptReq.kind !== "setup" || adoptError ||
+      ["removed", "removal-queued", "renewed"]
+        .includes(adoptState) ||
       (adoptReq.mode === "anchor-renew" &&
         appKeyOpened && appKeyItems && appKeyItems.length)) {
     ol.style.display = "none"; ol.innerHTML = ""; return;
@@ -9063,7 +9172,8 @@ function renderAnchorIdentity(extra) {
           renew.disabled = true;
           try {
             const r = await renewExistingDelegation(current, 7);
-            adoptNoteText = r.note;
+            finishExistingGrantStatus(r, current);
+            return;
           } catch (e) { adoptNoteText = e.message; }
           renderAdopt();
         };
@@ -9094,7 +9204,8 @@ function renderAnchorIdentity(extra) {
           for (const old of history.filter(x =>
               !x.revoked && !x.superseded_at))
             await executeRevokeDelegation(old, { coreOnly: true });
-          adoptNoteText = r.note;
+          finishExistingGrantStatus(r, current);
+          return;
         } catch (e) { adoptNoteText = e.message; }
         renderAdopt();
       };
@@ -9143,14 +9254,34 @@ function renderAdopt() {
   box.innerHTML = ""; site.textContent = ""; extra.innerHTML = "";
   renderSetupSteps();
   $("adoptCodeBox").style.display = "none";
-  const terminal = adoptError || ["done", "cancelled", "expired"]
-    .includes(adoptState);
+  const terminal = adoptError || ["done", "cancelled", "expired",
+    "removed", "removal-queued", "renewed"].includes(adoptState);
   cancel.style.display = terminal ? "none" : "";
   const closeBtn = () => {
-    primary.textContent = "Close"; primary.disabled = false;
-    primary.onclick = () => { appKeySendResult(null,
-      adoptState === "expired" ? "expired" : "cancelled"); appKeyExit(); };
+    primary.textContent = adoptReq && adoptReq.handoffId
+      ? "Return to " + adoptAppName() : "Close";
+    primary.disabled = false;
+    primary.onclick = () => {
+      if (!adoptReq.resultSent)
+        appKeySendResult(null,
+          adoptState === "expired" ? "expired" : "cancelled");
+      appKeyExit();
+    };
   };
+  if (["removed", "removal-queued", "renewed"]
+      .includes(adoptState)) {
+    const gs = adoptReq.grantStatus || {};
+    const meta = gs.meta || {};
+    body.textContent = (gs.note || "") +
+      (meta.effectiveUntil
+        ? " Effective access ends " +
+          delegationDate(meta.effectiveUntil) + "." : "") +
+      " Return to " + adoptAppName() + " to finish.";
+    primary.textContent = "Return to " + adoptAppName();
+    primary.disabled = false;
+    primary.onclick = () => appKeyExit();
+    return;
+  }
   if (adoptError) {
     body.textContent = adoptError + " Nothing was released.";
     closeBtn(); return;
@@ -9716,6 +9847,7 @@ function renderAdopt() {
     altBox.appendChild(imp);
   }
   cancel.onclick = () => {
+    if (adoptReq && adoptReq.resultSent) return;
     appKeySendResult(null, "cancelled");
     adoptState = "cancelled"; adoptNoteText = "";
     showStep();

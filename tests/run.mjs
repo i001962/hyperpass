@@ -152,8 +152,11 @@ const server = http.createServer((req, res) => {
         if (body.receipt !== rec.receipt)
           return send(403, { status: "denied" });
         const out = { status: rec.status, expires: rec.expires,
-          ...(rec.status === "done" ? { result: rec.result } : {}) };
-        if (["done", "cancelled", "expired"].includes(rec.status))
+          ...(["done", "removed", "removal-queued", "renewed"]
+            .includes(rec.status)
+            ? { result: rec.result } : {}) };
+        if (["done", "cancelled", "expired", "removed",
+            "removal-queued", "renewed"].includes(rec.status))
           delete state.handoffs[id];
         return send(200, out);
       }
@@ -4838,51 +4841,167 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
     "anchor-identity-chain.png") });
-  // Renew the existing grant from consent: pointer seq 31.
+  // Panel Renew is a terminal status result, not a prelude to
+  // Cancel: pointer seq 31, host resolves renewed + expiry, and
+  // the sheet closes itself.
   await frameF.evaluate(() => {
     [...document.querySelectorAll("#anchorIdentity button")]
       .find(b => b.textContent === "Renew 7 days").click();
   });
-  await frameF.waitForFunction(() =>
-    /Renewed Test device/.test(
-      document.getElementById("adoptNote").textContent),
+  await pA.waitForFunction(() =>
+    window.__appKey === "resolved" &&
+    !document.querySelector("[data-hyperpass-overlay]"),
     null, { timeout: 15000 });
+  const renewedResult = await pA.evaluate(() =>
+    window.__appKeyResult2);
   const afterConsentRenew = await (await fetch(base +
     "/api/ipns-record/" + anchorProof.anchor.name)).json();
-  check("consent renews existing grant on same master",
+  check("consent panel renew finishes renewed, not cancelled",
+    renewedResult.status === "renewed" &&
+    renewedResult.meta.status === "renewed" &&
+    renewedResult.meta.anchor.sequence === 31 &&
+    renewedResult.meta.effectiveUntil >
+      Math.floor(Date.now() / 1000) + 13 * 86400 &&
+    !renewedResult.ciphertext &&
     afterConsentRenew.sequence === 31 &&
     afterConsentRenew.value ===
       "/ipns/" + anchorProof.anchor.targetName,
-    JSON.stringify(afterConsentRenew));
-  // Revoke the existing grant from consent: pointer seq 32,
-  // two-minute validity, current signer revoked.
-  await frameF.evaluate(() => {
+    JSON.stringify({ renewedResult, afterConsentRenew }));
+  const startExistingRequest = async (requestId, sequence) => {
+    await pA.evaluate(async ({ requestId, sequence }) => {
+      const kp = await crypto.subtle.generateKey(
+        { name: "ECDH", namedCurve: "P-256" }, true,
+        ["deriveBits"]);
+      const raw = new Uint8Array(
+        await crypto.subtle.exportKey("raw", kp.publicKey));
+      let bin = "";
+      for (const b of raw) bin += String.fromCharCode(b);
+      const publicKey = btoa(bin).replace(/\+/g, "-")
+        .replace(/\//g, "_").replace(/=+$/, "");
+      window.__appKey = "pending";
+      window.__appKeyResult2 = null;
+      Hyperpass.setupAppKey({ mode: "anchor-renew",
+        app: "example-app", item: "main-key",
+        label: "Main key", sourceLabel: "Test device",
+        scopes: ["publish"],
+        until: Math.floor(Date.now() / 1000) + 30 * 86400,
+        targetPub: window.__anchorTargetPub, sequence,
+        requestId, publicKey, expires: Date.now() + 300000,
+        purpose: "Publish for you" })
+        .then(r => { window.__appKey = "resolved";
+          window.__appKeyResult2 = r; })
+        .catch(e => {
+          window.__appKey = "rejected:" + e.message; });
+    }, { requestId, sequence });
+    await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+      { timeout: 15000 });
+    return pA.frames().find(f => f.url().includes("#app-key="));
+  };
+  const seedExistingFrame = async (frame, opts) => {
+    await frame.evaluate(async ({ anchor, sequence, expires,
+        validityUntil, revoked }) => {
+      const custody = "0x" + "11".repeat(20);
+      const now = Math.floor(Date.now() / 1000);
+      session = { fid: 4294967472, custody,
+        custodyPriv: new Uint8Array(32).fill(7) };
+      localStorage.setItem("hs-auth-v1", JSON.stringify(
+        { custody, credentialId: "harness-anchor-cred" }));
+      const item = (id, label, fill) => ({ id,
+        app: "example-app", type: "main-key", version: 1,
+        label, export_policy: "allow",
+        payload: { bytes: Pako.b64u(
+          new Uint8Array(32).fill(fill)) } });
+      const signer = { id: "sgn_harnesscurrent1",
+        label: "Test device", source_label: "Test device",
+        kind: "ed25519", app: "example-app",
+        public_key: anchor.signerPub, did: anchor.signerDid,
+        scope: ["publish"], resource: anchor.resource,
+        created: now - 86400, expires, revoked,
+        anchor: { name: anchor.anchor.name,
+          target_name: anchor.anchor.targetName, sequence,
+          validity_until: validityUntil,
+          item_id: "itm_harnessanchor1" } };
+      appKeyEnv = await Pako.create({
+        bundle_id: Pako.newId("bnd"), now,
+        owner: { type: "hypersnap-fid", fid: 4294967472,
+          custody },
+        unlock: [{ kind: "password",
+          secret: "harness anchor password 123" }],
+        core: { signers: [signer], consents: [{
+          id: "con_harnesscurrent1", app: "example-app",
+          item_id: "itm_harnessanchor1", action: "anchor",
+          scopes: ["publish"], signer_id: signer.id,
+          resource: anchor.resource, granted_by: "owner",
+          granted_at: now - 86400, until: expires,
+          revoked }], receipts: [] },
+        items: [item("itm_harnessdelegate1",
+            "Delegate key", 9),
+          item("itm_harnessanchor1", "Main key", 3)] });
+      appKeyOpened = await Pako.unlock(appKeyEnv,
+        { kind: "password",
+          secret: "harness anchor password 123" });
+      appKeyRefreshItems();
+      renderAdopt();
+    }, { anchor: anchorProof.meta, ...opts });
+    await frame.waitForFunction(() =>
+      document.getElementById("anchorIdentity") &&
+      /Already allowed for main name/.test(
+        document.getElementById("anchorIdentity").textContent),
+      null, { timeout: 15000 });
+  };
+  // Fresh request, Remove existing grant: terminal removed
+  // result + pointer seq 32 two-minute validity. The host must
+  // hear removed with accessBlocked/expiry, never cancelled.
+  const nowSec = Math.floor(Date.now() / 1000);
+  const frameR = await startExistingRequest(
+    "harness-anchor-existing-remove", 32);
+  await seedExistingFrame(frameR, { sequence: 31,
+    expires: nowSec + 14 * 86400,
+    validityUntil: nowSec + 14 * 86400, revoked: false });
+  await frameR.evaluate(() => {
     [...document.querySelectorAll("#anchorIdentity button")]
       .find(b => b.textContent === "Remove access").click();
   });
-  await frameF.evaluate(() => {
+  await frameR.evaluate(() => {
     [...document.querySelectorAll("#anchorIdentity button")]
       .find(b => b.textContent === "Confirm remove").click();
   });
-  await frameF.waitForFunction(() =>
-    /stops pointing at this key within minutes/.test(
-      document.getElementById("adoptNote").textContent) &&
-    /can no longer publish for main name/.test(
-      document.getElementById("adoptNote").textContent) &&
-    /Removed/.test(
-      document.getElementById("anchorIdentity").textContent) &&
-    document.getElementById("adoptPrimary").textContent ===
-      "Allow",
+  await pA.waitForFunction(() =>
+    window.__appKey === "resolved" &&
+    !document.querySelector("[data-hyperpass-overlay]"),
     null, { timeout: 15000 });
+  const removedResult = await pA.evaluate(() =>
+    window.__appKeyResult2);
   const afterConsentRevoke = await (await fetch(base +
     "/api/ipns-record/" + anchorProof.anchor.name)).json();
-  check("consent revokes existing grant on same master",
+  check("consent remove finishes removed, blocks publish",
+    removedResult.status === "removed" &&
+    removedResult.meta.status === "removed" &&
+    removedResult.meta.accessBlocked === true &&
+    removedResult.meta.effectiveUntil <=
+      Math.floor(Date.now() / 1000) + 180 &&
+    removedResult.meta.pointerUntil ===
+      removedResult.meta.anchor.validityUntil &&
+    removedResult.meta.anchor.sequence === 32 &&
+    !!removedResult.meta.anchor.record &&
+    !!removedResult.meta.proof.receiptHash &&
+    !removedResult.ciphertext &&
     afterConsentRevoke.sequence === 32 &&
     Date.parse(afterConsentRevoke.validity) <
       Date.now() + 10 * 60000,
-    JSON.stringify(afterConsentRevoke));
-  // Re-allow: same OG master name, sequence past the revoke.
-  await frameF.click("#adoptPrimary");
+    JSON.stringify({ removedResult, afterConsentRevoke }));
+  // Re-allow in a fresh request: same OG master, seq 33.
+  const frameG = await startExistingRequest(
+    "harness-anchor-existing-reallow", 33);
+  await seedExistingFrame(frameG, { sequence: 32,
+    expires: nowSec + 14 * 86400,
+    validityUntil: nowSec + 120, revoked: true });
+  await frameG.waitForFunction(() =>
+    ["Allow", "Renew access"].includes(
+      document.getElementById("adoptPrimary").textContent) &&
+    !document.getElementById("adoptPrimary").disabled,
+    null, { timeout: 15000 });
+  await frameG.click("#adoptPrimary");
   await pA.waitForFunction(() =>
     window.__appKey === "resolved", null, { timeout: 15000 });
   const regrant = await pA.evaluate(() =>
@@ -5012,6 +5131,131 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     done.body.result.meta.app === "example-app" &&
     reread.body.status === "expired" && !reread.body.result,
     JSON.stringify({ done: done.body, reread: reread.body }));
+  // Native anchor-renew Remove: completion state Return to app,
+  // poll removed + expiry/pointer record single-read, never
+  // cancelled. This is Kevin's exact failure path.
+  const delegatePub = Buffer.alloc(32, 9).toString("base64url");
+  const removeReq = await mkReq({ kind: "anchor-renew",
+    app: "example-app", item: "main-key", label: "Main key",
+    sourceLabel: "Test device", purpose: "Publish for you",
+    scopes: ["publish"], until: until + 7 * 86400,
+    targetPub: delegatePub, sequence: 2,
+    requestId: "harness-native-remove-1", publicKey: pub65,
+    expires: Date.now() + 600000 });
+  check("native anchor-renew remove request accepted",
+    removeReq.code === 200 &&
+    removeReq.body.kind === "anchor-renew",
+    JSON.stringify(removeReq.body));
+  await pN.goto(removeReq.body.approveUrl);
+  await pN.waitForFunction(() =>
+    /Renew Example App publishing access/.test(
+      document.getElementById("authHeadline").textContent),
+    null, { timeout: 15000 });
+  await pN.evaluate(async () => {
+    const custody = "0x" + "11".repeat(20);
+    const now = Math.floor(Date.now() / 1000);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    localStorage.setItem("hs-auth-v1", JSON.stringify(
+      { custody, credentialId: "harness-native-remove-cred" }));
+    // Distinct main seed: the web anchor flow above already moved
+    // the fill(3) name to seq 33 pointing at another delegate, so
+    // reusing it here would (correctly) read as superseded.
+    const mainSeed = new Uint8Array(32).fill(4);
+    const delegateSeedPub = new Uint8Array(32).fill(9);
+    const mainName = Anchor.nameFromPub(
+      await Anchor.pubFromSeed(mainSeed));
+    const targetName = Anchor.nameFromPub(delegateSeedPub);
+    const signed = await Anchor.signAnchorRecord({
+      seed: mainSeed, targetName, sequence: 1,
+      validityUntil: now + 7 * 86400 });
+    await fetch("/api/ipns-record", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: signed.name,
+        record: Anchor.b64(signed.record) }) });
+    const item = (id, label, fill) => ({ id,
+      app: "example-app", type: "main-key", version: 1,
+      label, export_policy: "allow",
+      payload: { bytes: Pako.b64u(
+        new Uint8Array(32).fill(fill)) } });
+    const signer = { id: "sgn_harnessnativeremove1",
+      label: "Test device", source_label: "Test device",
+      kind: "ed25519", app: "example-app",
+      public_key: Pako.b64u(delegateSeedPub),
+      did: Consent.didKeyFromEd25519(delegateSeedPub),
+      scope: ["publish"],
+      resource: "hyperpass://fid/4294967472/app/example-app/" +
+        "item/main-key",
+      created: now - 86400, expires: now + 7 * 86400,
+      revoked: false,
+      anchor: { name: mainName, target_name: targetName,
+        sequence: 1, validity_until: now + 7 * 86400,
+        item_id: "itm_harnessnativemain1" } };
+    appKeyEnv = await Pako.create({
+      bundle_id: Pako.newId("bnd"), now,
+      owner: { type: "hypersnap-fid", fid: 4294967472,
+        custody },
+      unlock: [{ kind: "password",
+        secret: "harness native remove password 123" }],
+      core: { signers: [signer], consents: [{
+        id: "con_harnessnativeremove1", app: "example-app",
+        item_id: "itm_harnessnativemain1", action: "anchor",
+        scopes: ["publish"], signer_id: signer.id,
+        resource: signer.resource, granted_by: "owner",
+        granted_at: now - 86400, until: now + 7 * 86400,
+        revoked: false }], receipts: [] },
+      items: [item("itm_harnessnativedelegate1",
+          "Delegate key", 9),
+        item("itm_harnessnativemain1", "Main key", 4)] });
+    appKeyOpened = await Pako.unlock(appKeyEnv,
+      { kind: "password",
+        secret: "harness native remove password 123" });
+    appKeyRefreshItems();
+    renderAdopt();
+  });
+  await pN.waitForFunction(() =>
+    document.getElementById("anchorIdentity") &&
+    /Already allowed for main name/.test(
+      document.getElementById("anchorIdentity").textContent),
+    null, { timeout: 15000 });
+  await pN.evaluate(() => {
+    [...document.querySelectorAll("#anchorIdentity button")]
+      .find(b => b.textContent === "Remove access").click();
+  });
+  await pN.evaluate(() => {
+    [...document.querySelectorAll("#anchorIdentity button")]
+      .find(b => b.textContent === "Confirm remove").click();
+  });
+  await pN.waitForFunction(() =>
+    document.getElementById("authHeadline").textContent ===
+      "Access removed" &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Return to Example App" &&
+    document.getElementById("adoptCancel").style.display ===
+      "none" &&
+    /Return to Example App to finish/.test(
+      document.getElementById("adoptBody").textContent),
+    null, { timeout: 15000 });
+  await pN.waitForTimeout(500);
+  await pN.screenshot({ path: path.join(shotDirN,
+    "native-remove-complete-mobile.png") });
+  const removedPoll = await poll(removeReq.body.id,
+    removeReq.body.receipt);
+  const removedReread = await poll(removeReq.body.id,
+    removeReq.body.receipt);
+  check("native remove poll removed + expiry single-read",
+    removedPoll.body.status === "removed" &&
+    removedPoll.body.result.status === "removed" &&
+    removedPoll.body.result.meta.accessBlocked === true &&
+    removedPoll.body.result.meta.effectiveUntil <=
+      Math.floor(Date.now() / 1000) + 180 &&
+    removedPoll.body.result.meta.anchor.sequence === 2 &&
+    !!removedPoll.body.result.meta.anchor.record &&
+    !removedPoll.body.result.ciphertext &&
+    removedReread.body.status === "expired" &&
+    !removedReread.body.result,
+    JSON.stringify({ removedPoll: removedPoll.body,
+      removedReread: removedReread.body }));
   await ctxN.close();
 }
 

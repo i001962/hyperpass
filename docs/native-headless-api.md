@@ -39,6 +39,7 @@ web: Hyperpass sheet, same states as web setupAppKey:
      POST /api/app-key-handoff/<id>/result {result}
 app -> POST /api/app-key-handoff/<id>/status {receipt}  (poll)
      <- {status:"pending"} | {status:"done", result}
+        | {status:"removed"|"removal-queued"|"renewed", result}
         | {status:"cancelled"} | {status:"expired"}
 app: read result.meta, decrypt result locally, wipe
      ephemeral private key
@@ -94,9 +95,16 @@ app: read result.meta, decrypt result locally, wipe
   Setup/delegate results without meta are refused. Meta is
   routing/setup data, not authorization: verify the sealed
   body and capability binding for anything security-critical.
-  Terminal poll is single-read: `done`/`cancelled`/`expired`
-  deletes the record, a second poll returns `expired` with no
-  ciphertext.
+  Terminal poll is single-read: `done`/`removed`/
+  `removal-queued`/`renewed`/`cancelled`/`expired` deletes the
+  record, a second poll returns `expired` with no ciphertext.
+  Existing-grant Remove/Renew in the sheet finishes with
+  `removed`/`removal-queued`/`renewed` and
+  `result:{status,meta}` (no ciphertext), never a later
+  `cancelled`. Meta carries signer/scopes, `effectiveUntil`,
+  `grantUntil`, `pointerUntil`, `accessBlocked`, anchor record
+  when signed, and proof ids. On removed/queued, stop honoring
+  that delegate immediately and store status/expiry.
 - Result sealing, exact: ephemeral P-256 ECDH;
   `key = HKDF-SHA256(shared, salt: requestId UTF-8,
   info: "hyperpass-release-app-key-v1", 32)`;
@@ -161,9 +169,11 @@ app: read result.meta, decrypt result locally, wipe
 - Rate limits: 10 requests / 5 min / IP, 3 / 5 min / requestId.
 
 Errors are `{"error": "<plain message>"}` with HTTP status.
-Poll statuses are plain: `pending`, `done`, `cancelled`,
-`expired`. Cancel in the browser posts `cancelled` and releases
-nothing.
+Poll statuses are plain: `pending`, `done`, `removed`,
+`removal-queued`, `renewed`, `cancelled`, `expired`. Cancel in
+the browser posts `cancelled` and releases nothing; an
+existing-grant action the user actually took posts its own
+status instead.
 
 ## Why relay/poll, not localhost callback
 

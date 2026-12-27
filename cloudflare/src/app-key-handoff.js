@@ -135,7 +135,7 @@ export function validateHandoffRequest(body, now = Date.now()) {
 // delegate scopes subset + expiry no later than requested);
 // unknown fields are dropped. Meta is
 // routing data, not authorization.
-function validateMeta(meta, rec) {
+function validateMeta(meta, rec, statusResult = false) {
   if (meta === undefined || meta === null) {
     // Setup/delegate results must carry meta: the app cannot
     // finish setup, or know its scopes, without it.
@@ -180,7 +180,7 @@ function validateMeta(meta, rec) {
     app: clean(meta.app, 64), item: clean(meta.item, 64),
     label: clean(meta.label, 128),
     sourceLabel: clean(meta.sourceLabel, 80) || null };
-  if (rec && rec.sourceLabel &&
+  if (!statusResult && rec && rec.sourceLabel &&
       out.sourceLabel !== rec.sourceLabel)
     return { error: "result meta sourceLabel mismatch" };
   if (rec && rec.kind === "setup") {
@@ -211,8 +211,10 @@ function validateMeta(meta, rec) {
     // non-empty subset of the request, expiry no later than
     // requested. Granting more than asked is refused.
     const scopesOk = Array.isArray(meta.scopes) &&
-      meta.scopes.length > 0 &&
-      meta.scopes.every(x => rec.scopes.includes(x)) &&
+      meta.scopes.length > 0 && meta.scopes.length <= 16 &&
+      meta.scopes.every(x => typeof x === "string" && x &&
+        x.length <= 64 && !/[<>"']/.test(x) &&
+        (statusResult || rec.scopes.includes(x))) &&
       new Set(meta.scopes).size === meta.scopes.length;
     const until = Number(meta.until);
     if (!idOk(meta.signerId, "sgn") ||
@@ -221,7 +223,7 @@ function validateMeta(meta, rec) {
           .test(meta.signerDid) ||
         !scopesOk ||
         !Number.isFinite(until) || until <= 0 ||
-        until > Number(rec.until))
+        (!statusResult && until > Number(rec.until)))
       return { error: "bad result meta delegation" };
     out.signerId = meta.signerId;
     out.signerDid = meta.signerDid;
@@ -251,7 +253,7 @@ function validateMeta(meta, rec) {
     }
     const anchored = (rec.kind === "anchor" || rec.kind === "anchor-renew") ||
       (rec.kind === "setup" && (rec.mode === "anchor" || rec.mode === "anchor-renew"));
-    if (anchored) {
+    if (anchored && (!statusResult || meta.anchor)) {
       // Anchor meta is public routing data: main name, delegate
       // name, sequence, validity, and the signed record itself
       // (the app posts it; signature is authorization).
@@ -263,21 +265,52 @@ function validateMeta(meta, rec) {
           a.value !== "/ipns/" + a.targetName ||
           (rec.targetName && a.targetName !== rec.targetName) ||
           !Number.isSafeInteger(a.sequence) || a.sequence < 1 ||
-          a.sequence < rec.sequence ||
+          (!statusResult && a.sequence < rec.sequence) ||
           !Number.isSafeInteger(a.validityUntil) ||
           a.validityUntil <= 0 ||
-          a.validityUntil > Number(rec.until) ||
-          typeof a.validity !== "string" ||
-          a.validity.length > 40 ||
-          typeof a.record !== "string" ||
-          !/^[A-Za-z0-9_-]+$/.test(a.record) ||
-          a.record.length > 4096)
+          (!statusResult &&
+            a.validityUntil > Number(rec.until)) ||
+          (a.validity !== undefined && a.validity !== null &&
+            (typeof a.validity !== "string" ||
+             a.validity.length > 40)) ||
+          (a.record !== undefined && a.record !== null &&
+            (typeof a.record !== "string" ||
+             !/^[A-Za-z0-9_-]+$/.test(a.record) ||
+             a.record.length > 4096)) ||
+          (!statusResult &&
+            (typeof a.validity !== "string" ||
+             typeof a.record !== "string")))
         return { error: "bad result meta anchor" };
       out.anchor = { name: a.name, targetName: a.targetName,
         value: a.value, sequence: a.sequence,
-        validity: a.validity, validityUntil: a.validityUntil,
-        record: a.record };
+        validity: a.validity || null,
+        validityUntil: a.validityUntil,
+        record: a.record || null };
     }
+  }
+  if (statusResult) {
+    if (!["removed", "removal-queued", "renewed"]
+        .includes(meta.status))
+      return { error: "bad result meta status" };
+    const epoch = v => v === null || v === undefined ? null
+      : Number.isSafeInteger(Number(v)) && Number(v) > 0
+        ? Number(v) : undefined;
+    const effectiveUntil = epoch(meta.effectiveUntil);
+    const grantUntil = epoch(meta.grantUntil);
+    const pointerUntil = epoch(meta.pointerUntil);
+    const removedAt = epoch(meta.removedAt);
+    const queuedAt = epoch(meta.queuedAt);
+    if ([effectiveUntil, grantUntil, pointerUntil, removedAt,
+        queuedAt].includes(undefined) ||
+        typeof meta.accessBlocked !== "boolean" ||
+        (meta.ucan !== undefined &&
+          (typeof meta.ucan !== "string" ||
+           meta.ucan.length > 8192)))
+      return { error: "bad result meta status fields" };
+    Object.assign(out, { status: meta.status, effectiveUntil,
+      grantUntil, pointerUntil, accessBlocked:
+        meta.accessBlocked, removedAt, queuedAt,
+      ...(meta.ucan ? { ucan: meta.ucan } : {}) });
   }
   if (meta.proof !== undefined) {
     const p = meta.proof;
@@ -298,6 +331,26 @@ export function validateHandoffResult(body, rec) {
       ? { status: body.error } : { error: "bad result error" };
   }
   const r = body.result || {};
+  if (["removed", "removal-queued", "renewed"]
+      .includes(body.status)) {
+    // Existing-grant action in the sheet: no sealed grant is
+    // released, but the app must hear the action and expiry,
+    // never a later Cancel. Only anchor/delegate requests can
+    // finish this way, and meta stays bound to the request.
+    const scoped = rec && (rec.kind === "delegate" ||
+      rec.kind === "anchor" || rec.kind === "anchor-renew" ||
+      (rec.kind === "setup" &&
+        ["delegate", "anchor", "anchor-renew"]
+          .includes(rec.mode)));
+    if (!scoped || r.status !== body.status)
+      return { error: "bad status result" };
+    const { meta, error } = validateMeta(r.meta, rec, true);
+    if (error) return { error };
+    if (!meta || meta.status !== body.status)
+      return { error: "bad status result meta" };
+    return { status: body.status,
+      result: { status: body.status, meta } };
+  }
   const b64u = v => typeof v === "string" &&
     /^[A-Za-z0-9_-]+$/.test(v) && v.length <= 120000;
   if (!b64u(r.publicKey) || !b64u(r.ciphertext))

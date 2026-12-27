@@ -189,6 +189,24 @@ The anchor alone is not authorization.
   validity date.
 - Already-published delegate content cannot be recalled;
   expiry/revoke stop the pointer, not copies.
+- **Remove/Renew inside a request is terminal.** The existing
+  grant panel does not fall back to Cancel after the user acts.
+  Web resolves `{status:"removed"|"removal-queued"|"renewed",
+  meta}` (no ciphertext); native poll returns the same status
+  with `result:{status,meta}`, single-read. Meta carries
+  `signerId`, `scopes`, `effectiveUntil`, `grantUntil`,
+  `pointerUntil`, `accessBlocked`, `removedAt`/`queuedAt`, the
+  superseding `anchor` record when signed, and consent/receipt
+  proof. The sheet then says **Access removed** (or queued /
+  renewed) with primary **Return to <app>** and no Cancel.
+  On `removed` or `removal-queued`, the app must immediately
+  stop honoring/publishing with that delegate and store the
+  status/expiry; `accessBlocked:true` plus the two-minute
+  anchor record means the public pointer no longer authorizes
+  it beyond minutes. If the main item is missing or removal is
+  queued offline, `accessBlocked:false` and
+  `effectiveUntil`/`pointerUntil` state the latest moment the
+  old pointer can still resolve.
 
 ## Library
 
