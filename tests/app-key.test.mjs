@@ -59,6 +59,40 @@ check("delegate without scopes refused", !!parseAppKeyFragment(
     requestId, publicKey: b64urlEncode(recipientPub),
     until: Math.floor(Date.now() / 1000) + 3600,
     expires: Date.now() + 300000, sdkId: "hp-appkey-4" })).error);
+const setup = parseAppKeyFragment(frag({ v: 1, kind: "setup",
+  app: "example-app", item: "thing", label: "Thing",
+  purpose: "Set up your thing", displayName: "Typed Name",
+  requestId, publicKey: b64urlEncode(recipientPub),
+  expires: Date.now() + 300000, sdkId: "hp-appkey-5" }));
+check("setup fragment defaults release mode, profile hint clean",
+  !!setup.req && setup.req.mode === "release" &&
+  setup.req.displayName === "Typed Name" && !setup.req.payloadBytes);
+const setupPayload = parseAppKeyFragment(frag({ v: 1, kind: "setup",
+  app: "example-app", item: "thing", requestId,
+  publicKey: b64urlEncode(recipientPub),
+  payload: b64urlEncode(new Uint8Array([9, 8, 7])),
+  expires: Date.now() + 300000, sdkId: "hp-appkey-6" }));
+check("setup fragment carries create payload bytes",
+  !!setupPayload.req && setupPayload.req.payloadBytes.length === 3);
+const setupDelegate = parseAppKeyFragment(frag({ v: 1, kind: "setup",
+  mode: "delegate", app: "example-app", item: "thing", requestId,
+  publicKey: b64urlEncode(recipientPub), scopes: ["thing/write"],
+  until: Math.floor(Date.now() / 1000) + 3600,
+  expires: Date.now() + 300000, sdkId: "hp-appkey-7" }));
+check("setup delegate parses scopes + until",
+  !!setupDelegate.req && setupDelegate.req.mode === "delegate" &&
+  setupDelegate.req.scopes[0] === "thing/write");
+check("setup bad mode refused", !!parseAppKeyFragment(
+  frag({ v: 1, kind: "setup", mode: "takeover",
+    app: "example-app", item: "thing", requestId,
+    publicKey: b64urlEncode(recipientPub),
+    expires: Date.now() + 300000, sdkId: "hp-appkey-8" })).error);
+check("setup delegate without scopes refused", !!parseAppKeyFragment(
+  frag({ v: 1, kind: "setup", mode: "delegate",
+    app: "example-app", item: "thing", requestId,
+    publicKey: b64urlEncode(recipientPub),
+    until: Math.floor(Date.now() / 1000) + 3600,
+    expires: Date.now() + 300000, sdkId: "hp-appkey-9" })).error);
 check("damaged fragment refused, no throw",
   !!parseAppKeyFragment("#app-key=%%%").error);
 

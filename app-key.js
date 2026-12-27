@@ -6,8 +6,16 @@
 // does with it. The app owns item meaning and payload format.
 //
 // SDK overlay fragment:
-//   #app-key=<base64url JSON {v:1,kind:"release"|"seal"|"delegate",app,item,
-//     label,purpose,requestId,publicKey,expires,payload,sdkId}>
+//   #app-key=<base64url JSON {v:1,kind:"release"|"seal"|"delegate"|"setup",
+//     app,item,label,purpose,requestId,publicKey,expires,payload,sdkId}>
+// "setup" is the FTUE sequence in one request: account first
+// (profile name/picture, then passkey, register, backup reminder),
+// then the app item (create+seal opaque bytes when none exists),
+// then approve release (mode:"release", permanent copy) or scoped
+// delegation (mode:"delegate", scopes+until). Optional payload is
+// the opaque item bytes to seal when creating; absent, Hyperpass
+// creates random opaque bytes. The app owns what the item means
+// and everything after the result (its own setup, posts, theme).
 // Release seals the opaque item bytes to the recipient:
 // ephemeral ECDH P-256, HKDF-SHA256 salt=requestId
 // info="hyperpass-release-app-key-v1", AES-256-GCM nonce
@@ -42,7 +50,7 @@ export function parseAppKeyFragment(hash) {
   } catch (e) {
     return { error: "This app-key request is damaged. Try again." };
   }
-  if (!j || j.v !== 1 || !["release", "seal", "delegate"].includes(j.kind) ||
+  if (!j || j.v !== 1 || !["release", "seal", "delegate", "setup"].includes(j.kind) ||
       typeof j.app !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.app) ||
       typeof j.item !== "string" ||
@@ -58,14 +66,22 @@ export function parseAppKeyFragment(hash) {
   const req = { kind: j.kind, app: j.app, item: j.item,
     label: clean(j.label, 128) || j.item,
     purpose: clean(j.purpose, 200),
+    displayName: clean(j.displayName, 32),
     requestId: j.requestId, expires, sdkId: j.sdkId };
-  if (j.kind === "release" || j.kind === "delegate") {
+  if (j.kind === "setup") {
+    req.mode = j.mode === undefined ? "release" : j.mode;
+    if (!["release", "delegate"].includes(req.mode))
+      return { error: "This setup request has a bad mode. Try again." };
+  }
+  if (j.kind === "release" || j.kind === "delegate" ||
+      j.kind === "setup") {
     let pub;
     try { pub = b64urlDecode(j.publicKey); } catch (e) { pub = null; }
     if (!pub || pub.length !== 65 || pub[0] !== 0x04)
       return { error: "This app-key request has a bad recipient key. Try again." };
     req.publicKey = pub;
-    if (j.kind === "delegate") {
+    if (j.kind === "delegate" ||
+        (j.kind === "setup" && req.mode === "delegate")) {
       if (!Array.isArray(j.scopes) || !j.scopes.length ||
           j.scopes.length > 16 ||
           j.scopes.some(x => typeof x !== "string" || !x ||
@@ -79,6 +95,15 @@ export function parseAppKeyFragment(hash) {
         return { error: "This delegation expiry is out of range. Try again." };
       req.scopes = j.scopes.slice();
       req.until = Math.floor(until / 1000);
+    }
+    if (j.kind === "setup" && j.payload !== undefined) {
+      if (typeof j.payload !== "string" || !j.payload ||
+          j.payload.length > 90000)
+        return { error: "This setup payload is damaged. Try again." };
+      try { req.payloadBytes = b64urlDecode(j.payload); }
+      catch (e) { return { error: "This setup payload is damaged. Try again." }; }
+      if (!req.payloadBytes.length || req.payloadBytes.length > 65536)
+        return { error: "This setup payload is too large. Try again." };
     }
   } else {
     if (typeof j.payload !== "string" || !j.payload ||

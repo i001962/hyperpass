@@ -1,28 +1,51 @@
-# FTUE pairing states and result metadata
+# FTUE setup states and result metadata
 
-Generic pairing/approve states for app-key release, seal, and
-scoped delegation. No partner names or endpoints in core: apps
-own namespace, item meaning, theme/template layer, and what
-setup they apply after approval. Hyperpass owns account
-discovery, profile-first identity, passkey proof, consent,
-sealing, and the result contract.
+Generic setup/pairing states for app-item creation, release,
+seal, and scoped delegation. No partner names, copy, or routes
+in core: apps own namespace, item meaning, theme/template
+layer, and everything after approval (their site, posts, setup).
+Hyperpass owns account discovery, profile-first identity,
+passkey proof, backup, consent, sealing, and the result
+contract.
 
-## States
+## One-call setup: `Hyperpass.setupAppKey`
 
-| State | Approve surface | Next tap |
+Account, then the app item, then approve, in one sheet with a
+visible stepper (Account → item label → Approve):
+
+```js
+const result = await Hyperpass.setupAppKey({
+  app: "example-app", item: "thing", label: "Thing",
+  purpose: "Set up your thing",
+  requestId, publicKey, expires,
+  // mode: "release" (default, permanent copy) or
+  //       "delegate" + scopes + until (scoped, revocable)
+  // payload: optional base64url opaque bytes to seal when
+  //          creating; absent, Hyperpass creates random bytes
+  // displayName: optional typed-name prefill, never branding
+});
+// -> { publicKey, ciphertext, meta }
+```
+
+| State | Sheet | Next tap |
 |---|---|---|
-| No Hypersnap ID on device | "No Hypersnap ID remembered on this device yet", Create a Hypersnap ID link, Unlock stays available for a synced passkey | Create (profile name/picture first, then passkey, then register), return, Unlock |
-| ID known, locked | Account rows first, tap account or Unlock with passkey; check code prominent when present | Passkey unlock (account select before prompt) |
-| Unlocked, app keys closed | "Open my app keys" | Passkey PRF step-up opens sealed envelope |
-| No matching item | First-seal: copy another sealed item, paste, create new, or import file | Seal existing item, then Approve release |
-| Item exists | Matching items listed, choose one | Approve release |
-| Delegate request | Scopes + expiry plain, "does not get your full key", revoke/renew named | Approve scoped access |
-| Done / cancelled / expired | Plain outcome, nothing released on cancel/expire | Close, return to app |
+| No Hypersnap ID on device | Profile first: display name + picture (initials or link), stepper on Account; "I already have an ID" unlock stays one tap away | Create my Hypersnap ID → passkey → register → save profile → backup (recovery code + file, skippable with reminder) → back in sheet |
+| ID known, locked | Account rows first, tap account or Unlock; check code prominent when present; Create a new ID instead is secondary | Passkey unlock (account select before prompt) |
+| Pending account (keys, no FID) | Register step in sheet | Register → profile → backup → back in sheet |
+| Unlocked, app keys closed | "Open my app keys" | Passkey PRF step-up opens sealed envelope; no-PRF providers set/use an app-key password instead, never a dead end |
+| ID, no matching item | "Account ready. No <label> yet"; create+seal is primary, copy/paste/import collapsed under "Use an existing item instead" | Create and seal my <label> → Approve |
+| Item exists | Matching items listed, choose one; consequence copy plain (permanent copy vs scoped) | Approve — release app key / allow scoped access |
+| Delegate mode | Scopes + expiry plain, "does not get your full key", revoke/renew named; no full item needed or moved | Approve — allow scoped access |
+| Done / cancelled / expired | Plain outcome naming account + app; nothing released on cancel/expire | Close, return to app |
+
+`releaseAppKey` / `sealAppKey` / `delegateAppKey` remain the
+single-step doors for apps that already know the state.
 
 ## Profile-first and passkey proof binding
 
-- New IDs choose display name and picture before consent
-  finishes; app/site branding is never a default name or picture.
+- New IDs choose display name and picture before the passkey;
+  app/site branding is never a default name or picture, and a
+  typed-name prefill is the only app-supplied profile input.
 - Account selection happens before any passkey prompt; the
   consent names the account (name + FID), app/item, purpose,
   scopes or permanent-copy consequence, and expiry.
@@ -37,9 +60,10 @@ sealing, and the result contract.
 
 ## Result metadata contract
 
-Release, seal, and delegate results carry plaintext `meta`
-beside the sealed body so the requesting app can finish its own
-setup (theme/template defaults are the app layer, never core):
+Setup, release, seal, and delegate results carry plaintext
+`meta` beside the sealed body so the requesting app can finish
+its own setup (theme/template defaults are the app layer,
+never core):
 
 ```json
 {
@@ -50,6 +74,8 @@ setup (theme/template defaults are the app layer, never core):
     "fid": "4294967472",
     "profile": { "display": "…", "pfp": "…", "url": "…" },
     "app": "example-app", "item": "thing", "label": "Thing",
+    "setup": { "mode": "release", "createdAccount": true,
+               "createdItem": true, "existingItem": false },
     "itemId": "itm_…",
     "signerId": "sgn_…", "signerDid": "did:key:z…",
     "scopes": ["thing/read"], "until": 1798156800,
@@ -58,21 +84,18 @@ setup (theme/template defaults are the app layer, never core):
 }
 ```
 
-`profile` is null when not cached; signer/scope/until
-fields appear on delegate results. The sealed payload itself is
-unchanged: item bytes for release, `{seed, ucan, signerId,
-signerDid, scopes, until}` JSON for delegate. Meta is routing
-and setup data, not authorization: apps verify the sealed
-payload, UCAN, and proof binding for anything security-critical.
+`setup` appears on setup results only; `profile` is null when
+not cached; signer/scope/until fields appear on delegate
+results. The sealed payload itself is unchanged: item bytes
+for release, `{seed, ucan, signerId, signerDid, scopes, until}`
+JSON for delegate. Meta is routing and setup data, not
+authorization: apps verify the sealed payload, UCAN, and proof
+binding for anything security-critical.
 
 ## Blockers / next slices
 
-- Create-ID runs on the account surface in a new tab today;
-  in-panel creation (profile gate + register without leaving
-  the approve sheet) is the next FTUE slice. The request stays
-  open across the detour.
-- Native handoff relay is release-only; a `delegate` kind there
-  reuses these states and the same result contract.
+- Native handoff relay is release-only; a `setup`/`delegate`
+  kind there reuses these states and the same result contract.
 - Approve-panel external-wallet sign step (injected /
   WalletConnect provider, account picker before signing) is not
   wired; EIP-712 grant verification/record is shipped.

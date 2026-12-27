@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "0f9925193fe6c53c747e606ce46a09aea57abf08c4bd4ee7218db41da7c747db";
+  let authHash = "7b399ac93c37f5707beb30829084c30974adc7c4c950fa443d9c7f6cb1f55f6b";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1011,16 +1011,25 @@
       throw new Error(kind + "AppKey: expires required");
     if (expires < 1e12) expires *= 1000;
     if (expires <= Date.now()) throw new Error("expired");
-    if ((kind === "release" || kind === "delegate") &&
+    if ((kind === "release" || kind === "delegate" ||
+         kind === "setup") &&
         !/^[A-Za-z0-9_-]{80,100}$/.test(String(opts.publicKey || "")))
       throw new Error(kind + "AppKey: publicKey must be raw P-256 base64url");
-    if (kind === "delegate" &&
+    const mode = kind === "setup"
+      ? (opts.mode === undefined ? "release" : String(opts.mode)) : null;
+    if (kind === "setup" && !["release", "delegate"].includes(mode))
+      throw new Error("setupAppKey: mode must be release or delegate");
+    if ((kind === "delegate" ||
+         (kind === "setup" && mode === "delegate")) &&
         (!Array.isArray(opts.scopes) || !opts.scopes.length ||
          !(Number(opts.until) > 0)))
-      throw new Error("delegateAppKey: scopes + until required");
+      throw new Error(kind + "AppKey: scopes + until required");
     if (kind === "seal" &&
         !/^[A-Za-z0-9_-]+$/.test(String(opts.payload || "")))
       throw new Error("sealAppKey: payload must be base64url bytes");
+    if (kind === "setup" && opts.payload !== undefined &&
+        !/^[A-Za-z0-9_-]+$/.test(String(opts.payload || "")))
+      throw new Error("setupAppKey: payload must be base64url bytes");
     await verifySignerPage();
     const sdkId = "hp-appkey-" + (++seq) + Math.random()
       .toString(36).slice(2, 10);
@@ -1028,10 +1037,17 @@
       v: 1, kind, app, item, requestId, expires, sdkId,
       label: opts.label || item,
       purpose: opts.purpose || "",
+      displayName: opts.displayName || undefined,
+      mode: kind === "setup" ? mode : undefined,
       publicKey: kind !== "seal" ? opts.publicKey : undefined,
-      payload: kind === "seal" ? opts.payload : undefined,
-      scopes: kind === "delegate" ? opts.scopes : undefined,
-      until: kind === "delegate" ? Number(opts.until) : undefined,
+      payload: kind === "seal" || kind === "setup"
+        ? opts.payload : undefined,
+      scopes: kind === "delegate" ||
+        (kind === "setup" && mode === "delegate")
+        ? opts.scopes : undefined,
+      until: kind === "delegate" ||
+        (kind === "setup" && mode === "delegate")
+        ? Number(opts.until) : undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1522,6 +1538,22 @@
     //     publicKey, expires, purpose });
     async delegateAppKey(opts) {
       return appKeyRequest("delegate", opts);
+    },
+    // FTUE setup in one request, account then app item then
+    // approve. No ID on device: profile name/picture first, then
+    // passkey, register, backup reminder, all in this sheet. ID
+    // but no item: create + seal opaque item bytes (opts.payload
+    // base64url, or random bytes Hyperpass creates). Item exists:
+    // approve release (mode "release", permanent copy) or scoped
+    // delegation (mode "delegate" + scopes/until, revocable).
+    // Result {publicKey, ciphertext, meta}; meta carries fid,
+    // profile, itemId, proof, and setup flags createdAccount /
+    // createdItem / existingItem so the app finishes its own
+    // setup (site, posts, theme are the app layer, never core).
+    //   await Hyperpass.setupAppKey({ app, item, label, purpose,
+    //     requestId, publicKey, expires });
+    async setupAppKey(opts) {
+      return appKeyRequest("setup", opts);
     },
     async connectWallet(opts) {
       opts = opts || {};

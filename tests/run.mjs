@@ -4190,6 +4190,40 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForFunction(() =>
     window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
   check("delegateAppKey cancel rejects plainly", true);
+  // Setup variant: FTUE stepper + profile-first, cancel rejects.
+  await pA.evaluate(async () => {
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, [ "deriveBits" ]);
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    window.__appKey = "pending";
+    Hyperpass.setupAppKey({ app: "example-app", item: "thing",
+      label: "Thing", requestId: "harness-request-4", publicKey,
+      expires: Date.now() + 300000, purpose: "Set up your thing" })
+      .then(() => { window.__appKey = "resolved"; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameD = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameD.waitForFunction(() =>
+    /Set up your Thing/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Account/.test(document.getElementById("adoptSteps").innerText) &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Create my Hypersnap ID",
+    null, { timeout: 15000 });
+  check("setupAppKey overlay FTUE profile-first inside host page", true);
+  await pA.waitForTimeout(800);
+  await pA.screenshot({ path: path.join(shotDirA,
+    "setup-ftue-overlay.png") });
+  await frameD.click("#adoptCancel");
+  await pA.waitForFunction(() =>
+    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
+  check("setupAppKey cancel rejects plainly", true);
   await ctxA.close();
 }
 
@@ -4253,24 +4287,209 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     localStorage.removeItem("hs-auth-v1");
     localStorage.removeItem("hp-accounts");
     session = null;
-    adoptReq = { kind: "release", app: "example-app", item: "thing",
-      label: "Thing", purpose: "Use your thing",
+    adoptReq = { kind: "setup", mode: "release",
+      app: "example-app", item: "thing", label: "Thing",
+      purpose: "Set up your thing", displayName: "Typed Name",
       requestId: "harness-ftue-1", expires: Date.now() + 300000,
       sdkId: "harness", publicKey: new Uint8Array(65) };
     adoptError = null; adoptState = "consent"; adoptNoteText = "";
     appKeyOpened = null; appKeyItems = null;
     showStep();
     return { primary: document.getElementById("adoptPrimary").textContent,
+      primaryDisabled: document.getElementById("adoptPrimary").disabled,
       detail: document.getElementById("appKeyDetail").textContent,
+      headline: document.getElementById("authHeadline").textContent,
+      steps: document.getElementById("adoptSteps").innerText,
+      name: document.getElementById("adoptSetupName")?.value,
+      extra: document.getElementById("adoptExtra").innerText,
       links: [...document.querySelectorAll("#adoptExtra a")]
         .map(a => a.textContent + "|" + a.getAttribute("href")) };
   });
-  check("FTUE no ID offers create door, unlock stays",
-    ftue.primary === "Unlock with passkey" &&
-    /No Hypersnap ID remembered on this device yet/.test(ftue.detail) &&
-    ftue.links.includes("Create a Hypersnap ID|/auth"),
+  check("setup no ID: profile-first in sheet, stepper, no detour",
+    ftue.primary === "Create my Hypersnap ID" && !ftue.primaryDisabled &&
+    ftue.name === "Typed Name" &&
+    /Set up your Thing/.test(ftue.headline) &&
+    /Account/.test(ftue.steps) && /Thing/.test(ftue.steps) &&
+    /Approve/.test(ftue.steps) &&
+    /Display name/.test(ftue.extra) &&
+    /Use my initials/.test(ftue.extra) &&
+    /I already have an ID/.test(ftue.extra) &&
+    !ftue.links.length,
     JSON.stringify(ftue));
+  await pV.screenshot({ path: path.join(shotDirV,
+    "setup-no-id-profile-first.png") });
+  const setupNoItem = await pV.evaluate(() => {
+    const custody = "0x" + "22".repeat(20);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7),
+      entropy: new Uint8Array(32).fill(11) };
+    localStorage.setItem("hs-auth-v1", JSON.stringify(
+      { custody, fid: 4294967472, credentialId: "harness" }));
+    adoptReq = { kind: "setup", mode: "release",
+      app: "example-app", item: "thing", label: "Thing",
+      purpose: "Set up your thing",
+      requestId: "harness-setup-2", expires: Date.now() + 300000,
+      sdkId: "harness", publicKey: new Uint8Array(65) };
+    adoptError = null; adoptState = "consent"; adoptNoteText = "";
+    appKeyOpened = { core: { signers: [], consents: [], receipts: [] },
+      items: [{ id: "itm_other", app: "other-app", type: "other-key",
+        label: "Other key", payload: { bytes: Pako.b64u(
+          new Uint8Array(32).fill(9)) } }] };
+    appKeyItems = []; appKeyRefreshItems();
+    showStep();
+    return { primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent,
+      extra: document.getElementById("adoptExtra").innerText,
+      existingItem: adoptReq.existingItem };
+  });
+  check("setup ID no item: create+seal primary, alternatives collapsed",
+    setupNoItem.primary === "Create and seal my Thing" &&
+    setupNoItem.existingItem === false &&
+    /Account ready/.test(setupNoItem.detail) &&
+    /Use an existing item instead/.test(setupNoItem.extra),
+    JSON.stringify(setupNoItem));
+  await pV.screenshot({ path: path.join(shotDirV,
+    "setup-id-no-item.png") });
+  const setupExists = await pV.evaluate(() => {
+    adoptReq = { kind: "setup", mode: "release",
+      app: "example-app", item: "thing", label: "Thing",
+      purpose: "Set up your thing",
+      requestId: "harness-setup-3", expires: Date.now() + 300000,
+      sdkId: "harness", publicKey: new Uint8Array(65) };
+    appKeyOpened.items = [{ id: "itm_thing", app: "example-app",
+      type: "thing", label: "Thing",
+      payload: { bytes: Pako.b64u(new Uint8Array(32).fill(3)) } }];
+    appKeyRefreshItems(); showStep();
+    const meta = appKeyResultMeta({ itemId: "itm_thing" });
+    return { primary: document.getElementById("adoptPrimary").textContent,
+      detail: document.getElementById("appKeyDetail").textContent,
+      meta };
+  });
+  check("setup item exists: approve release, meta setup flags",
+    setupExists.primary === "Approve — release app key" &&
+    /found 1 matching/.test(setupExists.detail) &&
+    setupExists.meta.setup.mode === "release" &&
+    setupExists.meta.setup.existingItem === true &&
+    setupExists.meta.setup.createdAccount === false &&
+    setupExists.meta.setup.createdItem === false &&
+    String(setupExists.meta.fid) === "4294967472",
+    JSON.stringify(setupExists));
+  await pV.screenshot({ path: path.join(shotDirV,
+    "setup-item-exists-approve.png") });
   await ctxV.close();
+}
+
+{ // Cold setup E2E, virtual passkey: no ID -> profile-first
+  // create -> register -> profile -> backup skip -> open app
+  // keys -> create+seal item -> approve -> result meta flags.
+  const ctxS = await browser.newContext(
+    { viewport: { width: 420, height: 900 } });
+  const pS = await ctxS.newPage();
+  pS.on("pageerror", e => {
+    console.log("PAGEERROR setup-e2e", e.message); failures++; });
+  const cdpS = await ctxS.newCDPSession(pS);
+  await cdpS.send("WebAuthn.enable");
+  await cdpS.send("WebAuthn.addVirtualAuthenticator", { options: {
+    protocol: "ctap2", transport: "internal", hasResidentKey: true,
+    hasUserVerification: true, isUserVerified: true,
+    automaticPresenceSimulation: true } });
+  await pS.goto(base + "/sdk-demo.html");
+  await pS.waitForFunction(() => !!window.Hyperpass, null,
+    { timeout: 15000 });
+  await pS.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null });
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    window.__setup = "pending";
+    Hyperpass.setupAppKey({ app: "example-app", item: "thing",
+      label: "Thing", requestId: "harness-setup-e2e-1", publicKey,
+      expires: Date.now() + 600000, purpose: "Set up your thing" })
+      .then(r => { window.__setup = r; })
+      .catch(e => { window.__setup = "rejected:" + e.message; });
+  });
+  await pS.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameS = pS.frames().find(f => f.url().includes("#app-key="));
+  await frameS.waitForFunction(() =>
+    document.getElementById("adoptSetupName") &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Create my Hypersnap ID", null, { timeout: 15000 });
+  await frameS.fill("#adoptSetupName", "Cold Setup");
+  await frameS.click("#adoptPrimary");
+  // Register auto-starts; profile panel next, name prefilled.
+  await frameS.waitForFunction(() =>
+    document.getElementById("stepProfile")?.style.display === "block" &&
+    document.getElementById("displayName").value === "Cold Setup",
+    null, { timeout: 90000 });
+  check("cold setup: passkey+register in sheet, profile prefilled", true);
+  await frameS.click("#profile");
+  await frameS.waitForFunction(() =>
+    document.getElementById("stepBackup")?.style.display === "block",
+    null, { timeout: 60000 });
+  check("cold setup: profile saved, backup step in sheet", true);
+  await frameS.click("#backupSkip");
+  await frameS.waitForFunction(() =>
+    document.getElementById("confirmBox")?.style.display !== "none",
+    null, { timeout: 15000 });
+  await frameS.click("#confirmYes");
+  await frameS.waitForFunction(() =>
+    document.getElementById("stepAdopt")?.style.display === "block" &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Open my app keys", null, { timeout: 30000 });
+  check("cold setup: backup skip returns to sheet, item step next", true);
+  await frameS.click("#adoptPrimary");
+  // Virtual authenticator has no PRF: password fallback opens.
+  await frameS.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Create and seal my Thing" ||
+    document.getElementById("adoptAppKeyPassword"),
+    null, { timeout: 30000 });
+  if (await frameS.evaluate(() =>
+      !!document.getElementById("adoptAppKeyPassword"))) {
+    await frameS.fill("#adoptAppKeyPassword",
+      "lantern velvet harbor cactus");
+    await frameS.click("#adoptPrimary");
+  }
+  await frameS.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Create and seal my Thing", null, { timeout: 30000 })
+    .catch(async e => {
+      console.log("SETUP-E2E DEBUG", await frameS.evaluate(() => ({
+        primary: document.getElementById("adoptPrimary").textContent,
+        note: document.getElementById("adoptNote").textContent,
+        detail: document.getElementById("appKeyDetail").textContent,
+        body: document.getElementById("adoptBody").textContent,
+        log: (document.getElementById("log")?.textContent || "")
+          .slice(-600) })));
+      throw e;
+    });
+  await frameS.click("#adoptPrimary");
+  await frameS.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Approve — release app key", null, { timeout: 30000 });
+  check("cold setup: item created+sealed, approve is last step", true);
+  await pS.screenshot({ path: path.join(ROOT, "..", "your_files",
+    "hyperpass-app-key", "setup-cold-approve.png") });
+  await frameS.click("#adoptPrimary");
+  await pS.waitForFunction(() => window.__setup !== "pending",
+    null, { timeout: 60000 });
+  const setupResult = await pS.evaluate(() => window.__setup);
+  check("cold setup result: sealed body + meta flags",
+    !!setupResult && typeof setupResult === "object" &&
+    !!setupResult.ciphertext && !!setupResult.publicKey &&
+    setupResult.meta.setup.createdAccount === true &&
+    setupResult.meta.setup.createdItem === true &&
+    setupResult.meta.setup.existingItem === false &&
+    setupResult.meta.setup.mode === "release" &&
+    String(setupResult.meta.fid) === String(4294967999) &&
+    !!setupResult.meta.itemId && !!setupResult.meta.proof.consentId,
+    JSON.stringify(setupResult && setupResult.meta));
+  await ctxS.close();
 }
 
 await browser.close();

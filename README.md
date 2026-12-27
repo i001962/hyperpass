@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-7K1qa2Fn1wWufPaus0gO1fnnc3KIh4gX5jA5DQwMRNpECW1Wq/R6GG3iXyRZxjUE" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-PhCjkOouyhkgFff8o2JlhNqNLG15nLrgrjxuOVXg0l71Y03BcCmiSTW8nnIvhy5p" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -404,6 +404,15 @@ passkey approve with check code, sealed release through the
 relay, app used the item locally with no further approval.
 Release is a permanent copy of the item bytes, not a scoped or
 expiring grant; see the security boundary in that doc.
+`Hyperpass.setupAppKey({app, item, label, purpose, requestId,
+publicKey, expires})` is the FTUE sequence in one sheet:
+account first (profile name/picture, passkey, register,
+backup), then create+seal the opaque app item when none
+exists, then approve release (or scoped delegation with
+`mode: "delegate"` + scopes/until). Result meta carries fid,
+profile, itemId, proof, and createdAccount/createdItem/
+existingItem flags; the app owns item meaning and everything
+after approval. States: `docs/ftue-pairing-states.md`.
 
 ## Run locally
 
@@ -557,7 +566,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-7K1qa2Fn1wWufPaus0gO1fnnc3KIh4gX5jA5DQwMRNpECW1Wq/R6GG3iXyRZxjUE" crossorigin="anonymous"></script>
+            integrity="sha384-PhCjkOouyhkgFff8o2JlhNqNLG15nLrgrjxuOVXg0l71Y03BcCmiSTW8nnIvhy5p" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

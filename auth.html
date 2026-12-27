@@ -177,6 +177,10 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 .methodGrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:12px 0}
 .methodGrid button{margin:0;padding:10px 6px;font-size:13px}
 .methodGrid button[aria-pressed="true"]{background:var(--hp-bg);color:var(--hp-on-bg);border-color:transparent}
+.setupSteps{display:flex;gap:6px;list-style:none;margin:14px 0;padding:0}
+.setupSteps li{flex:1;text-align:center;font-size:12px;color:var(--hp-muted);border:1px solid var(--hp-border);border-radius:999px;padding:6px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.setupSteps li.on{background:var(--hp-bg);color:var(--hp-on-bg);border-color:transparent;font-weight:600}
+.setupSteps li.done{opacity:.65}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -256,6 +260,7 @@ and unlock there, or use your recovery code below.</p>
 </details>
 </div>
 <div id="stepAdopt" style="display:none">
+<ol id="adoptSteps" class="setupSteps" style="display:none"></ol>
 <div id="adoptCodeBox" class="codeBox" style="display:none">
 <p class="codeLabel">Check this code matches the app</p>
 <p id="adoptCode"></p>
@@ -593,7 +598,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1513";
+const APP_VERSION = "v2026.12.26-1618";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3214,7 +3219,12 @@ function showStep() {
     return;
   }
   const accountMode = location.hash.includes("account=1");
-  const stage = adoptReq || adoptError ? "stepAdopt"
+  const setupCreating = adoptReq && adoptReq.kind === "setup" &&
+    adoptReq.creating && session;
+  const stage = setupCreating && !session.fid ? "stepRegister"
+    : setupCreating && !profileDone ? "stepProfile"
+    : setupCreating && !adoptReq.backupDone ? "stepBackup"
+    : adoptReq || adoptError ? "stepAdopt"
     : currentPanel === "stepPairDone" ? "stepPairDone"
     : currentPanel === "stepFullAccess" ? "stepFullAccess"
     : currentPanel === "stepDevicePass" ? "stepDevicePass"
@@ -3354,11 +3364,16 @@ function showStep() {
   $("authIntro").style.display = settingsStage ? "none" : "";
   if (stage === "stepAdopt") {
     $("authHeadline").textContent = adoptState === "done"
-      ? "Done" : adoptReq && adoptReq.kind === "seal"
+      ? "Done" : adoptReq && adoptReq.kind === "setup"
+      ? "Set up your " + adoptReq.label + "?"
+      : adoptReq && adoptReq.kind === "seal"
       ? "Save this app key?" : adoptReq && adoptReq.kind === "delegate"
       ? "Allow scoped access?" : "Release this app key?";
-    $("authIntro").textContent =
-      "Sealed app keys, released only with your approval.";
+    $("authIntro").textContent = adoptReq &&
+        adoptReq.kind === "setup"
+      ? "Account first, then your " + adoptReq.label +
+        ", then you approve. Nothing is released until you approve."
+      : "Sealed app keys, released only with your approval.";
     renderAdopt();
   } else if (stage === "stepDevicePass") {
     $("authHeadline").textContent = "Bring my ID here";
@@ -3457,6 +3472,8 @@ function showStep() {
       ? "Unlock to continue."
       : "Create or use your Hypersnap ID.";
   }
+  if (stage === "stepBackup") renderBackupStep();
+  if (stage === "stepAdopt") $("noPrf").style.display = "none";
   $("startHint").textContent = "";
   renderAccountSwitch();
   // One education line at create/consent only. The chooser already
@@ -4081,6 +4098,12 @@ function setSession(s, how) {
       window.parent.postMessage(msg, "*"); } catch (e) {}
     try { if (window.opener) window.opener.postMessage(msg, "*"); }
     catch (e) {}
+  }
+  if (s && !s.fid && adoptReq && adoptReq.creating &&
+      !adoptReq.registerStarted) {
+    adoptReq.registerStarted = true;
+    setTimeout(() => { if (adoptReq && adoptReq.creating &&
+      session && !session.fid) $("register").click(); }, 350);
   }
   if (s) {
     log("unlocked via " + how);
@@ -7439,7 +7462,13 @@ function appKeyResultMeta(extra) {
     profile: profile ? { display: profile.display || null,
       pfp: profile.pfp || null, url: profile.url || null } : null,
     app: adoptReq.app, item: adoptReq.item,
-    label: adoptReq.label, ...(extra || {}) };
+    label: adoptReq.label,
+    ...(adoptReq.kind === "setup" ? { setup: {
+      mode: adoptReq.mode || "release",
+      createdAccount: !!adoptReq.createdAccount,
+      createdItem: !!adoptReq.createdItem,
+      existingItem: !!adoptReq.existingItem } } : {}),
+    ...(extra || {}) };
 }
 function appKeySendResult(result, error) {
   if (!adoptReq) return;
@@ -7488,17 +7517,30 @@ async function appKeyUnlockAccount(account) {
 // Open (or create) this account's Pako envelope with a passkey
 // PRF step-up. Items stay sealed in localStorage; plaintext item
 // payloads exist only in memory in this panel after approval path.
-async function appKeyOpenEnvelope() {
+async function appKeyOpenEnvelope(password) {
   if (!window.Pako) throw new Error("App keys are unavailable here.");
   if (!session || !session.custodyPriv)
     throw new Error("Unlock your account first.");
   const rec = load();
   if (!rec || rec.custody !== session.custody)
     throw new Error("Unlock your account first.");
-  const out = await prfOutput(rec.credentialId);
-  if (!out.prf) throw new Error(
-    "This passkey cannot open app keys here.");
-  const prf = out.prf;
+  // Passkey PRF is the normal unlock. Providers without PRF get
+  // an app-key password instead of a dead end: it creates/opens
+  // the same sealed envelope and is never stored or sent.
+  let unlockDesc, prf = null;
+  if (password) {
+    unlockDesc = { kind: "password", secret: password };
+  } else {
+    const out = await prfOutput(rec.credentialId);
+    if (!out.prf) {
+      if (adoptReq) adoptReq.appKeyNoPrf = true;
+      throw new Error("This passkey cannot open app keys here. " +
+        "Set an app-key password below instead.");
+    }
+    prf = out.prf;
+    unlockDesc = { kind: "passkey-prf", secret: prf,
+      credential_id: out.credentialId };
+  }
   try {
     let raw = localStorage.getItem(pakoEnvelopeKey(rec.custody));
     // Native/other-browser seals live on the relay; take whichever
@@ -7516,9 +7558,7 @@ async function appKeyOpenEnvelope() {
     }
     if (raw) {
       appKeyEnv = JSON.parse(raw);
-      appKeyOpened = await Pako.unlock(appKeyEnv,
-        { kind: "passkey-prf", secret: prf,
-          credential_id: out.credentialId });
+      appKeyOpened = await Pako.unlock(appKeyEnv, unlockDesc);
       // Legacy envelopes carried a sealed custody item. Strip it
       // (and any backup record) before this envelope is synced or
       // handed to a native app; the export file is untouched.
@@ -7550,8 +7590,7 @@ async function appKeyOpenEnvelope() {
               custody: e.owner.custody, admin_pub: e.admin_pub }))));
           return Pako.b64u(A.custodySign(session.custodyPriv, digest));
         },
-        unlock: [{ kind: "passkey-prf", secret: prf,
-          credential_id: out.credentialId }],
+        unlock: [unlockDesc],
         core: { signers: [], consents: [] },
         // No custody item: this envelope is the one native apps
         // unlock. Custody lives in the account bundle / export
@@ -7561,14 +7600,17 @@ async function appKeyOpenEnvelope() {
       localStorage.setItem(pakoEnvelopeKey(rec.custody),
         JSON.stringify(appKeyEnv));
       syncAppKeyEnvelope(appKeyEnv);
-      appKeyOpened = await Pako.unlock(appKeyEnv,
-        { kind: "passkey-prf", secret: prf,
-          credential_id: out.credentialId });
+      appKeyOpened = await Pako.unlock(appKeyEnv, unlockDesc);
     }
-  } finally { prf.fill(0); }
+  } finally { if (prf) prf.fill(0); }
   appKeyRefreshItems();
 }
 function appKeyRefreshItems() {
+  if (adoptReq && adoptReq.kind === "setup" &&
+      adoptReq.existingItem === undefined && appKeyOpened)
+    adoptReq.existingItem = appKeyOpened.items.some(i =>
+      !i.tombstone && i.app === adoptReq.app &&
+      i.type === adoptReq.item);
   appKeyItems = !adoptReq ? [] :
     (appKeyOpened ? appKeyOpened.items : []).filter(i =>
     !i.tombstone && i.app === adoptReq.app && i.type === adoptReq.item);
@@ -7589,6 +7631,8 @@ async function appKeyAddItem(bytes, label) {
     type: adoptReq.item, version: 1, label: label || adoptReq.label,
     export_policy: "allow",
     payload: { bytes: Pako.b64u(bytes) } };
+  if (adoptReq && adoptReq.kind === "setup")
+    adoptReq.createdItem = true;
   appKeyEnv = await Pako.addItem(appKeyEnv, appKeyOpened, item, now);
   appKeyOpened.items = appKeyOpened.items.concat(item);
   appKeyStoreEnvelope();
@@ -7611,7 +7655,8 @@ async function appKeyApprove() {
   adoptState = "sending"; adoptNoteText = ""; renderAdopt();
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
-    if (adoptReq.kind === "delegate") {
+    if (adoptReq.kind === "delegate" ||
+        (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) {
       // Scoped signer delegation: fresh signer, UCAN capability,
       // consent + audit receipt in core, seed sealed as the app
       // item and released sealed to the recipient. The
@@ -7721,8 +7766,12 @@ async function appKeyCopyExisting(item) {
 async function appKeyCreate() {
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
-    await appKeyAddItem(A.rand(32), adoptReq.label);
-    adoptNoteText = "App key created and sealed. Tap Approve to release it.";
+    await appKeyAddItem(adoptReq.payloadBytes || A.rand(32),
+      adoptReq.label);
+    adoptNoteText = adoptReq.kind === "setup"
+      ? "Your " + adoptReq.label + " is created and sealed. " +
+        "One last step: approve handing it to " + adoptReq.app + "."
+      : "App key created and sealed. Tap Approve to release it.";
   } catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
   showStep();
 }
@@ -7750,6 +7799,113 @@ async function appKeyImportFile(file) {
   } catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
   showStep();
 }
+
+// Setup stepper: account, then the app item, then approve. The
+// app owns everything after approval (its site, posts, theme).
+function appKeySetupStepIndex() {
+  if (adoptState === "done") return 3;
+  const selected = appKeySelectedCustody();
+  const unlocked = session && session.custodyPriv &&
+    session.custody === selected && session.fid;
+  if (!unlocked) return 0;
+  if (!appKeyOpened) return 1;
+  if (adoptReq.mode === "delegate") return 2;
+  return appKeyItems && appKeyItems.length ? 2 : 1;
+}
+function renderSetupSteps() {
+  const ol = $("adoptSteps");
+  if (!adoptReq || adoptReq.kind !== "setup" || adoptError) {
+    ol.style.display = "none"; ol.innerHTML = ""; return;
+  }
+  const at = appKeySetupStepIndex();
+  ol.style.display = ""; ol.innerHTML = "";
+  ["Account", adoptReq.label, "Approve"].forEach((text, i) => {
+    const li = document.createElement("li");
+    li.textContent = (i < at ? "✓ " : "") + text;
+    li.className = i === at ? "on" : i < at ? "done" : "";
+    ol.appendChild(li);
+  });
+}
+// Profile-first creation inside the sheet: name and picture
+// before the passkey, never defaulted from the app. Create runs
+// the normal passkey/register/profile/backup machinery; showStep
+// routes those panels while adoptReq.creating, then returns here.
+function appKeyProfileForm(extra, primary) {
+  const intro = document.createElement("p");
+  intro.textContent = "First, your account. Choose how people " +
+    "see you, then confirm a passkey. Your " + adoptReq.label +
+    " comes next, in this same sheet.";
+  extra.appendChild(intro);
+  const nameLabel = document.createElement("label");
+  nameLabel.className = "field"; nameLabel.textContent = "Display name";
+  const name = document.createElement("input");
+  name.id = "adoptSetupName"; name.maxLength = 32;
+  name.autocomplete = "name"; name.placeholder = "Display name";
+  name.value = adoptReq.displayName || "";
+  nameLabel.appendChild(name); extra.appendChild(nameLabel);
+  const fs = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = "Profile picture"; fs.appendChild(legend);
+  const mkChoice = (value, title, small, checked) => {
+    const label = document.createElement("label");
+    label.className = "choice";
+    const radio = document.createElement("input");
+    radio.type = "radio"; radio.name = "adoptSetupPfp";
+    radio.value = value; radio.checked = checked;
+    const span = document.createElement("span");
+    span.textContent = title;
+    const sm = document.createElement("small");
+    sm.textContent = small; span.appendChild(sm);
+    label.append(radio, span); fs.appendChild(label);
+    return radio;
+  };
+  const initials = mkChoice("initials", "Use my initials",
+    "A simple picture made from your name. Add a photo later.", true);
+  const useUrl = mkChoice("url", "Use a picture link",
+    "Paste a public https link to your picture.", false);
+  const url = document.createElement("input");
+  url.id = "adoptSetupPfpUrl"; url.maxLength = 256;
+  url.autocomplete = "off"; url.inputMode = "url";
+  url.placeholder = "https://example.com/picture.png";
+  url.disabled = true; fs.appendChild(url);
+  extra.appendChild(fs);
+  const sync = () => {
+    url.disabled = !useUrl.checked;
+    primary.disabled = !name.value.trim() ||
+      (useUrl.checked && !validPfpUrl(url.value.trim()));
+  };
+  name.oninput = sync; url.oninput = sync;
+  initials.onchange = sync; useUrl.onchange = sync;
+  primary.textContent = "Create my Hypersnap ID";
+  primary.onclick = async () => {
+    $("displayName").value = name.value.trim();
+    $("bio").value = "";
+    $("ftuePfpUrlChoice").checked = useUrl.checked;
+    $("ftuePfpInitialsChoice").checked = !useUrl.checked;
+    $("ftuePfpUrl").value = useUrl.checked ? url.value.trim() : "";
+    ftueProfileDirty = true;
+    adoptReq.creating = true; adoptReq.createdAccount = true;
+    adoptReq.createNew = false; adoptNoteText = "";
+    primary.disabled = true;
+    primary.textContent = "Creating passkey…";
+    $("create").click();
+    // Surface a cancelled/blocked passkey here, not on a hidden
+    // panel: wait for the session or the create button to free up.
+    for (let i = 0; i < 240 && !session; i++) {
+      await sleep(500);
+      if (!$("create").disabled && i > 2) break;
+    }
+    if (!session) {
+      adoptReq.creating = false; adoptReq.createdAccount = false;
+      adoptNoteText = $("startHint").textContent ||
+        "Passkey creation was cancelled or blocked, so no ID " +
+        "was created. Tap Create again and confirm the passkey.";
+      showStep();
+    }
+  };
+  sync();
+  setTimeout(() => name.focus({ preventScroll: true }), 250);
+}
 function renderAdopt() {
   const body = $("adoptBody"), box = $("adoptAccounts"),
     site = $("appKeyDetail"), primary = $("adoptPrimary"),
@@ -7758,6 +7914,7 @@ function renderAdopt() {
   if (!body) return;
   note.textContent = adoptNoteText || "";
   box.innerHTML = ""; site.textContent = ""; extra.innerHTML = "";
+  renderSetupSteps();
   $("adoptCodeBox").style.display = "none";
   const terminal = adoptError || ["done", "cancelled", "expired"]
     .includes(adoptState);
@@ -7772,7 +7929,11 @@ function renderAdopt() {
     closeBtn(); return;
   }
   if (adoptState === "done") {
-    body.textContent = adoptReq.kind === "seal"
+    body.textContent = adoptReq.kind === "setup"
+      ? "You're set up as " + appKeyAccountText() + ". Your " +
+        adoptReq.label + " was handed to " + adoptReq.app +
+        " sealed. Return to the app to finish."
+      : adoptReq.kind === "seal"
       ? "App key saved, sealed in your app-key bundle."
       : adoptReq.kind === "delegate"
       ? "Scoped access allowed until " +
@@ -7808,8 +7969,19 @@ function renderAdopt() {
       new Date(adoptReq.expires).toLocaleTimeString() +
       ". If the codes differ, cancel.";
   } else codeBox.style.display = "none";
-  body.textContent = (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
-    (adoptReq.kind === "delegate"
+  body.textContent = adoptReq.kind === "setup" &&
+      appKeySetupStepIndex() < 2
+    ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+      (appKeySetupStepIndex() === 0
+        ? "Your Hypersnap ID works in every Hypersnap app, not " +
+          "just " + adoptReq.app + ". " + adoptReq.app +
+          " never gets your account keys."
+        : "Next, your " + adoptReq.label + ". It is created " +
+          "here and sealed in your app keys. " +
+          adoptReq.app + " gets nothing until you approve.")
+    : (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+    (adoptReq.kind === "delegate" ||
+        (adoptReq.kind === "setup" && adoptReq.mode === "delegate")
       ? "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
         " gets a new scoped signer for: " +
         adoptReq.scopes.join(", ") + ", until " +
@@ -7849,37 +8021,93 @@ function renderAdopt() {
     session.custody === selected;
   if (!unlocked) {
     const known = knownAccounts().filter(a => !a.guest);
-    if (!known.length && !session) {
-      // FTUE: no Hypersnap ID on this device yet. Profile-first
-      // creation happens on the account surface; this request
-      // stays open so the user returns and taps Unlock.
-      site.textContent = "No Hypersnap ID remembered on this " +
-        "device yet. Unlock with your passkey if you have one, " +
-        "or create your ID first (name and picture, then " +
-        "passkey) and come back here. Nothing is released " +
-        "until you approve.";
-      const create = document.createElement("a");
-      create.className = "acctRow";
-      create.href = "/auth";
-      create.target = "_blank";
-      create.rel = "noopener";
-      create.textContent = "Create a Hypersnap ID";
-      extra.appendChild(create);
+    if (adoptReq.kind === "setup" &&
+        ((!known.length && !session) || adoptReq.createNew)) {
+      // FTUE: no ID yet (or create-new chosen). Profile-first
+      // creation in this sheet; existing-ID unlock stays one tap
+      // away and is never re-asked after creation.
+      site.textContent = "No Hypersnap ID on this device yet. " +
+        "Nothing is released until you approve at the end.";
+      appKeyProfileForm(extra, primary);
+      const have = document.createElement("button");
+      have.className = "secondary";
+      have.textContent = "I already have an ID — unlock with passkey";
+      have.onclick = () => {
+        adoptReq.createNew = false;
+        if (!known.length && !session) appKeyUnlockAccount(null);
+        else renderAdopt();
+      };
+      extra.appendChild(have);
+    } else {
+      if (!known.length && !session) {
+        site.textContent = "No Hypersnap ID remembered on this " +
+          "device yet. Unlock with your passkey if you have one. " +
+          "Nothing is released until you approve.";
+      }
+      primary.textContent = "Unlock with passkey";
+      primary.disabled = false;
+      primary.onclick = () => appKeyUnlockAccount(null);
+      if (adoptReq.kind === "setup") {
+        const create = document.createElement("button");
+        create.className = "secondary";
+        create.textContent = "Create a new ID instead";
+        create.onclick = () => { adoptReq.createNew = true;
+          renderAdopt(); };
+        extra.appendChild(create);
+      }
     }
-    primary.textContent = "Unlock with passkey";
+  } else if (!session.fid) {
+    // Pending account: finish registration/profile/backup in
+    // this sheet before any item work.
+    site.textContent = "Your keys are ready. Register to mint " +
+      "your FID, then your " + adoptReq.label + " comes next.";
+    primary.textContent = "Register my new FID";
     primary.disabled = false;
-    primary.onclick = () => appKeyUnlockAccount(null);
-  } else if (!appKeyOpened) {
-    site.textContent = "Account unlocked. Confirm with your passkey " +
-      "to open your sealed app keys.";
-    primary.textContent = "Open my app keys";
-    primary.disabled = false;
-    primary.onclick = async () => {
-      try { await appKeyOpenEnvelope(); adoptNoteText = ""; }
-      catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
-      showStep();
+    primary.onclick = () => {
+      adoptReq.creating = true; adoptReq.registerStarted = true;
+      showStep(); $("register").click();
     };
-  } else if (adoptReq.kind === "delegate") {
+  } else if (!appKeyOpened) {
+    if (adoptReq.appKeyNoPrf) {
+      site.textContent = "This passkey cannot open app keys " +
+        "here, so use an app-key password. It creates or opens " +
+        "your sealed app keys and is never stored or sent. " +
+        "Keep it with your backup.";
+      const pwLabel = document.createElement("label");
+      pwLabel.className = "field";
+      pwLabel.textContent = "App-key password";
+      const pw = document.createElement("input");
+      pw.id = "adoptAppKeyPassword"; pw.type = "password";
+      pw.autocomplete = "new-password";
+      pw.placeholder = "16+ characters or 4 random words";
+      pwLabel.appendChild(pw); extra.appendChild(pwLabel);
+      primary.textContent = "Open my app keys";
+      primary.disabled = false;
+      primary.onclick = async () => {
+        const q = A.passphraseQuality(pw.value);
+        if (!q.ok) { adoptNoteText = q.reason; renderAdopt(); return; }
+        try { await appKeyOpenEnvelope(pw.value); adoptNoteText = ""; }
+        catch (e) {
+          adoptNoteText = /bad_unlock|unlock/i.test(e.message || "")
+            ? "That app-key password did not open your app keys. " +
+              "Check it and try again."
+            : String(e.message || e).slice(0, 240);
+        }
+        pw.value = ""; showStep();
+      };
+    } else {
+      site.textContent = "Account unlocked. Confirm with your passkey " +
+        "to open your sealed app keys.";
+      primary.textContent = "Open my app keys";
+      primary.disabled = false;
+      primary.onclick = async () => {
+        try { await appKeyOpenEnvelope(); adoptNoteText = ""; }
+        catch (e) { adoptNoteText = String(e.message || e).slice(0, 240); }
+        showStep();
+      };
+    }
+  } else if (adoptReq.kind === "delegate" ||
+      (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) {
     site.textContent = "Scoped signer for " + adoptReq.app +
       " / " + adoptReq.item + ": " + adoptReq.scopes.join(", ") +
       " until " + new Date(adoptReq.until * 1000).toLocaleString() +
@@ -7926,13 +8154,21 @@ function renderAdopt() {
     // return here to Approve. Sources: another sealed item,
     // pasted opaque payload, brand-new random item, imported file.
     const others = appKeyOtherItems();
-    site.textContent = "Searched " + appKeyAccountText() +
-      " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
-      " item yet. Seal an existing item first, then approve. " +
-      (others.length
-        ? "Copy one of your other sealed items, or paste an item to seal."
-        : "Paste an item to seal, or create a new one.");
-    if (others.length) {
+    site.textContent = adoptReq.kind === "setup"
+      ? "Account ready. No " + adoptReq.label + " yet: create " +
+        "one now, sealed in your app keys, then " +
+        "you approve handing it to " + adoptReq.app + "."
+      : "Searched " + appKeyAccountText() +
+        " sealed items: no " + adoptReq.app + " / " + adoptReq.item +
+        " item yet. Seal an existing item first, then approve. " +
+        (others.length
+          ? "Copy one of your other sealed items, or paste an item to seal."
+          : "Paste an item to seal, or create a new one.");
+    if (adoptReq.kind === "setup") {
+      primary.textContent = "Create and seal my " + adoptReq.label;
+      primary.disabled = false;
+      primary.onclick = appKeyCreate;
+    } else if (others.length) {
       primary.textContent = "Seal a copy of an existing item";
       primary.disabled = false;
       primary.onclick = () => appKeyCopyExisting(others[0]);
@@ -7940,6 +8176,14 @@ function renderAdopt() {
       primary.textContent = "Create a new item";
       primary.disabled = false;
       primary.onclick = appKeyCreate;
+    }
+    const altBox = adoptReq.kind === "setup"
+      ? document.createElement("details") : extra;
+    if (altBox !== extra) {
+      const sum = document.createElement("summary");
+      sum.textContent = "Use an existing item instead";
+      sum.style.cursor = "pointer"; sum.style.margin = "14px 0";
+      altBox.appendChild(sum); extra.appendChild(altBox);
     }
     others.forEach(item => {
       const b = document.createElement("button");
@@ -7952,7 +8196,7 @@ function renderAdopt() {
         adoptReq.app + " / " + adoptReq.item;
       meta.append(nm, fd); b.appendChild(meta);
       b.onclick = () => appKeyCopyExisting(item);
-      extra.appendChild(b);
+      altBox.appendChild(b);
     });
     const pasteBox = document.createElement("details");
     const pasteSummary = document.createElement("summary");
@@ -7979,19 +8223,19 @@ function renderAdopt() {
         ". Tap Approve to release it.");
     };
     pasteBox.append(pasteSummary, pasteLabel, pasteText, pasteBtn);
-    extra.appendChild(pasteBox);
+    altBox.appendChild(pasteBox);
     if (others.length) {
       const create = document.createElement("button");
       create.className = "secondary";
       create.textContent = "Create a brand-new item instead";
       create.onclick = appKeyCreate;
-      extra.appendChild(create);
+      altBox.appendChild(create);
     }
     const imp = document.createElement("button");
     imp.className = "secondary";
     imp.textContent = "Import app-key file";
     imp.onclick = () => $("adoptImportFile").click();
-    extra.appendChild(imp);
+    altBox.appendChild(imp);
   }
   cancel.onclick = () => {
     appKeySendResult(null, "cancelled");
@@ -8086,9 +8330,19 @@ $("backupSkip").onclick = async () => {
   if (!(await askConfirm("Skip saving your backup for now?\n\nIf this device and its passkey are lost before you save the one encrypted backup file, your account can be lost. Hyperpass cannot reset them. A reminder stays until you save it."))) return;
   backupSkippedThisFlow = true;
   markBackup({ skippedAt: new Date().toISOString() });
+  if (adoptReq && adoptReq.creating) {
+    adoptReq.backupDone = true; adoptReq.creating = false;
+    showStep(); return;
+  }
   showPanel("stepHome"); showStep(); renderBackupReminder();
 };
-$("backupFinish").onclick = () => { showPanel("stepHome"); showStep(); renderBackupReminder(); };
+$("backupFinish").onclick = () => {
+  if (adoptReq && adoptReq.creating) {
+    adoptReq.backupDone = true; adoptReq.creating = false;
+    showStep(); return;
+  }
+  showPanel("stepHome"); showStep(); renderBackupReminder();
+};
 $("codeCheck").onclick = async () => {
   const input = $("codeCheckInput"), note = $("codeCheckNote");
   note.textContent = "Checking…";
