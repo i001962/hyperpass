@@ -652,6 +652,205 @@
     return { signer, consent, receipt, rotated };
   }
 
+  // ---- delegate grant consumption contract ----
+  // The sealed delegate payload is one grant document. The app
+  // that requested the delegation decrypts it (openDelegateResult),
+  // stores the seed privately, and publishes/stores the public
+  // fields: signerPub is the key whose signatures the app honors
+  // for exactly `scopes` on `resource` until `until`. Renewal is a
+  // fresh UCAN for the same signerDid (verifyDelegateGrant accepts
+  // it via opts.ucan; effective expiry/scopes come from it).
+  // Revocation is a core record: an offline grant cannot prove
+  // non-revocation, so verifiers that care pass core or a
+  // revokedSignerIds list they maintain, and expiry always binds.
+  // Proof: external-wallet grants carry the custody EIP-712
+  // ConsentGrant (verifiable offline with injected digest/recover);
+  // owner (passkey bundle) grants carry consent/receipt ids and a
+  // UCAN issued by the bundle-admin key, whose authority root is
+  // the sealed handoff itself, not an offline custody signature.
+  function buildDelegateGrant({ fid, app, item, signer, consent,
+      receipt, ucan, seed, grantedBy, typedData, signature }) {
+    const pub = ed25519FromDidKey(signer.did);
+    return { v: 1, kind: "hyperpass-delegate-grant",
+      fid: fid == null ? null : String(fid), app, item,
+      signerId: signer.id, signerDid: signer.did,
+      signerPub: b64u(pub),
+      scopes: (signer.scope || []).slice(),
+      until: signer.expires, resource: signer.resource,
+      ucan: ucan || null,
+      ...(seed ? { seed: b64u(seed) } : {}),
+      proof: { grantedBy: grantedBy ||
+          (consent && consent.granted_by) || "owner",
+        consentId: consent ? consent.id : null,
+        receiptHash: receipt ? receipt.hash : null,
+        ...(typedData ? { typedData, signature } : {}) } };
+  }
+  async function verifyDelegateGrant(grant, opts = {}) {
+    const now = opts.at || Math.floor(Date.now() / 1000);
+    if (!grant || grant.v !== 1 ||
+        grant.kind !== "hyperpass-delegate-grant")
+      fail("bad_grant", "not a delegate grant");
+    const pub = ed25519FromDidKey(grant.signerDid);
+    if (grant.signerPub !== b64u(pub))
+      fail("bad_grant", "signerPub does not match signerDid");
+    if (!Array.isArray(grant.scopes) || !grant.scopes.length ||
+        grant.scopes.some(s => typeof s !== "string" || !s))
+      fail("bad_scope", "grant scopes required");
+    if (opts.app && grant.app !== opts.app)
+      fail("bad_grant", "grant app mismatch");
+    if (opts.item && grant.item !== opts.item)
+      fail("bad_grant", "grant item mismatch");
+    if (opts.fid != null && String(grant.fid) !== String(opts.fid))
+      fail("bad_grant", "grant fid mismatch");
+    const resource = opts.resource || grant.resource;
+    if (!resource || grant.resource !== resource)
+      fail("bad_grant", "grant resource mismatch");
+    if (grant.fid != null && grant.app && grant.item &&
+        resource !== resourceUri({ fid: grant.fid, app: grant.app,
+          item: grant.item }))
+      fail("bad_grant", "grant resource does not name fid/app/item");
+    if ((opts.revokedSignerIds || []).includes(grant.signerId))
+      fail("revoked", "delegate grant revoked");
+    if (opts.core) {
+      const signer = (opts.core.signers || []).find(
+        s => s.id === grant.signerId);
+      if (!signer || signer.revoked ||
+          (signer.expires && signer.expires <= now))
+        fail("revoked", "delegate grant revoked or expired in core");
+      if (signer.did !== grant.signerDid)
+        fail("bad_grant", "core signer does not match grant");
+    }
+    // UCAN is the portable capability: audience is the signer,
+    // capabilities name resource+scopes, exp is expiry. A renewed
+    // UCAN (same audience/resource) supersedes grant.until/scopes.
+    const token = opts.ucan || grant.ucan;
+    if (!token) fail("bad_grant", "grant carries no UCAN proof");
+    const payload = await verifyUcan(token,
+      { audience: grant.signerDid, with: resource,
+        can: opts.can, at: now });
+    const ucanScopes = (payload.att || [])
+      .filter(c => c.with === resource).map(c => c.can);
+    if (!ucanScopes.length)
+      fail("revoked", "UCAN grants no scope on this resource");
+    if (opts.can && !ucanScopes.includes(opts.can) &&
+        !ucanScopes.includes("*"))
+      fail("revoked", "scope not granted");
+    const proof = grant.proof || {};
+    if (proof.typedData) {
+      const m = proof.typedData.message || {};
+      if (proof.typedData.primaryType !== "ConsentGrant" ||
+          m.signerDid !== grant.signerDid ||
+          m.app !== grant.app || m.item !== (grant.item || "") ||
+          m.resource !== resource ||
+          String(m.fid) !== String(grant.fid) ||
+          Number(m.until) !== Number(grant.until) ||
+          String(m.scopes || "") !== grant.scopes.join(","))
+        fail("bad_grant", "wallet proof does not match grant");
+      if (opts.typedDataDigest && opts.recoverAddress) {
+        const recovered = opts.recoverAddress(
+          opts.typedDataDigest(proof.typedData), proof.signature);
+        if (!recovered || recovered.toLowerCase() !==
+            String(m.custody).toLowerCase())
+          fail("bad_proof", "wallet proof signature mismatch");
+      }
+    }
+    const { seed, ...publicGrant } = grant;
+    return { ...publicGrant, scopes: ucanScopes,
+      until: payload.exp, grantedUntil: grant.until,
+      renewed: payload.exp !== grant.until };
+  }
+  // One signed action under a grant: the signer signs a canonical
+  // struct naming capability, resource, and a digest of whatever
+  // the app is about to honor (content hash, CID, request hash).
+  // The app owns digest meaning; core binds it to the grant.
+  async function signDelegateAction(seed, { can, resource, digest,
+      at, nonce }) {
+    if (!can || !resource || !digest)
+      fail("bad_grant", "action needs can, resource, digest");
+    const pkcs8 = new Uint8Array(48);
+    pkcs8.set([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,
+      0x65,0x70,0x04,0x22,0x04,0x20]); pkcs8.set(seed, 16);
+    const key = await subtle.importKey("pkcs8", pkcs8,
+      { name: "Ed25519" }, true, ["sign"]);
+    const jwk = await subtle.exportKey("jwk", key);
+    const signerDid = didKeyFromEd25519(unb64u(jwk.x));
+    const action = { v: 1, kind: "hyperpass-delegate-action",
+      signerDid, can, resource, digest: String(digest),
+      at: at || Math.floor(Date.now() / 1000),
+      nonce: nonce || b64u(globalThis.crypto
+        .getRandomValues(new Uint8Array(12))) };
+    const signature = new Uint8Array(await subtle.sign(
+      { name: "Ed25519" }, key, enc.encode(jcs(action))));
+    pkcs8.fill(0);
+    return { ...action, signature: b64u(signature) };
+  }
+  async function verifyDelegateAction(grant, signed, opts = {}) {
+    const now = opts.at || Math.floor(Date.now() / 1000);
+    if (!signed || signed.v !== 1 ||
+        signed.kind !== "hyperpass-delegate-action" ||
+        signed.signerDid !== grant.signerDid)
+      fail("bad_grant", "not a delegate action for this grant");
+    if (opts.can && signed.can !== opts.can)
+      fail("revoked", "action capability mismatch");
+    if (opts.digest && signed.digest !== String(opts.digest))
+      fail("bad_proof", "action digest mismatch");
+    const maxAge = opts.maxAgeSec == null ? 600 : opts.maxAgeSec;
+    if (!Number.isInteger(signed.at) ||
+        signed.at > now + 60 || now - signed.at > maxAge)
+      fail("expired", "delegate action stale");
+    const verified = await verifyDelegateGrant(grant,
+      { ...opts, can: signed.can, resource: signed.resource,
+        at: signed.at });
+    const { signature, ...action } = signed;
+    const key = await subtle.importKey("raw",
+      ed25519FromDidKey(grant.signerDid),
+      { name: "Ed25519" }, false, ["verify"]);
+    const ok = await subtle.verify({ name: "Ed25519" }, key,
+      unb64u(signature), enc.encode(jcs(action)));
+    if (!ok) fail("bad_proof", "delegate action signature invalid");
+    return { grant: verified, action };
+  }
+  // Open a sealed delegate/setup-delegate result with the
+  // recipient private key the app generated for the request.
+  // privateKey: ECDH P-256 CryptoKey (deriveBits) or PKCS8 bytes.
+  async function openDelegateResult(result, { privateKey,
+      requestId }) {
+    if (!result || !result.publicKey || !result.ciphertext ||
+        !requestId)
+      fail("bad_grant", "sealed result + requestId required");
+    const peer = await subtle.importKey("raw",
+      unb64u(result.publicKey),
+      { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const priv = privateKey instanceof Uint8Array
+      ? await subtle.importKey("pkcs8", privateKey,
+          { name: "ECDH", namedCurve: "P-256" }, false,
+          ["deriveBits"])
+      : privateKey;
+    const shared = await subtle.deriveBits(
+      { name: "ECDH", public: peer }, priv, 256);
+    const hkdf = await subtle.importKey("raw", shared, "HKDF",
+      false, ["deriveKey"]);
+    const key = await subtle.deriveKey(
+      { name: "HKDF", hash: "SHA-256",
+        salt: enc.encode(requestId),
+        info: enc.encode("hyperpass-release-app-key-v1") },
+      hkdf, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const sealed = unb64u(result.ciphertext);
+    let plain;
+    try {
+      plain = await subtle.decrypt(
+        { name: "AES-GCM", iv: sealed.slice(0, 12),
+          additionalData: enc.encode(requestId) },
+        key, sealed.slice(12));
+    } catch (e) { fail("bad_proof", "sealed result does not open"); }
+    let grant;
+    try { grant = JSON.parse(dec.decode(plain)); }
+    catch (e) { fail("bad_grant", "delegate payload is not JSON"); }
+    if (!grant || grant.kind !== "hyperpass-delegate-grant")
+      fail("bad_grant", "sealed payload is not a delegate grant");
+    return grant;
+  }
+
   return { ConsentError, jcs, b64u, unb64u,
     didKeyFromEd25519, ed25519FromDidKey,
     caipAccount, hypersnapAccount, resourceUri,
@@ -663,5 +862,7 @@
     eip712ConsentGrant, recordExternalGrant, CONSENT_DOMAIN,
     eip712DelegatedKeyAttestation, buildDelegatedKeyProof,
     verifyDelegatedKeyProof, recordDelegatedKeyProof,
+    buildDelegateGrant, verifyDelegateGrant,
+    signDelegateAction, verifyDelegateAction, openDelegateResult,
     wcPairingUri, parseWcPairingUri };
 });

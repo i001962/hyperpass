@@ -64,11 +64,13 @@ publicKey, expires, purpose})` opens the consent overlay:
 account picker, passkey unlock, open app keys, plain scope +
 expiry consent, explicit Approve. Hyperpass creates the signer,
 records consent + UCAN + receipt, seals the seed as the app item,
-and releases `{seed, ucan, signerId, signerDid, scopes, until}`
-sealed to the recipient P-256 key (same ECDH/HKDF/AES-GCM
-envelope as item release, check code binds the request).
-Native apps use the same records via the handoff relay once a
-`delegate` kind is added there; today the relay is release-only.
+and releases one delegate grant document `{v, kind, fid, app,
+item, signerId, signerDid, signerPub, scopes, until, resource,
+ucan, seed, proof}` sealed to the recipient P-256 key (same
+ECDH/HKDF/AES-GCM envelope as item release, check code binds the
+request). Native apps use the same records via the handoff relay
+`delegate` kind. Consumption contract (open, verify, signed
+actions, renew/revoke): `docs/delegate-grant.md`.
 
 The consent sheet lets the user uncheck scopes and pick the
 duration (1/7/30 days, or as requested, never later than the

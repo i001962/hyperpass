@@ -192,6 +192,28 @@ function validateMeta(meta, rec) {
     out.signerDid = meta.signerDid;
     out.scopes = meta.scopes.slice();
     out.until = until;
+    // Consumption contract fields: signerPub is the public key
+    // whose action signatures the app honors; resource names
+    // fid/app/item; grantedBy says which proof root applies.
+    if (meta.signerPub !== undefined) {
+      const pub = b64uBytes(meta.signerPub);
+      if (!pub || pub.length !== 32)
+        return { error: "bad result meta signerPub" };
+      out.signerPub = meta.signerPub;
+    }
+    if (meta.resource !== undefined) {
+      const want = "hyperpass://fid/" + out.fid + "/app/" +
+        encodeURIComponent(rec.app) + "/item/" +
+        encodeURIComponent(rec.item);
+      if (meta.resource !== want)
+        return { error: "bad result meta resource" };
+      out.resource = meta.resource;
+    }
+    if (meta.grantedBy !== undefined) {
+      if (!["owner", "external-wallet"].includes(meta.grantedBy))
+        return { error: "bad result meta grantedBy" };
+      out.grantedBy = meta.grantedBy;
+    }
   }
   if (meta.proof !== undefined) {
     const p = meta.proof;

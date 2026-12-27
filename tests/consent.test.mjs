@@ -272,5 +272,100 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
       can: "thing/read", at: now + 30 })).did === key2.did);
 }
 
+
+// Delegate grant consumption: grant doc, verify, signed action,
+// renewal UCAN, revocation, sealed-result open.
+{
+  const core4 = { signers: [], consents: [], receipts: [] };
+  const d = await Consent.createDelegation(core4, {
+    issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+    app: "example-app", item: "publish-key", fid: 4294967472,
+    scopes: ["publish"], until: now + 3600, now });
+  const grant = Consent.buildDelegateGrant({
+    fid: 4294967472, app: "example-app", item: "publish-key",
+    signer: d.signer, consent: d.consent, receipt: d.receipt,
+    ucan: d.ucan, seed: d.seed, grantedBy: "owner" });
+  check("grant carries signerPub/resource/proof",
+    grant.kind === "hyperpass-delegate-grant" &&
+    Consent.unb64u(grant.signerPub).length === 32 &&
+    grant.signerDid === d.signer.did &&
+    grant.resource ===
+      "hyperpass://fid/4294967472/app/example-app/item/publish-key" &&
+    grant.proof.consentId === d.consent.id &&
+    grant.proof.receiptHash === d.receipt.hash);
+  const verified = await Consent.verifyDelegateGrant(grant,
+    { can: "publish", app: "example-app", at: now + 10 });
+  check("grant verifies publish, seed stripped",
+    verified.until === now + 3600 && !("seed" in verified) &&
+    verified.scopes.join() === "publish");
+  await Consent.verifyDelegateGrant(grant,
+      { can: "admin", at: now + 10 })
+    .then(() => check("grant wrong scope refused", false),
+      e => check("grant wrong scope refused", e.code === "revoked"));
+  await Consent.verifyDelegateGrant(grant, { at: now + 7200 })
+    .then(() => check("grant expiry refused", false),
+      e => check("grant expiry refused", e.code === "expired"));
+  await Consent.verifyDelegateGrant(
+      { ...grant, signerPub: Consent.b64u(new Uint8Array(32)) },
+      { at: now + 10 })
+    .then(() => check("grant signerPub tamper refused", false),
+      e => check("grant signerPub tamper refused",
+        e.code === "bad_grant"));
+  const action = await Consent.signDelegateAction(d.seed, {
+    can: "publish", resource: grant.resource,
+    digest: "sha256:abc", at: now + 20 });
+  check("signed publish action verifies",
+    (await Consent.verifyDelegateAction(grant, action,
+      { can: "publish", digest: "sha256:abc", at: now + 30 }))
+      .action.signerDid === grant.signerDid);
+  await Consent.verifyDelegateAction(grant, action,
+      { can: "publish", digest: "sha256:other", at: now + 30 })
+    .then(() => check("action digest mismatch refused", false),
+      e => check("action digest mismatch refused",
+        e.code === "bad_proof"));
+  await Consent.verifyDelegateAction(grant, action,
+      { can: "publish", digest: "sha256:abc", at: now + 2000 })
+    .then(() => check("stale action refused", false),
+      e => check("stale action refused", e.code === "expired"));
+  const ren = await Consent.renewDelegation(core4, {
+    issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+    signerId: d.signer.id, until: now + 86400, now: now + 100 });
+  check("renewed UCAN extends grant verify",
+    (await Consent.verifyDelegateGrant(grant,
+      { can: "publish", ucan: ren.ucan, at: now + 7200 }))
+      .until === now + 86400);
+  await Consent.revokeDelegation(core4, d.signer.id, now + 200);
+  await Consent.verifyDelegateGrant(grant,
+      { can: "publish", core: core4, at: now + 300 })
+    .then(() => check("revoked grant refused against core", false),
+      e => check("revoked grant refused against core",
+        e.code === "revoked"));
+  await Consent.verifyDelegateGrant(grant,
+      { can: "publish", revokedSignerIds: [d.signer.id],
+        at: now + 300 })
+    .then(() => check("revoked grant refused by id list", false),
+      e => check("revoked grant refused by id list",
+        e.code === "revoked"));
+  // Sealed result opens with recipient key only.
+  const recip = await subtle.generateKey(
+    { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const recipPub = new Uint8Array(
+    await subtle.exportKey("raw", recip.publicKey));
+  const { sealReleasePayload } = await import("../app-key.js");
+  const sealed = await sealReleasePayload(
+    { publicKey: recipPub, requestId: "req-consume-1" },
+    new TextEncoder().encode(JSON.stringify(grant)));
+  const opened = await Consent.openDelegateResult(sealed,
+    { privateKey: recip.privateKey, requestId: "req-consume-1" });
+  check("sealed delegate result opens to grant",
+    opened.signerPub === grant.signerPub &&
+    opened.scopes.join() === "publish");
+  await Consent.openDelegateResult(sealed,
+      { privateKey: recip.privateKey, requestId: "req-other-99" })
+    .then(() => check("sealed result wrong requestId refused", false),
+      e => check("sealed result wrong requestId refused",
+        e.code === "bad_proof"));
+}
+
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
 process.exit(failures ? 1 : 0);

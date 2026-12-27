@@ -1,0 +1,122 @@
+# Delegate grant consumption contract
+
+Generic: Hyperpass core knows no app, site, or publish semantics.
+The app owns its namespace, item, scope strings (e.g. `publish`),
+and what a signed action authorizes. Hyperpass issues one scoped
+signer grant; the app consumes it with the API below.
+
+Library: `consent.js` (browser + Node, WebCrypto, no dependencies),
+also exposed on the web SDK as `Hyperpass.openDelegateResult`,
+`Hyperpass.verifyDelegateGrant`, `Hyperpass.signDelegateAction`,
+`Hyperpass.verifyDelegateAction`. Vectors: `tests/consent.test.mjs`.
+
+## 1. Request
+
+Web: `Hyperpass.delegateAppKey({app, item, scopes, until,
+requestId, publicKey, expires, purpose})`, or `setupAppKey` with
+`mode:"delegate"`. Native: handoff relay `kind:"delegate"` or
+`kind:"setup", mode:"delegate"` (`docs/native-headless-api.md`).
+`publicKey` is the app's ephemeral P-256 recipient key (raw
+uncompressed, base64url). The user may grant a subset of scopes
+and a shorter duration than requested; read what was granted from
+result meta / the grant, never from your request.
+
+## 2. Result
+
+`{publicKey, ciphertext, meta}`. Meta (routing data, relay-bound):
+`fid`, `displayName`/`name`, `profile`, `app`, `item`, `itemId`,
+`signerId`, `signerDid`, `signerPub`, `scopes`, `until`,
+`resource`, `grantedBy` (`owner` | `external-wallet`),
+`proof:{consentId, receiptHash}`.
+
+Open the sealed body with your recipient private key:
+
+```js
+const grant = await Hyperpass.openDelegateResult(result,
+  { privateKey, requestId });
+```
+
+Sealing is ephemeral P-256 ECDH, HKDF-SHA256
+(salt `requestId`, info `hyperpass-release-app-key-v1`),
+AES-256-GCM `nonce || ciphertext`, AAD `requestId`. A wrong key
+or requestId fails AEAD (`bad_proof`).
+
+## 3. Grant document
+
+```json
+{ "v": 1, "kind": "hyperpass-delegate-grant",
+  "fid": "4294967472", "app": "example-app", "item": "publish-key",
+  "signerId": "sgn_…", "signerDid": "did:key:z…",
+  "signerPub": "<base64url 32-byte Ed25519 public key>",
+  "scopes": ["publish"], "until": 1798156800,
+  "resource": "hyperpass://fid/4294967472/app/example-app/item/publish-key",
+  "ucan": "<UCAN 0.10 JWT, aud=signerDid, att=[{with:resource,can:scope}], exp=until>",
+  "seed": "<base64url 32-byte Ed25519 seed, sealed payload only>",
+  "proof": { "grantedBy": "owner",
+             "consentId": "con_…", "receiptHash": "<sha256 hex>" } }
+```
+
+Store `seed` privately (it signs actions); everything else is
+public. `signerPub` is the key whose signatures you honor, for
+exactly `scopes` on `resource` until `until` (epoch seconds).
+
+External-wallet grants: `proof.grantedBy` is `external-wallet`
+and proof also carries `typedData` + `signature`, the custody
+EIP-712 `ConsentGrant` naming fid/custody/app/item/signerDid/
+scopes/resource/nonce/deadline/until. Owner (passkey bundle)
+grants carry consent/receipt ids and a UCAN issued by the
+bundle-admin key; their authority root is the sealed handoff to
+your recipient key, not an offline custody signature. Do not
+claim otherwise to verifiers.
+
+## 4. Verify before honoring
+
+```js
+const live = await Hyperpass.verifyDelegateGrant(grant,
+  { can: "publish", app: "example-app", item: "publish-key" });
+// live.until / live.scopes are effective values; seed is stripped
+```
+
+Checks: grant shape, `signerPub` matches `signerDid`, app/item/
+fid/resource binding, UCAN signature + audience + capability +
+expiry. Errors are `ConsentError` with `.code`: `bad_grant`,
+`bad_scope`, `bad_proof`, `expired`, `revoked`, `bad_ucan`.
+
+## 5. Signed actions (publish)
+
+The holder signs one canonical action per thing you honor;
+`digest` is your hash of the content/request (CID, SHA-256 hex,
+sequence intent — app-owned meaning):
+
+```js
+const signed = await Hyperpass.signDelegateAction(seedBytes,
+  { can: "publish", resource: grant.resource, digest });
+// {v, kind:"hyperpass-delegate-action", signerDid, can,
+//  resource, digest, at, nonce, signature}
+await Hyperpass.verifyDelegateAction(publicGrant, signed,
+  { can: "publish", digest }); // freshness default 600s
+```
+
+Verify checks the grant live at action time, capability, digest,
+freshness, and the Ed25519 signature under `signerPub`. Replay
+protection beyond freshness (nonce seen-set, sequence) is the
+app's layer.
+
+## 6. Expiry, renew, revoke
+
+- Expiry binds everywhere: UCAN `exp` = `until`; verify refuses
+  after it. There is no silent extension.
+- Renew: user renews in Hyperpass Settings → Permissions →
+  Review scoped app access (7/30 days), producing a fresh UCAN
+  for the same `signerDid` with later `exp`. Deliver that UCAN to
+  the app (re-request flow or your own channel) and verify with
+  `verifyDelegateGrant(grant, {can, ucan: renewedUcan})`;
+  effective `until`/`scopes` come from the renewed UCAN. A fresh
+  delegate request (new signer) is always an alternative.
+  Wallet grants renew only by fresh wallet signature.
+- Revoke: user revokes in the same Settings surface; signer +
+  consents are marked revoked in the bundle core and a receipt is
+  appended. An offline grant cannot prove non-revocation:
+  verifiers that need early revocation pass `core` or maintain
+  `revokedSignerIds` and pass it to verify. Already-released
+  seed bytes cannot be recalled; expiry is the hard bound.

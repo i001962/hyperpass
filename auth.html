@@ -600,7 +600,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1754";
+const APP_VERSION = "v2026.12.26-1811";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -7774,10 +7774,12 @@ async function appKeyApprove() {
         app: adoptReq.app, item: adoptReq.item,
         fid: session.fid, scopes: grant.scopes,
         until: grant.until, now, label: adoptReq.label });
-      const payload = A.enc.encode(JSON.stringify({
-        seed: Pako.b64u(del.seed), ucan: del.ucan,
-        signerId: del.signer.id, signerDid: del.signer.did,
-        scopes: grant.scopes, until: grant.until }));
+      const grantDoc = Consent.buildDelegateGrant({
+        fid: session.fid, app: adoptReq.app, item: adoptReq.item,
+        signer: del.signer, consent: del.consent,
+        receipt: del.receipt, ucan: del.ucan, seed: del.seed,
+        grantedBy: "owner" });
+      const payload = A.enc.encode(JSON.stringify(grantDoc));
       del.seed.fill(0);
       const item = await appKeyAddItem(payload, adoptReq.label);
       del.consent.item_id = item.id;
@@ -7787,8 +7789,9 @@ async function appKeyApprove() {
       adoptState = "done";
       appKeySendResult({ ...body, meta: appKeyResultMeta({
         itemId: item.id, signerId: del.signer.id,
-        signerDid: del.signer.did, scopes: grant.scopes,
-        until: grant.until,
+        signerDid: del.signer.did, signerPub: grantDoc.signerPub,
+        resource: grantDoc.resource, grantedBy: "owner",
+        scopes: grant.scopes, until: grant.until,
         proof: { consentId: del.consent.id,
           receiptHash: del.receipt.hash } }) }, null);
       adoptReq.grantedUntil = grant.until;
@@ -8129,17 +8132,20 @@ async function walletApproveGrant() {
       typedDataDigest: td => H.typedDataDigest(td),
       recoverAddress: (digest, sig) => A.recoverAddress(digest, sig),
       signerSeed: seed, at: now });
-    const payload = A.enc.encode(JSON.stringify({
-      seed: Pako.b64u(seed), ucan: rec.ucan,
-      signerId: rec.signer.id, signerDid,
-      scopes: grant.scopes, until: grant.until,
-      proof: { typedData, signature } }));
+    const grantDoc = Consent.buildDelegateGrant({
+      fid: adoptReq.wallet.fid, app: adoptReq.app,
+      item: adoptReq.item, signer: rec.signer,
+      consent: rec.consent, receipt: rec.receipt, ucan: rec.ucan,
+      seed, grantedBy: "external-wallet", typedData, signature });
+    const payload = A.enc.encode(JSON.stringify(grantDoc));
     seed.fill(0);
     const body = await sealReleasePayload(adoptReq, payload);
     adoptState = "done"; adoptReq.grantedUntil = grant.until;
     appKeySendResult({ ...body, meta: appKeyResultMeta({
       itemId: "itm_" + Pako.b64u(A.rand(12)),
       signerId: rec.signer.id, signerDid,
+      signerPub: grantDoc.signerPub, resource: grantDoc.resource,
+      grantedBy: "external-wallet",
       scopes: grant.scopes, until: grant.until,
       proof: { consentId: rec.consent.id,
         receiptHash: rec.receipt.hash } }) }, null);

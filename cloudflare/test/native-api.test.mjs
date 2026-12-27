@@ -188,6 +188,9 @@ test("handoff result meta bound to request, flags carried", () => {
     itemId: "itm_abcdefgh12345678",
     signerId: "sgn_abcdefgh12345678",
     signerDid: "did:key:z" + "1".repeat(40),
+    signerPub: Buffer.alloc(32, 7).toString("base64url"),
+    resource: "hyperpass://fid/4294967472/app/example-app/item/signer",
+    grantedBy: "owner",
     scopes: ["thing/read"], until,
     proof: { consentId: "con_abcdefgh12345678",
       receiptHash: "a".repeat(64) },
@@ -198,6 +201,18 @@ test("handoff result meta bound to request, flags carried", () => {
   assert.equal(out.status, "done");
   assert.equal(out.result.meta.fid, "4294967472");
   assert.equal(out.result.meta.profile.display, "Typed Name");
+  assert.equal(out.result.meta.signerPub, meta.signerPub);
+  assert.equal(out.result.meta.resource, meta.resource);
+  assert.equal(out.result.meta.grantedBy, "owner");
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, signerPub: "abc" } } }, req).error,
+    /signerPub/);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta,
+        resource: "hyperpass://fid/1/app/example-app/item/signer" } } },
+    req).error, /resource/);
   assert.equal(out.result.meta.displayName, "Typed Name");
   assert.equal(out.result.meta.name, "Typed Name");
   assert.equal(out.result.meta.app, "example-app");
@@ -233,6 +248,9 @@ test("delegate meta: user may grant less, never more", () => {
     itemId: "itm_abcdefgh12345678",
     signerId: "sgn_abcdefgh12345678",
     signerDid: "did:key:z" + "1".repeat(40),
+    signerPub: Buffer.alloc(32, 7).toString("base64url"),
+    resource: "hyperpass://fid/4294967472/app/example-app/item/signer",
+    grantedBy: "owner",
     scopes: ["thing/read"], until: until - 23 * 86400,
     proof: { consentId: "con_abcdefgh12345678",
       receiptHash: "a".repeat(64) } };

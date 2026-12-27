@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "bafae7eb0550cc0c6f212c02dae615660c4e268a8dc4c9693b1fd2a6bb5ed857";
+  let authHash = "a1e46e9f75ab5ee0a1a8b38008826557aa8a1b94135ce083b6e75e016142bc0a";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -684,7 +684,17 @@
   // can include auth-crypto.js, hypersnap.js and byo-wallet.js
   // with their own script tags instead; the loader then no-ops.
   let walletConnectCfg = null;
-  let byoPromise = null;
+  let byoPromise = null, consentPromise = null;
+  function loadConsent() {
+    if (window.Consent) return Promise.resolve(window.Consent);
+    if (!consentPromise) consentPromise = (async () => {
+      await loadScript(origin + "/consent.js");
+      if (!window.Consent)
+        throw new Error("consent module failed to load");
+      return window.Consent;
+    })().catch(e => { consentPromise = null; throw e; });
+    return consentPromise;
+  }
   function loadScript(src) {
     return new Promise((resolve, reject) => {
       const el = document.createElement("script");
@@ -1556,13 +1566,32 @@
     // Scoped signer delegation: Hyperpass creates a fresh scoped
     // Ed25519 signer (never the full-strength item), records a
     // consent + UCAN + audit receipt, seals the signer seed as the
-    // app item, and releases {seed, ucan, signerId, scopes, until}
+    // app item, and releases a delegate grant {seed, signerPub, scopes, until, proof}
     // sealed to the recipient key. Revocable/renewable in Settings.
     //   await Hyperpass.delegateAppKey({ app, item, scopes:
     //     ["thing/read"], until: epochSeconds, requestId,
     //     publicKey, expires, purpose });
     async delegateAppKey(opts) {
       return appKeyRequest("delegate", opts);
+    },
+    // Delegate grant consumption (docs/delegate-grant.md): open
+    // the sealed result with your recipient private key, verify
+    // signerPub/scopes/resource/expiry/proof before honoring it,
+    // sign one action with the grant seed, verify a signed action
+    // against the public grant. Renewal arrives as a fresh UCAN
+    // for the same signerDid: pass {ucan} to verifyDelegateGrant.
+    async openDelegateResult(result, opts) {
+      return (await loadConsent()).openDelegateResult(result, opts);
+    },
+    async verifyDelegateGrant(grant, opts) {
+      return (await loadConsent()).verifyDelegateGrant(grant, opts);
+    },
+    async signDelegateAction(seed, opts) {
+      return (await loadConsent()).signDelegateAction(seed, opts);
+    },
+    async verifyDelegateAction(grant, signed, opts) {
+      return (await loadConsent())
+        .verifyDelegateAction(grant, signed, opts);
     },
     // FTUE setup in one request, account then app item then
     // approve. No ID on device: profile name/picture first, then

@@ -72,8 +72,10 @@ app: read result.meta, decrypt result locally, wipe
   (display/displayName/name/pfp/url or null), `app`, `item`,
   `label`, setup
   flags `{mode, createdAccount, createdItem, existingItem}`
-  on setup results, `itemId`, delegate `signerId`/`signerDid`/
-  `scopes`/`until`, and consent `proof` ids. The relay bounds
+  on setup results, `itemId`, delegate `signerId`/`signerDid`/`signerPub`/
+  `scopes`/`until`/`resource`/`grantedBy`, and consent `proof`
+  ids. Sealed delegate body is the grant document in
+  `docs/delegate-grant.md`. The relay bounds
   meta and binds it to the registered request (app/item, mode;
   delegate scopes must be a non-empty subset of the request and
   `until` no later than requested, because the user chooses what
