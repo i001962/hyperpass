@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "7aaba8a1c5ef75d75a4fd6e3ec96921d37d88c7c8900582bcb64d2d348578e85";
+  let authHash = "20f5c53ade37ece3efbe4abd386427bcc986741b5b8e13e6f52cf58fd15c21ab";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1065,6 +1065,9 @@
     const bytes = new TextEncoder().encode(JSON.stringify({
       v: 1, kind, app, item, requestId, expires, sdkId,
       label: opts.label || item,
+      sourceLabel: scoped ? String(opts.sourceLabel || "")
+        .replace(/[<>"']/g, "").trim().slice(0, 80) || undefined
+        : undefined,
       purpose: opts.purpose || "",
       displayName: opts.displayName || undefined,
       mode: kind === "setup" ? mode : undefined,
@@ -1629,6 +1632,33 @@
     async verifyDelegateAction(grant, signed, opts) {
       return (await loadConsent())
         .verifyDelegateAction(grant, signed, opts);
+    },
+    // Open verifier (docs/verifier.md): status without throwing,
+    // one-call anchor grant + signed record + action check, and
+    // contributor aggregation over independently signed sources.
+    // The SDK supplies the anchor record verifier; consent.js
+    // stays dependency-free for Node/gateway use.
+    async delegateGrantStatus(grant, opts) {
+      return (await loadConsent())
+        .delegateGrantStatus(grant, opts || {});
+    },
+    async verifyAnchorDelegate(grant, opts) {
+      const [consent, anchor] = await Promise.all(
+        [loadConsent(), loadAnchor()]);
+      return consent.verifyAnchorDelegate(grant,
+        { ...(opts || {}),
+          verifyAnchorRecord: anchor.verifyAnchorRecord });
+    },
+    buildContributorSource(source) {
+      return loadConsent().then(c =>
+        c.buildContributorSource(source));
+    },
+    async verifyContributorSources(sources, opts) {
+      const [consent, anchor] = await Promise.all(
+        [loadConsent(), loadAnchor()]);
+      return consent.verifyContributorSources(sources,
+        { ...(opts || {}),
+          verifyAnchorRecord: anchor.verifyAnchorRecord });
     },
     // FTUE setup in one request, account then app item then
     // approve. No ID on device: profile name/picture first, then

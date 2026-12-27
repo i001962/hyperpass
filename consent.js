@@ -205,7 +205,7 @@
   // Returns the seed once: seal it as the app's item / release it
   // sealed to the app. Core never stores the seed.
   async function createDelegation(core, { issuerPrivPkcs8, issuerPub,
-      app, item, itemId, scopes, until, resource, fid, now, label }) {
+      app, item, itemId, scopes, until, resource, fid, now, label, sourceLabel }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(s => typeof s !== "string" || !s || s.length > 64))
@@ -225,7 +225,8 @@
       facts: { app, item: item || null } });
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
-      label: label || app, kind: "ed25519", app,
+      label: sourceLabel || label || app, source_label: sourceLabel || null,
+      kind: "ed25519", app,
       public_key: b64u(pub), did, scope: scopes.slice(),
       resource: withUri, created: at, expires: until, revoked: false };
     core.signers = (core.signers || []).concat(signer);
@@ -252,7 +253,7 @@
   // renew/revoke can re-sign superseding records.
   async function createAnchorDelegation(core, { issuerPrivPkcs8,
       issuerPub, app, item, itemId, scopes, until, resource, fid,
-      now, label, delegatePub, anchor }) {
+      now, label, sourceLabel, delegatePub, anchor }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(x => typeof x !== "string" || !x || x.length > 64))
@@ -277,7 +278,8 @@
         anchor_target: anchor.targetName } });
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
-      label: label || app, kind: "ed25519", app,
+      label: sourceLabel || label || app, source_label: sourceLabel || null,
+      kind: "ed25519", app,
       public_key: b64u(delegatePub), did, scope: scopes.slice(),
       resource: withUri, created: at, expires: until,
       revoked: false,
@@ -349,6 +351,10 @@
     if (!signer || signer.revoked) fail("revoked", "signer revoked or unknown");
     if (!Number.isInteger(until) || until <= at)
       fail("bad_scope", "until must be a future integer epoch second");
+    // Renewal only extends. A short renew choice must never cut
+    // a longer live grant short.
+    if (signer.expires && until <= signer.expires)
+      fail("bad_scope", "renewal must extend past current expiry");
     const capabilities = (signer.scope || []).map(can =>
       ({ with: signer.resource, can }));
     const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
@@ -764,6 +770,7 @@
       signerId: signer.id, signerDid: signer.did,
       signerPub: b64u(pub),
       scopes: (signer.scope || []).slice(),
+      sourceLabel: signer.source_label || null,
       until: signer.expires, resource: signer.resource,
       ucan: ucan || null,
       ...(seed ? { seed: b64u(seed) } : {}),
@@ -918,6 +925,193 @@
     if (!ok) fail("bad_proof", "delegate action signature invalid");
     return { grant: verified, action };
   }
+
+  // ---- open verifier + contributor aggregation ----
+  // Portable public source: a grant with the seed removed, the
+  // signed action it authorizes, and optional anchor record.
+  // Source labels are display/routing data only; authority is
+  // always grant + action (+ anchor record) verification.
+  const cleanSourceText = (v, max) => typeof v === "string"
+    ? v.replace(/[<>\"']/g, "").trim().slice(0, max) || null : null;
+  function publicDelegateGrant(grant) {
+    if (!grant || typeof grant !== "object")
+      fail("bad_grant", "grant required");
+    const { seed, ...publicGrant } = grant;
+    return publicGrant;
+  }
+  function buildContributorSource({ grant, action, anchorRecord,
+      source } = {}) {
+    if (!grant || grant.kind !== "hyperpass-delegate-grant")
+      fail("bad_grant", "contributor source needs a delegate grant");
+    if (action && (action.kind !== "hyperpass-delegate-action" ||
+        action.signerDid !== grant.signerDid))
+      fail("bad_grant", "contributor action does not match grant");
+    const src = source || {};
+    return { v: 1, kind: "hyperpass-contributor-source",
+      source: { id: cleanSourceText(src.id, 128),
+        label: cleanSourceText(src.label || grant.sourceLabel, 80),
+        device: cleanSourceText(src.device, 80) },
+      grant: publicDelegateGrant(grant),
+      ...(action ? { action } : {}),
+      ...(anchorRecord ? { anchorRecord } : {}) };
+  }
+  async function delegateGrantStatus(grant, opts = {}) {
+    const now = opts.at || Math.floor(Date.now() / 1000);
+    const anchor = opts.anchor || (grant && grant.anchor) || null;
+    const base = { fid: grant && grant.fid != null
+        ? String(grant.fid) : null,
+      app: grant && grant.app || null,
+      item: grant && grant.item || null,
+      signerId: grant && grant.signerId || null,
+      signerDid: grant && grant.signerDid || null,
+      sourceLabel: grant && grant.sourceLabel || null,
+      scopes: grant && Array.isArray(grant.scopes)
+        ? grant.scopes.slice() : [],
+      until: grant && Number.isInteger(grant.until)
+        ? grant.until : null,
+      anchorName: anchor && anchor.name || null,
+      anchorTargetName: anchor && anchor.targetName || null,
+      anchorSequence: anchor && anchor.sequence || null,
+      anchorValidityUntil: anchor && anchor.validityUntil || null,
+      proof: grant && grant.proof
+        ? { grantedBy: grant.proof.grantedBy || null,
+            consentId: grant.proof.consentId || null } : null };
+    try {
+      const live = await verifyDelegateGrant(grant, opts);
+      const renewBy = Math.min(live.until,
+        anchor && anchor.validityUntil
+          ? anchor.validityUntil : live.until);
+      const within = opts.expiringWithinSec == null
+        ? 7 * 86400 : opts.expiringWithinSec;
+      return { ...base, state: renewBy - now <= within
+          ? "expiring" : "active",
+        code: null, message: null, scopes: live.scopes,
+        until: live.until, renewBy,
+        secondsLeft: Math.max(0, renewBy - now),
+        renewed: !!live.renewed };
+    } catch (e) {
+      const code = e && e.code || "bad_grant";
+      return { ...base,
+        state: code === "expired" ? "expired"
+          : code === "revoked" ? "revoked" : "invalid",
+        code, message: String(e && e.message || e),
+        renewBy: null, secondsLeft: 0, renewed: false };
+    }
+  }
+  // One-call anchor verification for hosts/gateways. The grant
+  // proves scope/expiry; the anchor record proves the stable
+  // main name currently points at this delegate. When a record
+  // verifier is supplied (SDK supplies anchor.js), the signed
+  // record itself is checked and must match the grant fields.
+  async function verifyAnchorDelegate(grant, opts = {}) {
+    if (!grant || !(opts.anchor || grant.anchor))
+      fail("bad_grant", "anchor grant required");
+    const live = await verifyDelegateGrant(grant, opts);
+    const anchor = live.anchor;
+    const record = opts.anchorRecord || anchor.record || null;
+    let recordVerified = null;
+    if (record && opts.verifyAnchorRecord) {
+      recordVerified = await opts.verifyAnchorRecord(
+        anchor.name, record, { at: opts.at });
+      if (recordVerified.targetName !== anchor.targetName ||
+          recordVerified.sequence !== anchor.sequence ||
+          recordVerified.validityUntil !== anchor.validityUntil)
+        fail("bad_proof", "anchor record does not match grant");
+    } else if (opts.requireAnchorRecord) {
+      fail("bad_proof", "anchor record verification required");
+    }
+    let action = null;
+    if (opts.action) {
+      const checked = await verifyDelegateAction(grant,
+        opts.action, { ...opts, can: opts.can || opts.action.can,
+          digest: opts.digest });
+      action = checked.action;
+    }
+    return { grant: live, anchor, record: recordVerified,
+      action, status: await delegateGrantStatus(grant, opts) };
+  }
+  // Aggregate signed contributor sources without trusting the
+  // aggregator: every source is verified independently, bad or
+  // duplicate sources are rejected with a code, and quorum is
+  // counted by distinct FID and distinct signer. Multi-device
+  // grants for one FID count as devices, not extra people.
+  async function verifyContributorSources(sources, opts = {}) {
+    if (!Array.isArray(sources))
+      fail("bad_grant", "contributor sources must be an array");
+    const can = opts.can || "publish";
+    const accepted = [], rejected = [], seen = new Set();
+    for (let index = 0; index < sources.length; index++) {
+      const entry = sources[index] || {};
+      const grant = entry.grant || entry;
+      const action = entry.action || null;
+      try {
+        if (!grant || grant.kind !== "hyperpass-delegate-grant")
+          fail("bad_grant", "not a contributor grant");
+        if (grant.seed)
+          fail("bad_grant", "contributor source carries a seed");
+        if (opts.resource && grant.resource !== opts.resource)
+          fail("bad_grant", "contributor resource mismatch");
+        if (opts.app && grant.app !== opts.app)
+          fail("bad_grant", "contributor app mismatch");
+        if (opts.item && grant.item !== opts.item)
+          fail("bad_grant", "contributor item mismatch");
+        const anchor = opts.anchor || grant.anchor || null;
+        const live = anchor
+          ? (await verifyAnchorDelegate(grant, { ...opts, can,
+              anchor, anchorRecord: entry.anchorRecord ||
+                opts.anchorRecord,
+              requireAnchorRecord: !!opts.requireAnchorRecord }))
+              .grant
+          : await verifyDelegateGrant(grant, { ...opts, can });
+        let checkedAction = null;
+        if (action) {
+          checkedAction = (await verifyDelegateAction(grant,
+            action, { ...opts, can, digest: opts.digest })).action;
+        } else if (opts.requireAction || opts.digest) {
+          fail("bad_proof", "contributor signed action required");
+        }
+        const dupeKey = grant.signerDid + "|" +
+          (checkedAction
+            ? checkedAction.digest + "|" + checkedAction.nonce
+            : grant.signerId);
+        if (seen.has(dupeKey)) fail("duplicate",
+          "duplicate contributor source");
+        seen.add(dupeKey);
+        accepted.push({ index,
+          source: entry.source || { id: null,
+            label: grant.sourceLabel || null, device: null },
+          fid: grant.fid == null ? null : String(grant.fid),
+          signerId: grant.signerId, signerDid: grant.signerDid,
+          signerPub: grant.signerPub, scopes: live.scopes,
+          until: live.until, resource: live.resource,
+          anchor: live.anchor || null,
+          action: checkedAction });
+      } catch (e) {
+        rejected.push({ index,
+          signerId: grant && grant.signerId || null,
+          code: e && e.code || "bad_grant",
+          message: String(e && e.message || e) });
+      }
+    }
+    const distinctFids = [...new Set(accepted
+      .map(x => x.fid).filter(Boolean))];
+    const distinctSigners = [...new Set(accepted
+      .map(x => x.signerDid))];
+    const minDistinctFids = opts.minDistinctFids == null
+      ? 1 : opts.minDistinctFids;
+    const minSigners = opts.minSigners == null
+      ? 1 : opts.minSigners;
+    return { ok: distinctFids.length >= minDistinctFids &&
+        distinctSigners.length >= minSigners,
+      can, resource: opts.resource || null,
+      digest: opts.digest || null,
+      accepted, rejected, distinctFids, distinctSigners,
+      counts: { accepted: accepted.length,
+        rejected: rejected.length,
+        distinctFids: distinctFids.length,
+        distinctSigners: distinctSigners.length },
+      quorum: { minDistinctFids, minSigners } };
+  }
   // Open a sealed delegate/setup-delegate result with the
   // recipient private key the app generated for the request.
   // privateKey: ECDH P-256 CryptoKey (deriveBits) or PKCS8 bytes.
@@ -973,5 +1167,8 @@
     verifyDelegatedKeyProof, recordDelegatedKeyProof,
     buildDelegateGrant, verifyDelegateGrant,
     signDelegateAction, verifyDelegateAction, openDelegateResult,
+    publicDelegateGrant, buildContributorSource,
+    delegateGrantStatus, verifyAnchorDelegate,
+    verifyContributorSources,
     wcPairingUri, parseWcPairingUri };
 });

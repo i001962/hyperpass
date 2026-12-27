@@ -8,12 +8,16 @@ signer grant; the app consumes it with the API below.
 Library: `consent.js` (browser + Node, WebCrypto, no dependencies),
 also exposed on the web SDK as `Hyperpass.openDelegateResult`,
 `Hyperpass.verifyDelegateGrant`, `Hyperpass.signDelegateAction`,
-`Hyperpass.verifyDelegateAction`. Vectors: `tests/consent.test.mjs`.
+`Hyperpass.verifyDelegateAction`, `Hyperpass.delegateGrantStatus`,
+`Hyperpass.verifyAnchorDelegate`, and contributor aggregation
+(`docs/verifier.md`). Vectors: `tests/consent.test.mjs`.
 
 ## 1. Request
 
 Web: `Hyperpass.delegateAppKey({app, item, scopes, until,
-requestId, publicKey, expires, purpose})`, or `setupAppKey` with
+sourceLabel, requestId, publicKey, expires, purpose})`
+(`sourceLabel` optional device/source name, display only), or
+`setupAppKey` with
 `mode:"delegate"`. Native: handoff relay `kind:"delegate"` or
 `kind:"setup", mode:"delegate"` (`docs/native-headless-api.md`).
 `publicKey` is the app's ephemeral P-256 recipient key (raw
@@ -48,7 +52,8 @@ or requestId fails AEAD (`bad_proof`).
   "fid": "4294967472", "app": "example-app", "item": "publish-key",
   "signerId": "sgn_…", "signerDid": "did:key:z…",
   "signerPub": "<base64url 32-byte Ed25519 public key>",
-  "scopes": ["publish"], "until": 1798156800,
+  "scopes": ["publish"], "sourceLabel": "Laptop",
+  "until": 1798156800,
   "resource": "hyperpass://fid/4294967472/app/example-app/item/publish-key",
   "ucan": "<UCAN 0.10 JWT, aud=signerDid, att=[{with:resource,can:scope}], exp=until>",
   "seed": "<base64url 32-byte Ed25519 seed, sealed payload only>",
@@ -107,7 +112,8 @@ app's layer.
 - Expiry binds everywhere: UCAN `exp` = `until`; verify refuses
   after it. There is no silent extension.
 - Renew: user renews in Hyperpass Settings → Permissions →
-  Review scoped app access (7/30 days), producing a fresh UCAN
+  Review scoped app access (7/30 more days from the current
+  end; never shortening), producing a fresh UCAN
   for the same `signerDid` with later `exp`. Deliver that UCAN to
   the app (re-request flow or your own channel) and verify with
   `verifyDelegateGrant(grant, {can, ucan: renewedUcan})`;

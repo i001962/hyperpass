@@ -414,6 +414,9 @@ export default {
           nativeContract: {
             handoff: {
               kinds: ["release", "setup", "delegate", "anchor"],
+              sourceLabel: "optional device/source label on " +
+                "delegate/anchor requests; returned in meta " +
+                "and grant, display only",
               setup: "kind=setup, mode=release|delegate|anchor; " +
                 "account " +
                 "(create ID profile-first or unlock), item " +
@@ -619,6 +622,7 @@ export default {
             sequence: rec.sequence || null,
             displayName: rec.displayName || "",
             app: rec.app, item: rec.item, label: rec.label,
+            sourceLabel: rec.sourceLabel || "",
             purpose: rec.purpose, requestId: rec.requestId,
             publicKey: rec.publicKey, expires: rec.expires });
         }

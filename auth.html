@@ -7192,57 +7192,98 @@ async function renderDelegations() {
   const box = $("delegationList"),
     note = $("delegationNote") || $("pakoNote");
   box.innerHTML = "";
-  const signers = (appKeyOpened.core.signers || []).filter(s => s.app);
+  const signers = (appKeyOpened.core.signers || [])
+    .filter(s => s.app).slice().sort((a, b) =>
+      String(a.app).localeCompare(String(b.app)) ||
+      Number(!!a.revoked) - Number(!!b.revoked) ||
+      (a.expires || 0) - (b.expires || 0));
   if (!signers.length) {
     note.textContent = "No scoped app access yet.";
     return;
   }
-  note.textContent = "Scoped app access you allowed:";
+  const now = Math.floor(Date.now() / 1000);
+  const active = signers.filter(s => !s.revoked &&
+    (!s.expires || s.expires > now)).length;
+  note.textContent = "Scoped app access: " + active + " active" +
+    (signers.length - active
+      ? ", " + (signers.length - active) + " expired or revoked"
+      : "") + ". Each device or contributor is separate; " +
+    "revoking one does not revoke the others.";
+  const dateWords = ts => new Date(ts * 1000)
+    .toLocaleDateString(undefined,
+      { month: "short", day: "numeric", year: "numeric" });
+  let lastApp = null;
   for (const signer of signers) {
+    if (signer.app !== lastApp) {
+      lastApp = signer.app;
+      const head = document.createElement("p");
+      const count = signers.filter(x => x.app === signer.app).length;
+      head.innerHTML = "";
+      const strong = document.createElement("b");
+      strong.textContent = signer.app;
+      head.append(strong, document.createTextNode(
+        count > 1 ? " · " + count + " devices or contributors"
+          : ""));
+      box.appendChild(head);
+    }
     const row = document.createElement("div");
     const text = document.createElement("p");
-    const expired = signer.expires &&
-      signer.expires * 1000 <= Date.now();
-    const when = signer.expires ? new Date(signer.expires * 1000)
-      .toLocaleDateString(undefined,
-        { month: "short", day: "numeric", year: "numeric" }) : "";
-    text.textContent = signer.app + ": " +
+    const expired = signer.expires && signer.expires <= now;
+    const pointerExpired = signer.anchor &&
+      signer.anchor.validity_until <= now;
+    const renewBy = Math.min(signer.expires || Infinity,
+      signer.anchor ? signer.anchor.validity_until : Infinity);
+    const state = signer.revoked ? "Revoked"
+      : expired || pointerExpired ? "Expired"
+      : renewBy - now <= 7 * 86400 ? "Ends soon" : "Active";
+    const source = signer.source_label ||
+      (signer.label && signer.label !== signer.app
+        ? signer.label : null) ||
+      ("Key …" + String(signer.did || signer.id).slice(-6));
+    text.textContent = source + ": " +
       (signer.scope || []).map(delegateScopeWords).join(", ") +
-      " · " + (signer.revoked ? "revoked"
-        : expired ? "expired " + when : "until " + when) +
+      " · " + state +
+      (signer.expires
+        ? (signer.revoked ? " · was until "
+          : expired ? " " : " until ") + dateWords(signer.expires)
+        : "") +
       (signer.anchor
-        ? " · your name points at their key until " +
-          new Date(signer.anchor.validity_until * 1000)
-            .toLocaleDateString(undefined,
-              { month: "short", day: "numeric", year: "numeric" })
+        ? pointerExpired
+          ? " · your main name stopped pointing at this key " +
+            dateWords(signer.anchor.validity_until) +
+            "; renew to point it again"
+          : " · your main name points at this replaceable " +
+            "key until " +
+            dateWords(signer.anchor.validity_until)
         : "");
     row.appendChild(text);
     if (!signer.revoked) {
       const revoke = document.createElement("button");
       revoke.className = "secondary";
-      revoke.textContent = "Revoke " + signer.app;
+      revoke.textContent = "Revoke " + source;
       revoke.onclick = async () => {
         if (revoke.dataset.confirm !== "1") {
           revoke.dataset.confirm = "1";
-          revoke.textContent = "Confirm revoke " + signer.app;
+          revoke.textContent = "Confirm revoke " + source;
           note.textContent = "Revoking stops future use by " +
-            signer.app + ". Tap Confirm revoke to finish.";
+            source + " only. Other devices or contributors " +
+            "keep their access. Tap Confirm revoke to finish.";
           return;
         }
         try {
           const anchorNote = signer.anchor
-            ? await anchorResign(signer,
-                Math.floor(Date.now() / 1000) + 120) : "";
+            ? await anchorResign(signer, now + 120) : "";
           await Consent.revokeDelegation(appKeyOpened.core, signer.id);
           appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
           appKeyStoreEnvelope();
           renderDelegations();
-          note.textContent = "Revoked " + signer.app +
+          note.textContent = "Revoked " + source +
             ". Future use is stopped; copies already released " +
             "cannot be recalled." +
             (signer.anchor && !anchorNote
-              ? " Your name stops pointing at their key within " +
-                "minutes." : anchorNote ? " " + anchorNote : "");
+              ? " Your main name stops pointing at this key " +
+                "within minutes."
+              : anchorNote ? " " + anchorNote : "");
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(revoke);
@@ -7252,25 +7293,31 @@ async function renderDelegations() {
         renew.textContent = "Renew " + days + " days";
         renew.onclick = async () => {
           try {
-            const until = Math.floor(Date.now() / 1000) +
+            const at = Math.floor(Date.now() / 1000);
+            // Extend from the current end, never shorten a
+            // longer grant by choosing a shorter renew option.
+            const until = Math.max(at, signer.expires || at) +
               days * 86400;
             await Consent.renewDelegation(appKeyOpened.core, {
               issuerPrivPkcs8: appKeyOpened.adminPriv,
               issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
               signerId: signer.id, until });
+            const pointerUntil = Math.min(until,
+              at + 90 * 86400);
             const anchorNote = signer.anchor
-              ? await anchorResign(signer, Math.min(until,
-                  Math.floor(Date.now() / 1000) + 90 * 86400))
-              : "";
+              ? await anchorResign(signer, pointerUntil) : "";
             appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
             appKeyStoreEnvelope();
             renderDelegations();
-            note.textContent = "Renewed " + signer.app + " for " +
-              days + " days, until " + new Date(until * 1000)
-                .toLocaleDateString() + "." +
+            note.textContent = "Renewed " + source + " for " +
+              days + " more days, until " + dateWords(until) + "." +
               (signer.anchor && !anchorNote
-                ? " Your name keeps pointing at their key until " +
-                  "then." : anchorNote ? " " + anchorNote : "");
+                ? " Your main name keeps pointing at this key " +
+                  "until " + dateWords(pointerUntil) +
+                  (pointerUntil < until
+                    ? "; renew the pointer again before then."
+                    : ".")
+                : anchorNote ? " " + anchorNote : "");
           } catch (e) { note.textContent = e.message; }
         };
         row.appendChild(renew);
@@ -7576,6 +7623,7 @@ function appKeyResultMeta(extra) {
           pfp, url } : null,
     app: adoptReq.app, item: adoptReq.item,
     label: adoptReq.label,
+    sourceLabel: adoptReq.sourceLabel || null,
     ...(adoptReq.kind === "setup" ? { setup: {
       mode: adoptReq.mode || "release",
       createdAccount: !!adoptReq.createdAccount,
@@ -7877,7 +7925,9 @@ async function appKeyApprove() {
             app: adoptReq.app, item: adoptReq.item,
             itemId: item.id, fid: session.fid,
             scopes: grant.scopes, until: grant.until, now,
-            label: adoptReq.label, delegatePub: targetPub,
+            label: adoptReq.label,
+            sourceLabel: adoptReq.sourceLabel || null,
+            delegatePub: targetPub,
             anchor: { ...anchor, itemId: item.id } });
         const grantDoc = Consent.buildDelegateGrant({
           fid: session.fid, app: adoptReq.app, item: adoptReq.item,
@@ -7921,7 +7971,8 @@ async function appKeyApprove() {
         issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
         app: adoptReq.app, item: adoptReq.item,
         fid: session.fid, scopes: grant.scopes,
-        until: grant.until, now, label: adoptReq.label });
+        until: grant.until, now, label: adoptReq.label,
+        sourceLabel: adoptReq.sourceLabel || null });
       const grantDoc = Consent.buildDelegateGrant({
         fid: session.fid, app: adoptReq.app, item: adoptReq.item,
         signer: del.signer, consent: del.consent,
@@ -8287,6 +8338,7 @@ async function walletApproveGrant() {
       typedDataDigest: td => H.typedDataDigest(td),
       recoverAddress: (digest, sig) => A.recoverAddress(digest, sig),
       signerSeed: seed, at: now });
+    rec.signer.source_label = adoptReq.sourceLabel || null;
     const grantDoc = Consent.buildDelegateGrant({
       fid: adoptReq.wallet.fid, app: adoptReq.app,
       item: adoptReq.item, signer: rec.signer,
@@ -8407,9 +8459,14 @@ function renderAdopt() {
         adoptReq.scopes.map(delegateScopeWords).join(", ") +
         ". Choose what to allow and for how long below. " +
         (isAnchorReq()
-          ? "Your main name will point at a replaceable key " +
-            adoptReq.app + " holds, so it can update what the " +
-            "name shows until the date you choose. "
+          ? "Your main name stays the same and will point at " +
+            "a replaceable key " + adoptReq.app + " holds" +
+            (adoptReq.sourceLabel
+              ? " for " + adoptReq.sourceLabel : "") +
+            ", so it can update what the name shows until " +
+            "the date you choose. The key, and the service " +
+            "showing it, can be replaced without changing " +
+            "your main name. "
           : "") +
         "It does not get your full key, and this is not a " +
         "permanent copy. " + (adoptReq.wallet
@@ -8842,6 +8899,7 @@ function adoptFromHash() {
             displayName: rec.displayName || "",
             app: rec.app,
             item: rec.item, label: rec.label || rec.item,
+            sourceLabel: rec.sourceLabel || "",
             purpose: rec.purpose || "", requestId: rec.requestId,
             expires: rec.expires, sdkId: "handoff",
             handoffId: id,

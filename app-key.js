@@ -71,6 +71,7 @@ export function parseAppKeyFragment(hash) {
   if (expires < 1e12) expires *= 1000;
   const req = { kind: j.kind, app: j.app, item: j.item,
     label: clean(j.label, 128) || j.item,
+    sourceLabel: clean(j.sourceLabel, 80),
     purpose: clean(j.purpose, 200),
     displayName: clean(j.displayName, 32),
     requestId: j.requestId, expires, sdkId: j.sdkId };

@@ -71,6 +71,7 @@ export function validateHandoffRequest(body, now = Date.now()) {
     ? HANDOFF_SETUP_MAX_MS : HANDOFF_MAX_MS));
   const req = { kind: body.kind, app: body.app, item: body.item,
     label: clean(body.label, 128) || body.item,
+    sourceLabel: clean(body.sourceLabel, 80),
     purpose: clean(body.purpose, 200),
     displayName: clean(body.displayName, 32),
     requestId: body.requestId,
@@ -175,7 +176,11 @@ function validateMeta(meta, rec) {
     displayName, name: displayName,
     profile,
     app: clean(meta.app, 64), item: clean(meta.item, 64),
-    label: clean(meta.label, 128) };
+    label: clean(meta.label, 128),
+    sourceLabel: clean(meta.sourceLabel, 80) || null };
+  if (rec && rec.sourceLabel &&
+      out.sourceLabel !== rec.sourceLabel)
+    return { error: "result meta sourceLabel mismatch" };
   if (rec && rec.kind === "setup") {
     const s = meta.setup;
     if (!s || typeof s !== "object" ||

@@ -130,6 +130,9 @@ app: read result.meta, decrypt result locally, wipe
   Hyperpass does not know what the key is for.
 - Revocation: scoped app access is reviewed in Hyperpass web
   Settings → Permissions → Review scoped app access, with plain
+  Optional `sourceLabel` on delegate/anchor requests names the
+  device/source in Settings, result meta, and the grant
+  (display only, never authority).
   scope words, expiry date, Renew 7/30 days, and two-tap Revoke.
   Network signers revoke there too (KEY_REMOVE), or let TTL lapse.
   Already-released bytes are not recalled; rotate the item in

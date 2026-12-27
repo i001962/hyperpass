@@ -367,5 +367,78 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
         e.code === "bad_proof"));
 }
 
+// Open verifier status + contributor aggregation: signed sources
+// verify independently, duplicates/seed/revoked rejected, quorum
+// counts distinct people separately from devices.
+{
+  const mk = async (fid, sourceLabel) => {
+    const core = { signers: [], consents: [], receipts: [] };
+    const d = await Consent.createDelegation(core, {
+      issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+      app: "example-app", item: "publish-key", fid,
+      scopes: ["publish"], until: now + 3 * 86400, now,
+      sourceLabel });
+    const grant = Consent.buildDelegateGrant({ fid,
+      app: "example-app", item: "publish-key", signer: d.signer,
+      consent: d.consent, receipt: d.receipt, ucan: d.ucan,
+      seed: d.seed, grantedBy: "owner" });
+    const action = await Consent.signDelegateAction(d.seed, {
+      can: "publish", resource: grant.resource,
+      digest: "sha256:shared", at: now + 20 });
+    return { core, d, grant, action,
+      source: Consent.buildContributorSource({ grant, action,
+        source: { label: sourceLabel, device: sourceLabel } }) };
+  };
+  const a = await mk(4294967472, "Laptop");
+  const b = await mk(4294967473, "Phone");
+  const a2 = await mk(4294967472, "Tablet");
+  check("source label in grant, seed stripped from source",
+    a.grant.sourceLabel === "Laptop" &&
+    !("seed" in a.source.grant) &&
+    a.source.source.device === "Laptop");
+  const status = await Consent.delegateGrantStatus(a.grant,
+    { can: "publish", at: now + 10 });
+  check("grant status expiring with renew-by",
+    status.state === "expiring" &&
+    status.renewBy === now + 3 * 86400 &&
+    status.sourceLabel === "Laptop");
+  const agg = await Consent.verifyContributorSources(
+    [a.source, b.source, a.source,
+     { ...a2.source, grant: { ...a2.source.grant,
+         seed: "must-not-travel" } }],
+    { can: "publish", app: "example-app", item: "publish-key",
+      digest: "sha256:shared", at: now + 30,
+      minDistinctFids: 2, minSigners: 2 });
+  check("contributor aggregation quorum + duplicate/seed rejected",
+    agg.ok && agg.counts.accepted === 2 &&
+    agg.counts.distinctFids === 2 &&
+    agg.rejected.map(x => x.code).join() ===
+      "duplicate,bad_grant", JSON.stringify(agg.rejected));
+  const devices = await Consent.verifyContributorSources(
+    [a.source, a2.source],
+    { can: "publish", digest: "sha256:shared", at: now + 30,
+      minDistinctFids: 2, minSigners: 2 });
+  check("multi-device counts signers, not extra people",
+    !devices.ok && devices.counts.distinctSigners === 2 &&
+    devices.counts.distinctFids === 1);
+  await Consent.renewDelegation(a.core, {
+    issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+    signerId: a.d.signer.id, until: now + 86400, now: now + 40 })
+    .then(() => check("renew cannot shorten grant", false),
+      e => check("renew cannot shorten grant",
+        e.code === "bad_scope"));
+  const revokedAgg = await Consent.verifyContributorSources(
+    [a.source, b.source],
+    { can: "publish", digest: "sha256:shared", at: now + 30,
+      revokedSignerIds: [b.d.signer.id], minDistinctFids: 2 });
+  check("contributor revoked source rejected, quorum fails",
+    !revokedAgg.ok && revokedAgg.rejected[0].code === "revoked");
+  const expiredStatus = await Consent.delegateGrantStatus(a.grant,
+    { can: "publish", at: now + 4 * 86400 });
+  check("grant status expired without throwing",
+    expiredStatus.state === "expired" &&
+    expiredStatus.code === "expired");
+}
+
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
 process.exit(failures ? 1 : 0);

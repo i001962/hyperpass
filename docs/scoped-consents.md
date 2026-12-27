@@ -80,8 +80,10 @@ The consent sheet lets the user uncheck scopes and pick the
 duration (1/7/30 days, or as requested, never later than the
 app asked); the sealed payload and result meta carry the granted
 scopes/until. Settings → Permissions → Review scoped app access
-lists delegations with plain scope words, expiry, Renew 7/30
-days, and two-tap Revoke. Revoke marks
+lists delegations grouped by app/device with plain scope
+words, Active/Ends soon/Expired/Revoked state, pointer expiry,
+Renew 7/30 more days (extend-only), and two-tap Revoke.
+Open verifier + contributor aggregation: `docs/verifier.md`. Revoke marks
 signer + consents revoked and appends a receipt; renew re-issues
 the UCAN with a later `exp` and appends a receipt. Neither
 recalls bytes already released.

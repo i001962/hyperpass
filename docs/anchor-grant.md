@@ -52,6 +52,7 @@ Web:
 await Hyperpass.anchorAppKey({
   app: "example-app", item: "main-key", label: "Main key",
   scopes: ["publish"], until: epochSeconds,
+  sourceLabel: "Laptop", // optional device/source name
   targetPub: "<base64url 32-byte delegate public key>",
   // or targetName: "k51…", or both (must agree)
   sequence: nextSequence,          // > last published
@@ -103,11 +104,16 @@ used the requested sequence, Hyperpass signed stored + 1.
 ```js
 const grant = await Hyperpass.openDelegateResult(result,
   { privateKey, requestId });
-const live = await Hyperpass.verifyDelegateGrant(grant,
-  { can: "publish", app, item });
-await Hyperpass.verifyAnchorRecord(grant.anchor.name,
-  grant.anchor.record);   // signature, pointer, live validity
+const checked = await Hyperpass.verifyAnchorDelegate(grant, {
+  can: "publish", app, item, action, digest,
+  requireAnchorRecord: true, revokedSignerIds });
+// grant scope/expiry + signed pointer + delegate action
+const status = await Hyperpass.delegateGrantStatus(grant,
+  { can: "publish" }); // active/expiring/expired/revoked
 ```
+
+Open verifier, contributor aggregation, multi-device and
+gateway replacement: `docs/verifier.md`.
 
 `verifyDelegateGrant` also binds `anchor.targetName` to
 `signerPub` and refuses an expired anchor inside the UCAN
@@ -127,7 +133,9 @@ The anchor alone is not authorization.
   ends at the cap; renew before then. `anchor.validityUntil`
   is the pointer end; `until` is the grant end.
 - **Renew**: user renews in Settings → Permissions → Review
-  scoped app access (7/30 days). Hyperpass re-issues the
+  scoped app access (7/30 more days, extending from the
+  current end; renewal never shortens a longer grant).
+  Hyperpass re-issues the
   UCAN and signs + posts a superseding anchor record
   (sequence + 1, validity extended) to `/api/ipns-record`.
   The app can also re-request an anchor grant.

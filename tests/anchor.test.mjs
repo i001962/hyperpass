@@ -104,7 +104,7 @@ const del = await Consent.createAnchorDelegation(core, {
   issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
   app: "example-app", item: "main-key", itemId: "itm_test1234",
   fid: 4294967472, scopes: ["publish"], until: now + 30 * 86400,
-  now, label: "Main key", delegatePub,
+  now, label: "Main key", sourceLabel: "Laptop", delegatePub,
   anchor: { ...anchor, itemId: "itm_test1234" } });
 check("anchor delegation recorded, no seed in core",
   del.signer.anchor.name === mainName &&
@@ -117,6 +117,7 @@ const grant = Consent.buildDelegateGrant({ fid: 4294967472,
   anchor, grantedBy: "owner" });
 check("anchor grant carries anchor, no seed",
   !grant.seed && grant.anchor.name === mainName &&
+  grant.sourceLabel === "Laptop" &&
   grant.signerPub === Anchor.b64u(delegatePub));
 const live = await Consent.verifyDelegateGrant(grant,
   { can: "publish", app: "example-app", item: "main-key", at: now });
@@ -171,6 +172,42 @@ await throws("revoke record dead after two minutes",
 check("revoke record adapter-valid while live",
   !(await verifyIpnsRecord(mainName, revokeRec.record)).error);
 
+// Open verifier: one call checks grant + signed anchor record +
+// delegate action; contributor source carries no seed.
+{
+  const action = await Consent.signDelegateAction(delegateSeed, {
+    can: "publish", resource: grant.resource,
+    digest: "sha256:anchor-action", at: now + 10 });
+  const checked = await Consent.verifyAnchorDelegate(grant, {
+    can: "publish", at: now + 20, action,
+    digest: "sha256:anchor-action",
+    verifyAnchorRecord: Anchor.verifyAnchorRecord,
+    requireAnchorRecord: true });
+  check("verifyAnchorDelegate grant+record+action",
+    checked.record.sequence === 7 &&
+    checked.action.digest === "sha256:anchor-action" &&
+    checked.status.state === "active" &&
+    checked.status.anchorName === mainName);
+  const source = Consent.buildContributorSource({ grant, action,
+    anchorRecord: anchor.record,
+    source: { label: "Laptop", device: "Laptop" } });
+  const agg = await Consent.verifyContributorSources([source], {
+    can: "publish", digest: "sha256:anchor-action",
+    at: now + 20, requireAnchorRecord: true,
+    verifyAnchorRecord: Anchor.verifyAnchorRecord });
+  check("anchor contributor source aggregates",
+    agg.ok && agg.accepted[0].anchor.name === mainName &&
+    !("seed" in source.grant));
+  const badAgg = await Consent.verifyContributorSources(
+    [{ ...source, anchorRecord: Anchor.b64u(revokeRec.record) }],
+    { can: "publish", digest: "sha256:anchor-action",
+      at: now + 20, requireAnchorRecord: true,
+      verifyAnchorRecord: Anchor.verifyAnchorRecord });
+  check("anchor contributor stale record rejected",
+    !badAgg.ok && badAgg.rejected[0].code === "bad_proof",
+    JSON.stringify(badAgg.rejected));
+}
+
 // Request parsing: web fragment + native relay.
 const recipient = await subtle.generateKey(
   { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -179,7 +216,8 @@ const recipientPub = new Uint8Array(
 const frag = obj => "#app-key=" +
   b64urlEncode(enc.encode(JSON.stringify(obj)));
 const anchorReq = { v: 1, kind: "anchor", app: "example-app",
-  item: "main-key", label: "Main key", requestId: "anchor-req-1234",
+  item: "main-key", label: "Main key", sourceLabel: "Laptop",
+  requestId: "anchor-req-1234",
   publicKey: b64urlEncode(recipientPub), scopes: ["publish"],
   until: now + 30 * 86400, targetPub: Anchor.b64u(delegatePub),
   sequence: 7, expires: Date.now() + 300000, sdkId: "hp-anchor-1" };
@@ -188,7 +226,8 @@ check("anchor fragment parses", !!parsed.req &&
   parsed.req.kind === "anchor" && parsed.req.sequence === 7 &&
   parsed.req.scopes.join() === "publish" &&
   parsed.req.until > now &&
-  parsed.req.targetPub.length === 32);
+  parsed.req.targetPub.length === 32 &&
+  parsed.req.sourceLabel === "Laptop");
 check("anchor fragment without target refused",
   !!parseAppKeyFragment(frag({ ...anchorReq,
     targetPub: undefined })).error);
@@ -203,6 +242,7 @@ check("setup anchor fragment parses", !!setupAnchor.req &&
 
 const relayReq = validateHandoffRequest({ kind: "anchor",
   app: "example-app", item: "main-key", label: "Main key",
+  sourceLabel: "Laptop",
   scopes: ["publish"], until: now + 30 * 86400,
   targetName: delegateName, sequence: 7,
   requestId: "anchor-relay-1234",
@@ -210,7 +250,8 @@ const relayReq = validateHandoffRequest({ kind: "anchor",
   expires: Date.now() + 300000 });
 check("relay anchor request accepted", !relayReq.error &&
   relayReq.req.targetName === delegateName &&
-  relayReq.req.sequence === 7, JSON.stringify(relayReq));
+  relayReq.req.sequence === 7 &&
+  relayReq.req.sourceLabel === "Laptop", JSON.stringify(relayReq));
 check("relay anchor without sequence refused",
   !!validateHandoffRequest({ kind: "anchor", app: "example-app",
     item: "main-key", scopes: ["publish"],
@@ -219,7 +260,7 @@ check("relay anchor without sequence refused",
     publicKey: b64urlEncode(recipientPub),
     expires: Date.now() + 300000 }).error);
 const meta = { v: 1, fid: "4294967472", app: "example-app",
-  item: "main-key", label: "Main key",
+  item: "main-key", label: "Main key", sourceLabel: "Laptop",
   itemId: "itm_test12345678", signerId: del.signer.id,
   signerDid: del.signer.did, signerPub: grant.signerPub,
   scopes: ["publish"], until: now + 30 * 86400,
@@ -232,7 +273,8 @@ const result = validateHandoffResult({ result: {
 check("relay anchor result meta accepted",
   result.status === "done" &&
   result.result.meta.anchor.name === mainName &&
-  result.result.meta.anchor.sequence === 7,
+  result.result.meta.anchor.sequence === 7 &&
+  result.result.meta.sourceLabel === "Laptop",
   JSON.stringify(result));
 const badMeta = validateHandoffResult({ result: {
   publicKey: b64urlEncode(recipientPub),

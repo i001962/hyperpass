@@ -1888,7 +1888,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       issuerPrivPkcs8: appKeyOpened.adminPriv,
       issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
       app: "example-app", item: "thing", scopes: ["thing/read"],
-      until: now + 86400, fid: 4294967999 });
+      until: now + 86400, fid: 4294967999,
+      sourceLabel: "Laptop" });
+    await Consent.createDelegation(appKeyOpened.core, {
+      issuerPrivPkcs8: appKeyOpened.adminPriv,
+      issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+      app: "example-app", item: "thing", scopes: ["thing/read"],
+      until: now + 30 * 86400, fid: 4294967999,
+      sourceLabel: "Phone" });
     document.getElementById("settingsPermissions").open = true;
     renderDelegations();
     const before = document.getElementById("delegationList").textContent;
@@ -1899,7 +1906,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const afterRenew = document.getElementById("delegationList").textContent;
     const renewNote = document.getElementById("delegationNote").textContent;
     const revoke = [...document.querySelectorAll("#delegationList button")]
-      .find(b => b.textContent === "Revoke example-app");
+      .find(b => b.textContent === "Revoke Laptop");
     revoke.click();
     const confirmLabel = revoke.textContent;
     revoke.click();
@@ -1907,13 +1914,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     return { before, afterRenew, renewNote, confirmLabel,
       afterRevoke: document.getElementById("delegationList").textContent,
       revokeNote: document.getElementById("delegationNote").textContent,
-      revoked: appKeyOpened.core.signers[0].revoked };
+      revoked: appKeyOpened.core.signers[0].revoked,
+      phoneLive: !appKeyOpened.core.signers[1].revoked,
+      laptopUntil: appKeyOpened.core.signers[0].expires,
+      now };
   });
   check("Review scoped app access renews then revokes",
-    /example-app: Thing Read/.test(scoped.before) &&
-    /Renewed example-app for 7 days/.test(scoped.renewNote) &&
-    scoped.confirmLabel === "Confirm revoke example-app" &&
-    /revoked/.test(scoped.afterRevoke) && scoped.revoked &&
+    /example-app · 2 devices or contributors/.test(scoped.before) &&
+    /Laptop: Thing Read · Ends soon/.test(scoped.before) &&
+    /Phone: Thing Read · Active/.test(scoped.before) &&
+    /Renewed Laptop for 7 more days/.test(scoped.renewNote) &&
+    scoped.laptopUntil >= scoped.now + 8 * 86400 - 5 &&
+    scoped.confirmLabel === "Confirm revoke Laptop" &&
+    /Revoked/.test(scoped.afterRevoke) && scoped.revoked &&
+    scoped.phoneLive &&
     /Future use is stopped/.test(scoped.revokeNote),
     JSON.stringify(scoped));
   await pP.evaluate(() => {
@@ -4447,7 +4461,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     window.__anchorTargetPub = Anchor.b64u(delPub);
     window.__appKey = "pending";
     Hyperpass.anchorAppKey({ app: "example-app", item: "main-key",
-      label: "Main key", scopes: ["publish"],
+      label: "Main key", sourceLabel: "Test device",
+      scopes: ["publish"],
       until: Math.floor(Date.now() / 1000) + 30 * 86400,
       targetPub: window.__anchorTargetPub, sequence: 7,
       requestId: "harness-anchor-1", publicKey,
@@ -4463,7 +4478,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await frameE.waitForFunction(() =>
     /Allow scoped access/.test(
       document.getElementById("authHeadline").textContent) &&
-    /point at a replaceable key/.test(
+    /main name stays the same/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /for Test device/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /replaceable key/.test(
       document.getElementById("adoptBody").textContent) &&
     /does not get your full key/.test(
       document.getElementById("adoptBody").textContent),
@@ -4507,19 +4526,31 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const grant = await Hyperpass.openDelegateResult(r,
       { privateKey: window.__anchorRecipient.privateKey,
         requestId: "harness-anchor-1" });
-    const live = await Hyperpass.verifyDelegateGrant(grant,
-      { can: "publish", app: "example-app", item: "main-key" });
-    const rec = await Hyperpass.verifyAnchorRecord(
-      grant.anchor.name, grant.anchor.record);
+    const checked = await Hyperpass.verifyAnchorDelegate(grant,
+      { can: "publish", app: "example-app", item: "main-key",
+        requireAnchorRecord: true });
+    const status = await Hyperpass.delegateGrantStatus(grant,
+      { can: "publish" });
+    const source = await Hyperpass.buildContributorSource(
+      { grant, anchorRecord: grant.anchor.record,
+        source: { label: "Test device" } });
+    const agg = await Hyperpass.verifyContributorSources(
+      [source], { can: "publish", requireAnchorRecord: true });
     return { meta: r.meta, seed: grant.seed || null,
-      anchor: grant.anchor, liveUntil: live.until,
-      recTarget: rec.targetName, recSeq: rec.sequence };
+      anchor: grant.anchor, liveUntil: checked.grant.until,
+      sourceLabel: grant.sourceLabel, status: status.state,
+      aggOk: agg.ok,
+      recTarget: checked.record.targetName,
+      recSeq: checked.record.sequence };
   });
   check("anchor approve: grant + record verify, no seed",
     !anchorProof.seed && anchorProof.anchor.sequence === 7 &&
     anchorProof.recSeq === 7 &&
     anchorProof.meta.anchor.name === anchorProof.anchor.name &&
     anchorProof.meta.scopes.join() === "publish" &&
+    anchorProof.meta.sourceLabel === "Test device" &&
+    anchorProof.sourceLabel === "Test device" &&
+    anchorProof.status === "active" && anchorProof.aggOk &&
     anchorProof.anchor.targetName === anchorProof.recTarget,
     JSON.stringify(anchorProof.meta));
   // Caller publishes the record; adapter stores sequence 7.
@@ -4552,7 +4583,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       unlock: [{ kind: "password",
         secret: "harness anchor password 123" }],
       core: { signers: [{ id: "sgn_harnessanchor1",
-          label: "Main key", kind: "ed25519", app: "example-app",
+          label: "Test device", source_label: "Test device",
+          kind: "ed25519", app: "example-app",
           public_key: anchor.signerPub,
           did: anchor.signerDid, scope: ["publish"],
           resource: anchor.resource, created: now,
@@ -4569,7 +4601,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     renderDelegations();
   }, anchorProof.meta);
   await pS.waitForFunction(() =>
-    /your name points at their key until/.test(
+    /Test device: Publish · Active/.test(
+      document.getElementById("delegationList").textContent) &&
+    /main name points at this replaceable key until/.test(
       document.getElementById("delegationList").textContent),
     null, { timeout: 15000 });
   await pS.evaluate(() => {
@@ -4577,7 +4611,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .find(b => b.textContent === "Renew 7 days").click();
   });
   await pS.waitForFunction(() =>
-    /keeps pointing at their key/.test(
+    /keeps pointing at this key/.test(
       document.getElementById("delegationNote").textContent),
     null, { timeout: 15000 });
   const afterRenew = await (await fetch(base + "/api/ipns-record/" +
@@ -4594,7 +4628,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .find(b => /^Confirm revoke /.test(b.textContent)).click();
   });
   await pS.waitForFunction(() =>
-    /stops pointing at their key within minutes/.test(
+    /stops pointing at this key within minutes/.test(
       document.getElementById("delegationNote").textContent),
     null, { timeout: 15000 });
   await pS.close();
