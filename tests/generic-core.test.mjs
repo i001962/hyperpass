@@ -1,5 +1,6 @@
 // Generic invariant: no partner/site-cousin vocabulary anywhere
-// in tracked text. IPNS/k51 only in adapter, its tests, its doc.
+// in tracked text. IPNS/k51 only in the generic adapter + anchor
+// surfaces, their tests, and their docs.
 // Run: node tests/generic-core.test.mjs
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -16,9 +17,15 @@ const SELF = new Set(["tests/generic-core.test.mjs",
   "docs/generic-core-audit.md"]);
 const IPNS_OK = new Set(["cloudflare/src/ipns-record.js",
   "cloudflare/src/ipns-host.js", "cloudflare/src/index.js",
+  "cloudflare/src/app-key-handoff.js",
   "cloudflare/test/ipns-record.test.mjs",
   "cloudflare/test/ipns-host.test.mjs",
-  "docs/ipns-host-adapter.md", "cloudflare/wrangler.jsonc"]);
+  "docs/ipns-host-adapter.md", "cloudflare/wrangler.jsonc",
+  "anchor.js", "consent.js", "app-key.js",
+  "docs/anchor-grant.md", "docs/delegate-grant.md",
+  "docs/native-headless-api.md", "docs/scoped-consents.md",
+  "tests/anchor.test.mjs", "tests/consent.test.mjs",
+  "tests/app-key.test.mjs", "tests/run.mjs"]);
 const BANNED = [/crop\s?top/i, /planet\.json/i, /site\.publish/i,
   /sitePublish/, /sealedSiteLeaf/, /site-delegation/, /site-record/,
   /site-push/, /site-hello/, /site-starter/, /site-key/, /siteSeed/,

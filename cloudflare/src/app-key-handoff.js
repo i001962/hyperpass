@@ -1,5 +1,5 @@
 // Generic app-key handoff for native apps: release, setup,
-// delegate.
+// delegate, anchor.
 //
 // The app generates an ephemeral P-256 recipient keypair and a
 // requestId, registers {kind, app, item, label, purpose,
@@ -44,9 +44,10 @@ function b64uBytes(v) {
 }
 
 export function validateHandoffRequest(body, now = Date.now()) {
-  if (!body || !["release", "setup", "delegate"].includes(body.kind))
-    return { error: "only release, setup, and delegate handoffs " +
-      "are supported" };
+  if (!body || !["release", "setup", "delegate", "anchor"]
+        .includes(body.kind))
+    return { error: "only release, setup, delegate, and anchor " +
+      "handoffs are supported" };
   if (body.payload !== undefined)
     return { error: "payload must not transit the relay; setup " +
       "creates the item in Hyperpass" };
@@ -76,11 +77,12 @@ export function validateHandoffRequest(body, now = Date.now()) {
     publicKey: String(body.publicKey), expires };
   if (body.kind === "setup") {
     req.mode = body.mode === undefined ? "release" : body.mode;
-    if (!["release", "delegate"].includes(req.mode))
+    if (!["release", "delegate", "anchor"].includes(req.mode))
       return { error: "bad setup mode" };
   }
-  if (body.kind === "delegate" ||
-      (body.kind === "setup" && req.mode === "delegate")) {
+  if (body.kind === "delegate" || body.kind === "anchor" ||
+      (body.kind === "setup" &&
+        (req.mode === "delegate" || req.mode === "anchor"))) {
     if (!Array.isArray(body.scopes) || !body.scopes.length ||
         body.scopes.length > 16 ||
         body.scopes.some(x => typeof x !== "string" || !x ||
@@ -94,6 +96,30 @@ export function validateHandoffRequest(body, now = Date.now()) {
       return { error: "delegation expiry out of range" };
     req.scopes = body.scopes.slice();
     req.until = Math.floor(until / 1000);
+  }
+  if (body.kind === "anchor" ||
+      (body.kind === "setup" && req.mode === "anchor")) {
+    // Caller-held delegate key: public half and/or its name,
+    // plus the next anchor sequence. No delegate seed ever
+    // transits the relay.
+    if (body.targetPub !== undefined) {
+      const t = b64uBytes(body.targetPub);
+      if (!t || t.length !== 32)
+        return { error: "bad delegate key" };
+      req.targetPub = String(body.targetPub);
+    }
+    if (body.targetName !== undefined) {
+      if (typeof body.targetName !== "string" ||
+          !/^k51[0-9a-z]{20,100}$/.test(body.targetName))
+        return { error: "bad delegate name" };
+      req.targetName = body.targetName;
+    }
+    if (!req.targetPub && !req.targetName)
+      return { error: "anchor needs a delegate key or name" };
+    const sequence = Number(body.sequence);
+    if (!Number.isSafeInteger(sequence) || sequence < 1)
+      return { error: "anchor needs a sequence" };
+    req.sequence = sequence;
   }
   return { req };
 }
@@ -170,7 +196,9 @@ function validateMeta(meta, rec) {
     out.itemId = meta.itemId;
   }
   const delegate = rec && (rec.kind === "delegate" ||
-    (rec.kind === "setup" && rec.mode === "delegate"));
+    rec.kind === "anchor" ||
+    (rec.kind === "setup" &&
+      (rec.mode === "delegate" || rec.mode === "anchor")));
   if (delegate) {
     // The user may grant less than the app asked for: scopes a
     // non-empty subset of the request, expiry no later than
@@ -213,6 +241,35 @@ function validateMeta(meta, rec) {
       if (!["owner", "external-wallet"].includes(meta.grantedBy))
         return { error: "bad result meta grantedBy" };
       out.grantedBy = meta.grantedBy;
+    }
+    const anchored = rec.kind === "anchor" ||
+      (rec.kind === "setup" && rec.mode === "anchor");
+    if (anchored) {
+      // Anchor meta is public routing data: main name, delegate
+      // name, sequence, validity, and the signed record itself
+      // (the app posts it; signature is authorization).
+      const a = meta.anchor;
+      const nameOk = v => typeof v === "string" &&
+        /^k51[0-9a-z]{20,100}$/.test(v);
+      if (!a || typeof a !== "object" || !nameOk(a.name) ||
+          !nameOk(a.targetName) ||
+          a.value !== "/ipns/" + a.targetName ||
+          (rec.targetName && a.targetName !== rec.targetName) ||
+          !Number.isSafeInteger(a.sequence) || a.sequence < 1 ||
+          a.sequence < rec.sequence ||
+          !Number.isSafeInteger(a.validityUntil) ||
+          a.validityUntil <= 0 ||
+          a.validityUntil > Number(rec.until) ||
+          typeof a.validity !== "string" ||
+          a.validity.length > 40 ||
+          typeof a.record !== "string" ||
+          !/^[A-Za-z0-9_-]+$/.test(a.record) ||
+          a.record.length > 4096)
+        return { error: "bad result meta anchor" };
+      out.anchor = { name: a.name, targetName: a.targetName,
+        value: a.value, sequence: a.sequence,
+        validity: a.validity, validityUntil: a.validityUntil,
+        record: a.record };
     }
   }
   if (meta.proof !== undefined) {

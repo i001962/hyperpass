@@ -1,6 +1,6 @@
 # Hyperpass native app-key handoff v1
 
-Kinds: `release`, `setup`, `delegate` (below).
+Kinds: `release`, `setup`, `delegate`, `anchor` (below).
 
 For native apps (macOS/iOS Swift) that need
 one sealed app key from the user's Hyperpass bundle. The app
@@ -48,8 +48,12 @@ app: read result.meta, decrypt result locally, wipe
   `publicKey.x963Representation`.
 - Kinds: `release` (existing item copy), `delegate`
   (`scopes` + `until`, scoped signer, full item never moves),
-  `setup` (FTUE sequence above; `mode` picks release or
-  delegate; optional `displayName` is a typed-name prefill,
+  `anchor` (`scopes` + `until` + `targetPub`/`targetName` +
+  `sequence`; sealed main item signs one pointer record to
+  the caller-held delegate key, grant sealed back, no seed;
+  `docs/anchor-grant.md`),
+  `setup` (FTUE sequence above; `mode` picks release,
+  delegate, or anchor; optional `displayName` is a typed-name prefill,
   never app branding). One generic pairing request covers
   create-ID, profile, item seal, and approve.
 - `expires`: epoch millis (seconds accepted), capped server-side

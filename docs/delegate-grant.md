@@ -120,3 +120,12 @@ app's layer.
   verifiers that need early revocation pass `core` or maintain
   `revokedSignerIds` and pass it to verify. Already-released
   seed bytes cannot be recalled; expiry is the hard bound.
+
+## 7. Anchor grants (caller-held delegate key)
+
+When the app holds its own delegate key and the user's main
+key is sealed in Hyperpass, use an anchor grant instead:
+Hyperpass signs one anchor record pointing the main name at
+the delegate name, validity = granted expiry (90-day record
+cap), and the grant document carries `anchor` and no `seed`.
+Full contract: `docs/anchor-grant.md`.

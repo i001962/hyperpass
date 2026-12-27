@@ -15,11 +15,15 @@ narrowest thing that works, in this order:
    scoped capabilities, an expiry, a consent record, a UCAN proof,
    and a hash-chained audit receipt. Revocable and renewable.
    The full-strength item never moves.
-2. **Item release (advanced/export).** A permanent copy of sealed
+2. **Anchor grant.** The app holds a delegate key; the sealed
+   main item signs one pointer record to the delegate name,
+   validity = granted expiry. No seed moves either way.
+   Contract: `docs/anchor-grant.md`.
+3. **Item release (advanced/export).** A permanent copy of sealed
    item bytes. Consent copy says so plainly: permanent copy, not a
    temporary permission, cannot be taken back or expired. Request
    expiry bounds the handoff, never the released bytes.
-3. **Seal.** App supplies opaque bytes; Hyperpass stores them
+4. **Seal.** App supplies opaque bytes; Hyperpass stores them
    sealed under the app namespace after consent.
 
 ## Records (Pako core)

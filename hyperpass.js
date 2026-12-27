@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "a1e46e9f75ab5ee0a1a8b38008826557aa8a1b94135ce083b6e75e016142bc0a";
+  let authHash = "7aaba8a1c5ef75d75a4fd6e3ec96921d37d88c7c8900582bcb64d2d348578e85";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -684,7 +684,7 @@
   // can include auth-crypto.js, hypersnap.js and byo-wallet.js
   // with their own script tags instead; the loader then no-ops.
   let walletConnectCfg = null;
-  let byoPromise = null, consentPromise = null;
+  let byoPromise = null, consentPromise = null, anchorPromise = null;
   function loadConsent() {
     if (window.Consent) return Promise.resolve(window.Consent);
     if (!consentPromise) consentPromise = (async () => {
@@ -694,6 +694,16 @@
       return window.Consent;
     })().catch(e => { consentPromise = null; throw e; });
     return consentPromise;
+  }
+  function loadAnchor() {
+    if (window.Anchor) return Promise.resolve(window.Anchor);
+    if (!anchorPromise) anchorPromise = (async () => {
+      await loadScript(origin + "/anchor.js");
+      if (!window.Anchor)
+        throw new Error("anchor module failed to load");
+      return window.Anchor;
+    })().catch(e => { anchorPromise = null; throw e; });
+    return anchorPromise;
   }
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -1022,18 +1032,27 @@
     if (expires < 1e12) expires *= 1000;
     if (expires <= Date.now()) throw new Error("expired");
     if ((kind === "release" || kind === "delegate" ||
-         kind === "setup") &&
+         kind === "anchor" || kind === "setup") &&
         !/^[A-Za-z0-9_-]{80,100}$/.test(String(opts.publicKey || "")))
       throw new Error(kind + "AppKey: publicKey must be raw P-256 base64url");
     const mode = kind === "setup"
       ? (opts.mode === undefined ? "release" : String(opts.mode)) : null;
-    if (kind === "setup" && !["release", "delegate"].includes(mode))
-      throw new Error("setupAppKey: mode must be release or delegate");
-    if ((kind === "delegate" ||
-         (kind === "setup" && mode === "delegate")) &&
+    if (kind === "setup" &&
+        !["release", "delegate", "anchor"].includes(mode))
+      throw new Error("setupAppKey: mode must be release, delegate, or anchor");
+    const scoped = kind === "delegate" || kind === "anchor" ||
+      (kind === "setup" && (mode === "delegate" || mode === "anchor"));
+    if (scoped &&
         (!Array.isArray(opts.scopes) || !opts.scopes.length ||
          !(Number(opts.until) > 0)))
       throw new Error(kind + "AppKey: scopes + until required");
+    const anchored = kind === "anchor" ||
+      (kind === "setup" && mode === "anchor");
+    if (anchored && (!opts.targetPub && !opts.targetName ||
+        !Number.isSafeInteger(Number(opts.sequence)) ||
+        Number(opts.sequence) < 1))
+      throw new Error(kind +
+        "AppKey: targetPub or targetName + sequence required");
     if (kind === "seal" &&
         !/^[A-Za-z0-9_-]+$/.test(String(opts.payload || "")))
       throw new Error("sealAppKey: payload must be base64url bytes");
@@ -1052,12 +1071,11 @@
       publicKey: kind !== "seal" ? opts.publicKey : undefined,
       payload: kind === "seal" || kind === "setup"
         ? opts.payload : undefined,
-      scopes: kind === "delegate" ||
-        (kind === "setup" && mode === "delegate")
-        ? opts.scopes : undefined,
-      until: kind === "delegate" ||
-        (kind === "setup" && mode === "delegate")
-        ? Number(opts.until) : undefined,
+      scopes: scoped ? opts.scopes : undefined,
+      until: scoped ? Number(opts.until) : undefined,
+      targetPub: anchored ? opts.targetPub : undefined,
+      targetName: anchored ? opts.targetName : undefined,
+      sequence: anchored ? Number(opts.sequence) : undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1573,6 +1591,25 @@
     //     publicKey, expires, purpose });
     async delegateAppKey(opts) {
       return appKeyRequest("delegate", opts);
+    },
+    // Anchor grant (docs/anchor-grant.md): the app holds a
+    // delegate Ed25519 key; Hyperpass signs ONE anchor record
+    // with the sealed main item (app/item) pointing the main
+    // name at the delegate name, records the scoped consent,
+    // and releases the grant document (no seed, anchor record
+    // inside) sealed to the recipient. Validity is the grant
+    // expiry the user chooses, capped at 90 days per record.
+    //   await Hyperpass.anchorAppKey({ app, item, label,
+    //     scopes: ["publish"], until, targetPub, sequence,
+    //     requestId, publicKey, expires, purpose });
+    async anchorAppKey(opts) {
+      return appKeyRequest("anchor", opts);
+    },
+    async verifyAnchorRecord(name, record, opts) {
+      return (await loadAnchor()).verifyAnchorRecord(name, record, opts);
+    },
+    async anchorNameFromPub(pub) {
+      return (await loadAnchor()).nameFromPub(pub);
     },
     // Delegate grant consumption (docs/delegate-grant.md): open
     // the sealed result with your recipient private key, verify

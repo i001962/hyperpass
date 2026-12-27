@@ -9,7 +9,9 @@ import { validateHandoffRequest } from "../src/app-key-handoff.js";
 // allowlists, copy, or endpoints in the pairing surface.
 const SURFACE = ["../../app-key.js", "../src/app-key-handoff.js",
   "../src/app-key-write.js", "../../docs/native-headless-api.md"];
-const BANNED = /croptop|final.?whistle|k51|\bpem\b|adopt|publish/i;
+// k51 is generic IPNS anchor validation, allowed; partner
+// names/formats/meaning stay banned.
+const BANNED = /croptop|final.?whistle|\bpem\b|adopt|publish/i;
 
 test("pairing surface carries no partner-specific terms", () => {
   for (const f of SURFACE) {

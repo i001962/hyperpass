@@ -5,7 +5,7 @@
 import { createHash, createPrivateKey, sign } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 
-const files = ["auth.html", "hyperpass.js", "auth-crypto.js", "hypersnap.js", "pako.js", "app-key.js", "consent.js"];
+const files = ["auth.html", "hyperpass.js", "auth-crypto.js", "hypersnap.js", "pako.js", "app-key.js", "consent.js", "anchor.js"];
 const hashes = {};
 for (const f of files) {
   const data = await readFile(new URL("../" + f, import.meta.url));

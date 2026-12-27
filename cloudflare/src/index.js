@@ -413,14 +413,20 @@ export default {
           appKeyBundle: "/api/app-key-bundle/<credentialId>",
           nativeContract: {
             handoff: {
-              kinds: ["release", "setup", "delegate"],
-              setup: "kind=setup, mode=release|delegate; account " +
+              kinds: ["release", "setup", "delegate", "anchor"],
+              setup: "kind=setup, mode=release|delegate|anchor; " +
+                "account " +
                 "(create ID profile-first or unlock), item " +
                 "create+seal, approve, one sheet; no payload " +
                 "through the relay",
               delegate: "kind=delegate, or setup mode=delegate, " +
                 "with scopes + until; sealed scoped signer, " +
                 "never the full item",
+              anchor: "kind=anchor, or setup mode=anchor, with " +
+                "scopes + until + targetPub/targetName + " +
+                "sequence; sealed main item signs one pointer " +
+                "record to the caller-held delegate key, grant " +
+                "document sealed back, no seed",
               resultMeta: "result.meta {v,fid,profile,app,item," +
                 "label,setup{mode,createdAccount,createdItem," +
                 "existingItem},itemId,signerId,signerDid,scopes," +
@@ -608,6 +614,9 @@ export default {
           return json(200, { status: rec.status, kind: rec.kind,
             mode: rec.mode || null, scopes: rec.scopes || null,
             until: rec.until || null,
+            targetPub: rec.targetPub || null,
+            targetName: rec.targetName || null,
+            sequence: rec.sequence || null,
             displayName: rec.displayName || "",
             app: rec.app, item: rec.item, label: rec.label,
             purpose: rec.purpose, requestId: rec.requestId,

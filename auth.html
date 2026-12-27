@@ -598,9 +598,10 @@ The backup password is never sent to Hyperpass.</p>
 <script src="hypersnap.js"></script>
 <script src="pako.js"></script>
 <script src="consent.js"></script>
+<script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1811";
+const APP_VERSION = "v2026.12.27-0915";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3369,7 +3370,8 @@ function showStep() {
       ? "Done" : adoptReq && adoptReq.kind === "setup"
       ? "Set up your " + adoptReq.label + "?"
       : adoptReq && adoptReq.kind === "seal"
-      ? "Save this app key?" : adoptReq && adoptReq.kind === "delegate"
+      ? "Save this app key?" : adoptReq &&
+        (adoptReq.kind === "delegate" || adoptReq.kind === "anchor")
       ? "Allow scoped access?" : "Release this app key?";
     $("authIntro").textContent = adoptReq &&
         adoptReq.kind === "setup"
@@ -7144,6 +7146,46 @@ async function importPakoText(env, expectedCustody) {
   return rec;
 }
 
+
+// Anchor renew/revoke: sign a superseding pointer record with
+// the sealed main item and post it to the generic record
+// adapter (sequence must increase there). Revoke points the
+// name at the same delegate with a two-minute validity, so
+// resolution dies almost immediately; renew extends validity
+// to the new grant expiry (90-day record cap). Returns a plain
+// note; failure never claims the pointer moved.
+async function anchorResign(signer, validityUntil) {
+  const a = signer.anchor;
+  const item = (appKeyOpened.items || []).find(
+    i => !i.tombstone && i.id === a.item_id);
+  if (!item)
+    return "The sealed main key is not in your app keys, so the " +
+      "name still points at their key until " +
+      new Date(a.validity_until * 1000).toLocaleDateString() + ".";
+  let seed = null;
+  try {
+    seed = await Anchor.seedFromItemBytes(appKeyItemBytes(item));
+    const signed = await Anchor.signAnchorRecord({ seed,
+      targetName: a.target_name, sequence: a.sequence + 1,
+      validityUntil });
+    if (signed.name !== a.name)
+      return "The sealed main key no longer matches the name, " +
+        "so the pointer was not changed.";
+    await relay("/api/ipns-record", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: signed.name,
+        record: Anchor.b64u(signed.record) }) });
+    Consent.noteAnchorRecord(appKeyOpened.core, signer.id,
+      { sequence: signed.sequence,
+        validityUntil: signed.validityUntil });
+    return "";
+  } catch (e) {
+    return "The pointer record could not be updated (" +
+      String(e.message || e).slice(0, 120) +
+      "); the name still points at their key until " +
+      new Date(a.validity_until * 1000).toLocaleDateString() + ".";
+  } finally { if (seed) seed.fill(0); }
+}
 // Scoped delegations in the app-key bundle: list, revoke, renew.
 // Passkey step-up opens the envelope; records + receipts reseal.
 async function renderDelegations() {
@@ -7167,7 +7209,13 @@ async function renderDelegations() {
     text.textContent = signer.app + ": " +
       (signer.scope || []).map(delegateScopeWords).join(", ") +
       " · " + (signer.revoked ? "revoked"
-        : expired ? "expired " + when : "until " + when);
+        : expired ? "expired " + when : "until " + when) +
+      (signer.anchor
+        ? " · your name points at their key until " +
+          new Date(signer.anchor.validity_until * 1000)
+            .toLocaleDateString(undefined,
+              { month: "short", day: "numeric", year: "numeric" })
+        : "");
     row.appendChild(text);
     if (!signer.revoked) {
       const revoke = document.createElement("button");
@@ -7182,13 +7230,19 @@ async function renderDelegations() {
           return;
         }
         try {
+          const anchorNote = signer.anchor
+            ? await anchorResign(signer,
+                Math.floor(Date.now() / 1000) + 120) : "";
           await Consent.revokeDelegation(appKeyOpened.core, signer.id);
           appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
           appKeyStoreEnvelope();
           renderDelegations();
           note.textContent = "Revoked " + signer.app +
             ". Future use is stopped; copies already released " +
-            "cannot be recalled.";
+            "cannot be recalled." +
+            (signer.anchor && !anchorNote
+              ? " Your name stops pointing at their key within " +
+                "minutes." : anchorNote ? " " + anchorNote : "");
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(revoke);
@@ -7204,12 +7258,19 @@ async function renderDelegations() {
               issuerPrivPkcs8: appKeyOpened.adminPriv,
               issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
               signerId: signer.id, until });
+            const anchorNote = signer.anchor
+              ? await anchorResign(signer, Math.min(until,
+                  Math.floor(Date.now() / 1000) + 90 * 86400))
+              : "";
             appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
             appKeyStoreEnvelope();
             renderDelegations();
             note.textContent = "Renewed " + signer.app + " for " +
               days + " days, until " + new Date(until * 1000)
-                .toLocaleDateString() + ".";
+                .toLocaleDateString() + "." +
+              (signer.anchor && !anchorNote
+                ? " Your name keeps pointing at their key until " +
+                  "then." : anchorNote ? " " + anchorNote : "");
           } catch (e) { note.textContent = e.message; }
         };
         row.appendChild(renew);
@@ -7729,6 +7790,16 @@ function delegateScopeWords(scope) {
     .map(w => w[0].toUpperCase() + w.slice(1));
   return words.join(" ") || String(scope);
 }
+function isAnchorReq() {
+  return adoptReq && (adoptReq.kind === "anchor" ||
+    (adoptReq.kind === "setup" && adoptReq.mode === "anchor"));
+}
+function isScopedReq() {
+  return adoptReq && (adoptReq.kind === "delegate" ||
+    adoptReq.kind === "anchor" ||
+    (adoptReq.kind === "setup" &&
+      (adoptReq.mode === "delegate" || adoptReq.mode === "anchor")));
+}
 function delegateGrant() {
   const asked = adoptReq.scopes || [];
   const scopes = (adoptReq.grantScopes || asked)
@@ -7756,6 +7827,83 @@ async function appKeyApprove() {
   adoptState = "sending"; adoptNoteText = ""; renderAdopt();
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
+    if (isAnchorReq()) {
+      // Anchor grant: the app holds the delegate key; the
+      // sealed main item signs ONE anchor record pointing the
+      // main name at the delegate name. The main key never
+      // moves, no seed is released, and the record validity is
+      // the expiry the user chose (90-day record cap), so the
+      // pointer dies at expiry. Caller publishes the record.
+      const now = Math.floor(Date.now() / 1000);
+      const grant = delegateGrant();
+      if (!grant.scopes.length)
+        throw new Error("Choose at least one permission, or cancel.");
+      if (grant.until <= now)
+        throw new Error("That permission already expired. Try again from the app.");
+      const item = appKeyItems.find(i => i.id === appKeySelectedId);
+      if (!item) throw new Error("Choose your main key first, or seal one.");
+      const targetPub = adoptReq.targetPub ||
+        Anchor.pubFromName(adoptReq.targetName);
+      if (!targetPub)
+        throw new Error("That delegate name is not valid. Try again from the app.");
+      let seed = null;
+      try {
+        seed = await Anchor.seedFromItemBytes(appKeyItemBytes(item));
+        const mainName = Anchor.nameFromPub(
+          await Anchor.pubFromSeed(seed));
+        // Never sign a sequence the stored record already used:
+        // a replayed sequence cannot supersede the live pointer.
+        let sequence = adoptReq.sequence;
+        try {
+          const stored = await relay("/api/ipns-record/" + mainName);
+          if (stored && stored.published &&
+              Number(stored.sequence) >= sequence)
+            sequence = Number(stored.sequence) + 1;
+        } catch (e) {}
+        const validityUntil = Math.min(grant.until,
+          now + 90 * 86400);
+        const signed = await Anchor.signAnchorRecord({ seed,
+          targetPub, targetName: adoptReq.targetName,
+          sequence, validityUntil, now });
+        const anchor = { name: signed.name,
+          targetName: signed.targetName, value: signed.value,
+          sequence: signed.sequence, validity: signed.validity,
+          validityUntil: signed.validityUntil,
+          record: Anchor.b64u(signed.record) };
+        const del = await Consent.createAnchorDelegation(
+          appKeyOpened.core, {
+            issuerPrivPkcs8: appKeyOpened.adminPriv,
+            issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+            app: adoptReq.app, item: adoptReq.item,
+            itemId: item.id, fid: session.fid,
+            scopes: grant.scopes, until: grant.until, now,
+            label: adoptReq.label, delegatePub: targetPub,
+            anchor: { ...anchor, itemId: item.id } });
+        const grantDoc = Consent.buildDelegateGrant({
+          fid: session.fid, app: adoptReq.app, item: adoptReq.item,
+          signer: del.signer, consent: del.consent,
+          receipt: del.receipt, ucan: del.ucan, anchor,
+          grantedBy: "owner" });
+        const payload = A.enc.encode(JSON.stringify(grantDoc));
+        appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened,
+          { now });
+        appKeyStoreEnvelope();
+        const body = await sealReleasePayload(adoptReq, payload);
+        adoptState = "done";
+        appKeySendResult({ ...body, meta: appKeyResultMeta({
+          itemId: item.id, signerId: del.signer.id,
+          signerDid: del.signer.did, signerPub: grantDoc.signerPub,
+          resource: grantDoc.resource, grantedBy: "owner",
+          scopes: grant.scopes, until: grant.until, anchor,
+          proof: { consentId: del.consent.id,
+            receiptHash: del.receipt.hash } }) }, null);
+        adoptReq.grantedUntil = grant.until;
+        adoptReq.anchorValidityUntil = validityUntil;
+        log("anchor grant created for " + adoptReq.app +
+          " scopes " + grant.scopes.join(","));
+        showStep(); return;
+      } finally { if (seed) seed.fill(0); }
+    }
     if (adoptReq.kind === "delegate" ||
         (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) {
       // Scoped signer delegation: fresh signer, UCAN capability,
@@ -7874,14 +8022,19 @@ async function appKeySealCopy(bytes, label, note) {
 async function appKeyCopyExisting(item) {
   await appKeySealCopy(appKeyItemBytes(item), item.label || adoptReq.label,
     "Sealed a copy as " + adoptReq.app + " / " + adoptReq.item +
-    ". The original stays where it was. Tap Approve to release the copy.");
+    ". The original stays where it was. Tap Approve to " +
+    (isAnchorReq() ? "sign the pointer." : "release the copy."));
 }
 async function appKeyCreate() {
   try {
     if (!appKeyOpened) await appKeyOpenEnvelope();
     await appKeyAddItem(adoptReq.payloadBytes || A.rand(32),
       adoptReq.label);
-    adoptNoteText = adoptReq.kind === "setup"
+    adoptNoteText = isAnchorReq()
+      ? "Your " + adoptReq.label + " is sealed. One last step: " +
+        "approve pointing your name at " + adoptReq.app +
+        "'s replaceable key. The main key stays sealed."
+      : adoptReq.kind === "setup"
       ? "Your " + adoptReq.label + " is created and sealed. " +
         "One last step: approve handing it to " + adoptReq.app + "."
       : "App key created and sealed. Tap Approve to release it.";
@@ -7923,6 +8076,8 @@ function appKeySetupStepIndex() {
   if (!unlocked) return 0;
   if (!appKeyOpened) return 1;
   if (adoptReq.mode === "delegate") return 2;
+  if (adoptReq.mode === "anchor")
+    return appKeyItems && appKeyItems.length ? 2 : 1;
   return appKeyItems && appKeyItems.length ? 2 : 1;
 }
 function renderSetupSteps() {
@@ -8023,10 +8178,10 @@ function appKeyProfileForm(extra, primary) {
 // External-wallet approve for delegate grants: the wallet is
 // custody, picked before any signing prompt, and signs exactly
 // one EIP-712 ConsentGrant naming fid/custody/app/item/signer/
-// scopes/resource/nonce/deadline/until. No passkey, no bundle,
+// scopes/resource/nonce/deadline/until. No passkey, no envelope,
 // no generic signing. The signed proof travels in the sealed
 // payload; expiry is enforced by the verifier. Early revoke for
-// wallet-only grants has no bundle record to flip, so copy says
+// wallet-only grants has no core record to flip, so copy says
 // the grant ends at expiry instead of promising Settings revoke.
 async function discoverWallets() {
   const found = new Map();
@@ -8182,7 +8337,18 @@ function renderAdopt() {
     closeBtn(); return;
   }
   if (adoptState === "done") {
-    body.textContent = adoptReq.kind === "setup"
+    body.textContent = isAnchorReq()
+      ? "Scoped access allowed until " +
+        new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
+          .toLocaleDateString() +
+        ". Your main name points at the app's replaceable key " +
+        "until " +
+        new Date((adoptReq.anchorValidityUntil ||
+          adoptReq.grantedUntil || adoptReq.until) * 1000)
+          .toLocaleDateString() +
+        ". Revoke or renew it in Settings, Permissions." +
+        (adoptReq.handoffId ? " Return to the app to finish." : "")
+      : adoptReq.kind === "setup"
       ? "You're set up as " + appKeyAccountText() + ". Your " +
         adoptReq.label + " was handed to " + adoptReq.app +
         " sealed. Return to the app to finish."
@@ -8235,12 +8401,16 @@ function renderAdopt() {
           "here and sealed in your app keys. " +
           adoptReq.app + " gets nothing until you approve.")
     : (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
-    (adoptReq.kind === "delegate" ||
-        (adoptReq.kind === "setup" && adoptReq.mode === "delegate")
+    (isScopedReq()
       ? "Approve as " + appKeyAccountText() + "? " + adoptReq.app +
         " asks to: " +
         adoptReq.scopes.map(delegateScopeWords).join(", ") +
         ". Choose what to allow and for how long below. " +
+        (isAnchorReq()
+          ? "Your main name will point at a replaceable key " +
+            adoptReq.app + " holds, so it can update what the " +
+            "name shows until the date you choose. "
+          : "") +
         "It does not get your full key, and this is not a " +
         "permanent copy. " + (adoptReq.wallet
           ? "It ends on the date you choose."
@@ -8400,15 +8570,38 @@ function renderAdopt() {
         showStep();
       };
     }
-  } else if (adoptReq.kind === "delegate" ||
-      (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) {
+  } else if ((adoptReq.kind === "delegate" ||
+      (adoptReq.kind === "setup" && adoptReq.mode === "delegate")) ||
+      (isAnchorReq() && appKeyItems.length)) {
     site.textContent = "Time-bound permission for " + adoptReq.app +
       (adoptReq.wallet
         ? ". Your wallet signs one typed permission; the signed " +
           "proof goes to the app sealed, and it ends on the date " +
           "you choose."
-        : ". A consent record and audit receipt are saved in your " +
-          "app-key bundle.");
+        : ". A consent record and audit receipt are saved with " +
+          "your app keys.") +
+      (isAnchorReq()
+        ? " Your sealed " + adoptReq.label +
+          " signs one pointer record here; it is never released."
+        : "");
+    if (isAnchorReq() && appKeyItems.length > 1) {
+      appKeyItems.forEach(item => {
+        const b = document.createElement("button");
+        b.className = "acctRow" +
+          (item.id === appKeySelectedId ? "" : " secondary");
+        const meta = document.createElement("span");
+        meta.className = "acctMeta";
+        const nm = document.createElement("span");
+        nm.className = "acctName";
+        nm.textContent = item.label || adoptReq.item;
+        const fd = document.createElement("span");
+        fd.className = "acctFid";
+        fd.textContent = adoptReq.app + " / " + adoptReq.item;
+        meta.append(nm, fd); b.appendChild(meta);
+        b.onclick = () => { appKeySelectedId = item.id; renderAdopt(); };
+        extra.appendChild(b);
+      });
+    }
     const grant = delegateGrant();
     const scopeFs = document.createElement("fieldset");
     const scopeLegend = document.createElement("legend");
@@ -8463,7 +8656,9 @@ function renderAdopt() {
     primary.textContent = adoptState === "sending"
       ? "Allowing…" : adoptReq.wallet
         ? "Approve with wallet — sign once"
-        : "Approve — allow scoped access";
+        : isAnchorReq()
+          ? "Approve — point my name at their key"
+          : "Approve — allow scoped access";
     primary.disabled = adoptState === "sending" ||
       !delegateGrant().scopes.length;
     primary.onclick = adoptReq.wallet
@@ -8505,7 +8700,13 @@ function renderAdopt() {
     // return here to Approve. Sources: another sealed item,
     // pasted opaque payload, brand-new random item, imported file.
     const others = appKeyOtherItems();
-    site.textContent = adoptReq.kind === "setup"
+    site.textContent = isAnchorReq()
+      ? "No sealed " + adoptReq.label + " yet. Seal your main " +
+        "key here first — paste it below, copy another sealed " +
+        "item, or create a new one — then approve the pointer. " +
+        "The main key itself is never released to " +
+        adoptReq.app + "."
+      : adoptReq.kind === "setup"
       ? "Account ready. No " + adoptReq.label + " yet: create " +
         "one now, sealed in your app keys, then " +
         "you approve handing it to " + adoptReq.app + "."
@@ -8560,7 +8761,9 @@ function renderAdopt() {
     pasteText.setAttribute("autocapitalize", "none");
     pasteText.spellcheck = false;
     pasteText.placeholder = "Paste only here, on Hyperpass. " +
-      "It is sealed on this device and never shown again.";
+      "It is sealed on this device and never shown again." +
+      (isAnchorReq()
+        ? " Private key file contents or a raw key work." : "");
     const pasteBtn = document.createElement("button");
     pasteBtn.className = "secondary";
     pasteBtn.textContent = "Seal pasted item";
@@ -8632,6 +8835,10 @@ function adoptFromHash() {
             mode: rec.mode || undefined,
             scopes: rec.scopes || undefined,
             until: rec.until || undefined,
+            targetPub: rec.targetPub
+              ? m.b64urlDecode(rec.targetPub) : undefined,
+            targetName: rec.targetName || undefined,
+            sequence: rec.sequence || undefined,
             displayName: rec.displayName || "",
             app: rec.app,
             item: rec.item, label: rec.label || rec.item,

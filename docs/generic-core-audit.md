@@ -19,7 +19,15 @@ the partner app.
   through its own flow; Hyperpass does not derive them.
 - Result metadata no longer carries a site address.
 
-## Kept: generic IPNS host adapter
+## Kept: generic IPNS host adapter + anchor signing
+
+`anchor.js` + the anchor grant (`docs/anchor-grant.md`): a
+sealed main item signs one bounded pointer record to a
+caller-held delegate name after scoped consent. Generic
+IPNS only — no partner names, namespaces, endpoints, or
+allowlist; the caller owns item/scope/delegate meaning and
+publishes the record. IPNS/k51 vocabulary is allowed only
+in the adapter, anchor surfaces, their tests, and docs.
 
 `cloudflare/src/ipns-record.js` + `ipns-host.js`, routes
 `/api/ipns-record`, `/api/ipns-host/push`,
@@ -34,8 +42,7 @@ Caller signs; Hyperpass holds no IPNS keys. See
 fails on partner names/hosts, partner file formats, partner
 headers/bridge pairs, `site.publish`, site-cousin vocabulary
 (site key/seed, starter, hello page, hosted composer route),
-outside the ban-list definitions themselves. IPNS/k51 vocabulary
-is allowed only in the adapter, its tests, and its doc.
+outside the ban-list definitions themselves.
 
 ## Consequences (by design, no backward compat)
 

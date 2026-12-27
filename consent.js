@@ -241,6 +241,94 @@
       until, at });
     return { signer, seed, ucan, consent, receipt };
   }
+
+  // Anchor delegation: the delegate key is caller-supplied and
+  // never leaves the app; Hyperpass records the scoped consent
+  // for that public key and (in auth) signs one anchor record
+  // with the sealed main key pointing at the delegate name.
+  // No seed is created, stored, or released. `anchor` is the
+  // public record fields {name, targetName, sequence,
+  // validityUntil, itemId} stored on the signer so Settings
+  // renew/revoke can re-sign superseding records.
+  async function createAnchorDelegation(core, { issuerPrivPkcs8,
+      issuerPub, app, item, itemId, scopes, until, resource, fid,
+      now, label, delegatePub, anchor }) {
+    const at = now || Math.floor(Date.now() / 1000);
+    if (!Array.isArray(scopes) || !scopes.length ||
+        scopes.some(x => typeof x !== "string" || !x || x.length > 64))
+      fail("bad_scope", "scopes required");
+    if (!Number.isInteger(until) || until <= at)
+      fail("bad_scope", "until must be a future integer epoch second");
+    if (!delegatePub || delegatePub.length !== 32)
+      fail("bad_grant", "delegate public key must be 32 bytes");
+    if (!anchor || typeof anchor.name !== "string" ||
+        typeof anchor.targetName !== "string" ||
+        !Number.isSafeInteger(anchor.sequence) ||
+        anchor.sequence < 1 ||
+        !Number.isSafeInteger(anchor.validityUntil) ||
+        anchor.validityUntil <= at || anchor.validityUntil > until)
+      fail("bad_grant", "anchor fields invalid");
+    const did = didKeyFromEd25519(delegatePub);
+    const withUri = resource || resourceUri({ fid, app, item });
+    const capabilities = scopes.map(can => ({ with: withUri, can }));
+    const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
+      audienceDid: did, capabilities, exp: until, iat: at,
+      facts: { app, item: item || null, anchor: anchor.name,
+        anchor_target: anchor.targetName } });
+    const signer = { id: "sgn_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      label: label || app, kind: "ed25519", app,
+      public_key: b64u(delegatePub), did, scope: scopes.slice(),
+      resource: withUri, created: at, expires: until,
+      revoked: false,
+      anchor: { name: anchor.name, target_name: anchor.targetName,
+        sequence: anchor.sequence,
+        validity_until: anchor.validityUntil,
+        item_id: anchor.itemId || itemId || null } };
+    core.signers = (core.signers || []).concat(signer);
+    const consent = { id: "con_" + b64u(
+        globalThis.crypto.getRandomValues(new Uint8Array(12))),
+      app, item_id: itemId || null, action: "anchor",
+      scopes: scopes.slice(), signer_id: signer.id,
+      resource: withUri, ucan, granted_by: "owner",
+      granted_at: at, until, revoked: false };
+    core.consents = (core.consents || []).concat(consent);
+    const receipt = await appendReceipt(core, { kind: "grant", app,
+      signer_id: signer.id, consent_id: consent.id, scopes,
+      until, at });
+    return { signer, ucan, consent, receipt };
+  }
+  // Record a superseding anchor record (renew/revoke) on the
+  // signer so the next one increments from the right sequence.
+  function noteAnchorRecord(core, signerId, anchor) {
+    let found = false;
+    core.signers = (core.signers || []).map(s => {
+      if (s.id !== signerId || !s.anchor) return s;
+      found = true;
+      return { ...s, anchor: { ...s.anchor,
+        sequence: anchor.sequence,
+        validity_until: anchor.validityUntil } };
+    });
+    if (!found) fail("revoked", "unknown anchor signer");
+    return true;
+  }
+  // Public key inside a k51 name, or null. Mirrors anchor.js;
+  // duplicated so grant verification stays dependency-free.
+  function pubFromAnchorName(name) {
+    if (typeof name !== "string" || !/^k51[0-9a-z]+$/.test(name))
+      return null;
+    let n = 0n;
+    for (const c of name.slice(1))
+      n = n * 36n + BigInt(
+        "0123456789abcdefghijklmnopqrstuvwxyz".indexOf(c));
+    const bytes = [];
+    while (n > 0n) { bytes.unshift(Number(n & 255n)); n >>= 8n; }
+    if (bytes.length !== 40 || bytes[0] !== 1 || bytes[1] !== 0x72 ||
+        bytes[2] !== 0 || bytes[3] !== 36 || bytes[4] !== 8 ||
+        bytes[5] !== 1 || bytes[6] !== 0x12 || bytes[7] !== 32)
+      return null;
+    return new Uint8Array(bytes.slice(8));
+  }
   async function revokeDelegation(core, signerId, now) {
     const at = now || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
@@ -669,7 +757,7 @@
   // UCAN issued by the bundle-admin key, whose authority root is
   // the sealed handoff itself, not an offline custody signature.
   function buildDelegateGrant({ fid, app, item, signer, consent,
-      receipt, ucan, seed, grantedBy, typedData, signature }) {
+      receipt, ucan, seed, grantedBy, typedData, signature, anchor }) {
     const pub = ed25519FromDidKey(signer.did);
     return { v: 1, kind: "hyperpass-delegate-grant",
       fid: fid == null ? null : String(fid), app, item,
@@ -679,6 +767,7 @@
       until: signer.expires, resource: signer.resource,
       ucan: ucan || null,
       ...(seed ? { seed: b64u(seed) } : {}),
+      ...(anchor ? { anchor } : {}),
       proof: { grantedBy: grantedBy ||
           (consent && consent.granted_by) || "owner",
         consentId: consent ? consent.id : null,
@@ -720,6 +809,24 @@
       if (signer.did !== grant.signerDid)
         fail("bad_grant", "core signer does not match grant");
     }
+    // Anchor grants: the pointer target must be this delegate
+    // key, and an expired anchor stops honoring even inside
+    // the UCAN term (opts.anchor supplies a fresher record
+    // after a Settings renewal; opts.allowExpiredAnchor skips
+    // only the expiry check, never the binding checks).
+    const anchor = opts.anchor || grant.anchor || null;
+    if (anchor) {
+      const targetPub = pubFromAnchorName(anchor.targetName);
+      if (!pubFromAnchorName(anchor.name) || !targetPub ||
+          b64u(targetPub) !== grant.signerPub ||
+          anchor.value !== "/ipns/" + anchor.targetName ||
+          !Number.isSafeInteger(anchor.sequence) ||
+          anchor.sequence < 1 ||
+          !Number.isSafeInteger(anchor.validityUntil))
+        fail("bad_grant", "anchor does not name this delegate key");
+      if (!opts.allowExpiredAnchor && anchor.validityUntil <= now)
+        fail("expired", "anchor record expired");
+    }
     // UCAN is the portable capability: audience is the signer,
     // capabilities name resource+scopes, exp is expiry. A renewed
     // UCAN (same audience/resource) supersedes grant.until/scopes.
@@ -755,7 +862,8 @@
       }
     }
     const { seed, ...publicGrant } = grant;
-    return { ...publicGrant, scopes: ucanScopes,
+    return { ...publicGrant, ...(anchor ? { anchor } : {}),
+      scopes: ucanScopes,
       until: payload.exp, grantedUntil: grant.until,
       renewed: payload.exp !== grant.until };
   }
@@ -856,7 +964,8 @@
     caipAccount, hypersnapAccount, resourceUri,
     issueUcan, verifyUcan,
     appendReceipt, verifyReceipts,
-    createDelegation, revokeDelegation, renewDelegation,
+    createDelegation, createAnchorDelegation, noteAnchorRecord,
+    pubFromAnchorName, revokeDelegation, renewDelegation,
     verifyDelegation,
     siweMessage, parseSiweMessage, eip712ConsentReceipt,
     eip712ConsentGrant, recordExternalGrant, CONSENT_DOMAIN,

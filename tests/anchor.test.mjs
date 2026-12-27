@@ -1,0 +1,246 @@
+// Anchor grants: sealed main item signs one pointer record to
+// a caller-held delegate key; scoped consent, expiry, renew,
+// revoke. Record verified by anchor.js and by the Worker
+// record adapter. Run: node tests/anchor.test.mjs
+import { createRequire } from "node:module";
+const Anchor = createRequire(import.meta.url)("../anchor.js");
+const Consent = createRequire(import.meta.url)("../consent.js");
+import { verifyIpnsRecord } from "../cloudflare/src/ipns-record.js";
+import { parseAppKeyFragment, b64urlEncode } from "../app-key.js";
+import { validateHandoffRequest, validateHandoffResult }
+  from "../cloudflare/src/app-key-handoff.js";
+
+let failures = 0;
+const check = (name, ok, extra = "") => {
+  console.log((ok ? "PASS " : "FAIL ") + name + (extra ? " " + extra : ""));
+  if (!ok) failures++;
+};
+const throws = async (name, fn, code) => {
+  try { await fn(); check(name, false, "did not throw"); }
+  catch (e) { check(name, !code || e.code === code, e.code || e.message); }
+};
+const now = Math.floor(Date.now() / 1000);
+const subtle = globalThis.crypto.subtle;
+const enc = new TextEncoder();
+
+const mainSeed = new Uint8Array(32).fill(3);
+const delegateSeed = new Uint8Array(32).fill(9);
+const delegatePub = await Anchor.pubFromSeed(delegateSeed);
+const mainPub = await Anchor.pubFromSeed(mainSeed);
+const mainName = Anchor.nameFromPub(mainPub);
+const delegateName = Anchor.nameFromPub(delegatePub);
+check("name roundtrip", mainName.startsWith("k51") &&
+  Buffer.from(Anchor.pubFromName(mainName)).equals(Buffer.from(mainPub)) &&
+  Anchor.pubFromName("k51bad") === null);
+
+// Item formats: raw seed, seed+pub, PKCS8, PEM.
+const pkcs8 = new Uint8Array([0x30, 0x2e, 0x02, 0x01, 0x00, 0x30,
+  0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+  ...mainSeed]);
+const pem = enc.encode("-----BEGIN PRIVATE KEY-----\n" +
+  Buffer.from(pkcs8).toString("base64") +
+  "\n-----END PRIVATE KEY-----\n");
+for (const [label, bytes] of [["raw", mainSeed],
+    ["seed+pub", new Uint8Array([...mainSeed, ...mainPub])],
+    ["pkcs8", pkcs8], ["pem", pem]]) {
+  const seed = await Anchor.seedFromItemBytes(bytes);
+  check("item format " + label,
+    Buffer.from(seed).equals(Buffer.from(mainSeed)));
+}
+await throws("item format garbage refused",
+  () => Anchor.seedFromItemBytes(enc.encode("hello")), "bad_key");
+await throws("item seed+wrong pub refused",
+  () => Anchor.seedFromItemBytes(
+    new Uint8Array([...mainSeed, ...delegatePub])), "bad_key");
+
+// Sign + verify, adapter agrees.
+const signed = await Anchor.signAnchorRecord({ seed: mainSeed,
+  targetPub: delegatePub, sequence: 7,
+  validityUntil: now + 30 * 86400, now });
+check("anchor record fields", signed.name === mainName &&
+  signed.targetName === delegateName &&
+  signed.value === "/ipns/" + delegateName &&
+  signed.sequence === 7);
+const verified = await Anchor.verifyAnchorRecord(mainName,
+  Anchor.b64u(signed.record), { at: now });
+check("anchor record verifies", verified.targetName === delegateName &&
+  verified.validityUntil === now + 30 * 86400);
+const adapter = await verifyIpnsRecord(mainName, signed.record);
+check("adapter verifies anchor record", !adapter.error &&
+  adapter.value === signed.value && adapter.sequence === 7,
+  JSON.stringify(adapter));
+await throws("anchor record wrong name refused",
+  () => Anchor.verifyAnchorRecord(delegateName, signed.record,
+    { at: now }), "bad_proof");
+const tampered = signed.record.slice();
+tampered[tampered.length - 5] ^= 1;
+await throws("anchor record tamper refused",
+  () => Anchor.verifyAnchorRecord(mainName, tampered, { at: now }));
+await throws("anchor record expired refused",
+  () => Anchor.verifyAnchorRecord(mainName, signed.record,
+    { at: now + 31 * 86400 }), "expired");
+await throws("anchor self-pointer refused",
+  () => Anchor.signAnchorRecord({ seed: mainSeed,
+    targetPub: mainPub, sequence: 8,
+    validityUntil: now + 3600, now }), "bad_target");
+await throws("anchor target name/pub mismatch refused",
+  () => Anchor.signAnchorRecord({ seed: mainSeed,
+    targetPub: delegatePub, targetName: mainName, sequence: 8,
+    validityUntil: now + 3600, now }), "bad_target");
+
+// Grant: consent recorded, no seed, verify binds anchor.
+const admin = await subtle.generateKey({ name: "Ed25519" }, true,
+  ["sign", "verify"]);
+const adminPub = new Uint8Array(
+  await subtle.exportKey("raw", admin.publicKey));
+const adminPriv = new Uint8Array(
+  await subtle.exportKey("pkcs8", admin.privateKey));
+const core = { signers: [], consents: [], receipts: [] };
+const anchor = { name: mainName, targetName: delegateName,
+  value: signed.value, sequence: 7, validity: signed.validity,
+  validityUntil: now + 30 * 86400,
+  record: Anchor.b64u(signed.record) };
+const del = await Consent.createAnchorDelegation(core, {
+  issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+  app: "example-app", item: "main-key", itemId: "itm_test1234",
+  fid: 4294967472, scopes: ["publish"], until: now + 30 * 86400,
+  now, label: "Main key", delegatePub,
+  anchor: { ...anchor, itemId: "itm_test1234" } });
+check("anchor delegation recorded, no seed in core",
+  del.signer.anchor.name === mainName &&
+  del.signer.anchor.sequence === 7 &&
+  !JSON.stringify(core).includes(Anchor.b64u(delegateSeed)) &&
+  !JSON.stringify(core).includes(Anchor.b64u(mainSeed)));
+const grant = Consent.buildDelegateGrant({ fid: 4294967472,
+  app: "example-app", item: "main-key", signer: del.signer,
+  consent: del.consent, receipt: del.receipt, ucan: del.ucan,
+  anchor, grantedBy: "owner" });
+check("anchor grant carries anchor, no seed",
+  !grant.seed && grant.anchor.name === mainName &&
+  grant.signerPub === Anchor.b64u(delegatePub));
+const live = await Consent.verifyDelegateGrant(grant,
+  { can: "publish", app: "example-app", item: "main-key", at: now });
+check("anchor grant verifies", live.scopes.join() === "publish" &&
+  live.anchor.sequence === 7);
+await throws("anchor grant wrong scope refused",
+  () => Consent.verifyDelegateGrant(grant,
+    { can: "admin", at: now }), "revoked");
+await throws("anchor grant expired anchor refused in term",
+  () => Consent.verifyDelegateGrant(
+    { ...grant, anchor: { ...anchor, validityUntil: now - 1 } },
+    { can: "publish", at: now }), "expired");
+await throws("anchor grant swapped target refused",
+  () => Consent.verifyDelegateGrant(
+    { ...grant, anchor: { ...anchor, targetName: mainName,
+        value: "/ipns/" + mainName } },
+    { can: "publish", at: now }), "bad_grant");
+
+// Renew: superseding record sequence + 1, longer validity.
+const renewed = await Anchor.signAnchorRecord({ seed: mainSeed,
+  targetName: delegateName, sequence: 8,
+  validityUntil: now + 60 * 86400, now });
+Consent.noteAnchorRecord(core, del.signer.id,
+  { sequence: renewed.sequence,
+    validityUntil: renewed.validityUntil });
+check("renew supersedes sequence + validity",
+  core.signers[0].anchor.sequence === 8 &&
+  (await Anchor.verifyAnchorRecord(mainName, renewed.record,
+    { at: now + 31 * 86400 })).sequence === 8);
+const ren = await Consent.renewDelegation(core, {
+  issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+  signerId: del.signer.id, until: now + 60 * 86400, now });
+const liveRenewed = await Consent.verifyDelegateGrant(grant,
+  { can: "publish", at: now + 31 * 86400, ucan: ren.ucan,
+    anchor: { ...anchor, sequence: 8,
+      validityUntil: now + 60 * 86400,
+      record: Anchor.b64u(renewed.record) } });
+check("renewed grant + fresh anchor verify past old expiry",
+  liveRenewed.until === now + 60 * 86400 && liveRenewed.renewed);
+
+// Revoke: core revoked + two-minute superseding record.
+const revokeRec = await Anchor.signAnchorRecord({ seed: mainSeed,
+  targetName: delegateName, sequence: 9,
+  validityUntil: now + 120, now });
+await Consent.revokeDelegation(core, del.signer.id, now);
+await throws("revoked grant refused with core",
+  () => Consent.verifyDelegateGrant(grant,
+    { can: "publish", at: now, core }), "revoked");
+await throws("revoke record dead after two minutes",
+  () => Anchor.verifyAnchorRecord(mainName, revokeRec.record,
+    { at: now + 121 }), "expired");
+check("revoke record adapter-valid while live",
+  !(await verifyIpnsRecord(mainName, revokeRec.record)).error);
+
+// Request parsing: web fragment + native relay.
+const recipient = await subtle.generateKey(
+  { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+const recipientPub = new Uint8Array(
+  await subtle.exportKey("raw", recipient.publicKey));
+const frag = obj => "#app-key=" +
+  b64urlEncode(enc.encode(JSON.stringify(obj)));
+const anchorReq = { v: 1, kind: "anchor", app: "example-app",
+  item: "main-key", label: "Main key", requestId: "anchor-req-1234",
+  publicKey: b64urlEncode(recipientPub), scopes: ["publish"],
+  until: now + 30 * 86400, targetPub: Anchor.b64u(delegatePub),
+  sequence: 7, expires: Date.now() + 300000, sdkId: "hp-anchor-1" };
+const parsed = parseAppKeyFragment(frag(anchorReq));
+check("anchor fragment parses", !!parsed.req &&
+  parsed.req.kind === "anchor" && parsed.req.sequence === 7 &&
+  parsed.req.scopes.join() === "publish" &&
+  parsed.req.until > now &&
+  parsed.req.targetPub.length === 32);
+check("anchor fragment without target refused",
+  !!parseAppKeyFragment(frag({ ...anchorReq,
+    targetPub: undefined })).error);
+check("anchor fragment without sequence refused",
+  !!parseAppKeyFragment(frag({ ...anchorReq,
+    sequence: undefined })).error);
+const setupAnchor = parseAppKeyFragment(frag({ ...anchorReq,
+  kind: "setup", mode: "anchor" }));
+check("setup anchor fragment parses", !!setupAnchor.req &&
+  setupAnchor.req.mode === "anchor" &&
+  setupAnchor.req.sequence === 7);
+
+const relayReq = validateHandoffRequest({ kind: "anchor",
+  app: "example-app", item: "main-key", label: "Main key",
+  scopes: ["publish"], until: now + 30 * 86400,
+  targetName: delegateName, sequence: 7,
+  requestId: "anchor-relay-1234",
+  publicKey: b64urlEncode(recipientPub),
+  expires: Date.now() + 300000 });
+check("relay anchor request accepted", !relayReq.error &&
+  relayReq.req.targetName === delegateName &&
+  relayReq.req.sequence === 7, JSON.stringify(relayReq));
+check("relay anchor without sequence refused",
+  !!validateHandoffRequest({ kind: "anchor", app: "example-app",
+    item: "main-key", scopes: ["publish"],
+    until: now + 86400, targetName: delegateName,
+    requestId: "anchor-relay-5678",
+    publicKey: b64urlEncode(recipientPub),
+    expires: Date.now() + 300000 }).error);
+const meta = { v: 1, fid: "4294967472", app: "example-app",
+  item: "main-key", label: "Main key",
+  itemId: "itm_test12345678", signerId: del.signer.id,
+  signerDid: del.signer.did, signerPub: grant.signerPub,
+  scopes: ["publish"], until: now + 30 * 86400,
+  resource: grant.resource, grantedBy: "owner", anchor,
+  proof: { consentId: del.consent.id,
+    receiptHash: del.receipt.hash } };
+const result = validateHandoffResult({ result: {
+  publicKey: b64urlEncode(recipientPub),
+  ciphertext: "abcDEF123_-", meta } }, relayReq.req);
+check("relay anchor result meta accepted",
+  result.status === "done" &&
+  result.result.meta.anchor.name === mainName &&
+  result.result.meta.anchor.sequence === 7,
+  JSON.stringify(result));
+const badMeta = validateHandoffResult({ result: {
+  publicKey: b64urlEncode(recipientPub),
+  ciphertext: "abcDEF123_-",
+  meta: { ...meta, anchor: { ...anchor, sequence: 6 } } } },
+  relayReq.req);
+check("relay anchor stale sequence meta refused",
+  !!badMeta.error, JSON.stringify(badMeta));
+
+console.log(failures ? failures + " FAILURES" : "anchor.test.mjs PASS");
+process.exit(failures ? 1 : 0);

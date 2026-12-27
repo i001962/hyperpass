@@ -6,8 +6,14 @@
 // does with it. The app owns item meaning and payload format.
 //
 // SDK overlay fragment:
-//   #app-key=<base64url JSON {v:1,kind:"release"|"seal"|"delegate"|"setup",
+//   #app-key=<base64url JSON {v:1,kind:"release"|"seal"|"delegate"|"anchor"|"setup",
 //     app,item,label,purpose,requestId,publicKey,expires,payload,sdkId}>
+// "anchor" is a delegate grant for a caller-held delegate key:
+// scopes+until plus targetPub/targetName + sequence; Hyperpass
+// signs one anchor record with the sealed main item (app/item)
+// pointing at the delegate name and releases the grant document
+// (no seed) sealed to the recipient. "setup" mode "anchor" runs
+// the FTUE sequence first. See docs/anchor-grant.md.
 // "setup" is the FTUE sequence in one request: account first
 // (profile name/picture, then passkey, register, backup reminder),
 // then the app item (create+seal opaque bytes when none exists),
@@ -50,7 +56,7 @@ export function parseAppKeyFragment(hash) {
   } catch (e) {
     return { error: "This app-key request is damaged. Try again." };
   }
-  if (!j || j.v !== 1 || !["release", "seal", "delegate", "setup"].includes(j.kind) ||
+  if (!j || j.v !== 1 || !["release", "seal", "delegate", "anchor", "setup"].includes(j.kind) ||
       typeof j.app !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(j.app) ||
       typeof j.item !== "string" ||
@@ -70,18 +76,19 @@ export function parseAppKeyFragment(hash) {
     requestId: j.requestId, expires, sdkId: j.sdkId };
   if (j.kind === "setup") {
     req.mode = j.mode === undefined ? "release" : j.mode;
-    if (!["release", "delegate"].includes(req.mode))
+    if (!["release", "delegate", "anchor"].includes(req.mode))
       return { error: "This setup request has a bad mode. Try again." };
   }
   if (j.kind === "release" || j.kind === "delegate" ||
-      j.kind === "setup") {
+      j.kind === "anchor" || j.kind === "setup") {
     let pub;
     try { pub = b64urlDecode(j.publicKey); } catch (e) { pub = null; }
     if (!pub || pub.length !== 65 || pub[0] !== 0x04)
       return { error: "This app-key request has a bad recipient key. Try again." };
     req.publicKey = pub;
-    if (j.kind === "delegate" ||
-        (j.kind === "setup" && req.mode === "delegate")) {
+    if (j.kind === "delegate" || j.kind === "anchor" ||
+        (j.kind === "setup" &&
+          (req.mode === "delegate" || req.mode === "anchor"))) {
       if (!Array.isArray(j.scopes) || !j.scopes.length ||
           j.scopes.length > 16 ||
           j.scopes.some(x => typeof x !== "string" || !x ||
@@ -95,6 +102,28 @@ export function parseAppKeyFragment(hash) {
         return { error: "This delegation expiry is out of range. Try again." };
       req.scopes = j.scopes.slice();
       req.until = Math.floor(until / 1000);
+    }
+    if (j.kind === "anchor" ||
+        (j.kind === "setup" && req.mode === "anchor")) {
+      let tPub = null;
+      if (j.targetPub !== undefined) {
+        try { tPub = b64urlDecode(j.targetPub); } catch (e) {}
+        if (!tPub || tPub.length !== 32)
+          return { error: "This anchor request has a bad delegate key. Try again." };
+        req.targetPub = tPub;
+      }
+      if (j.targetName !== undefined) {
+        if (typeof j.targetName !== "string" ||
+            !/^k51[0-9a-z]{20,100}$/.test(j.targetName))
+          return { error: "This anchor request has a bad delegate name. Try again." };
+        req.targetName = j.targetName;
+      }
+      if (!req.targetPub && !req.targetName)
+        return { error: "This anchor request names no delegate key. Try again." };
+      const sequence = Number(j.sequence);
+      if (!Number.isSafeInteger(sequence) || sequence < 1)
+        return { error: "This anchor request has no sequence. Try again." };
+      req.sequence = sequence;
     }
     if (j.kind === "setup" && j.payload !== undefined) {
       if (typeof j.payload !== "string" || !j.payload ||

@@ -1,8 +1,10 @@
 # Generic IPNS host adapter
 
-The only IPNS surface in Hyperpass. Hyperpass holds no IPNS keys,
-creates no records, and signs no pushes: the caller signs, the
-Worker verifies and relays. No host, tuple, or header names are
+The Worker IPNS surface in Hyperpass. The Worker holds no IPNS
+keys and signs nothing: the caller signs, the Worker verifies
+and relays. (Browser-side anchor signing with a sealed main
+item is `docs/anchor-grant.md`; Settings renew/revoke posts
+superseding anchor records to `/api/ipns-record`.) No host, tuple, or header names are
 baked in; deployment config supplies them. Unset host fails closed
 (501), never an open proxy. Worker-only; the self-host relay has
 no adapter.

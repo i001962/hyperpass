@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 import crypto from "node:crypto";
 import { validateHandoffRequest, validateHandoffResult }
   from "../cloudflare/src/app-key-handoff.js";
+import { verifyIpnsRecord } from "../cloudflare/src/ipns-record.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -65,6 +66,35 @@ const server = http.createServer((req, res) => {
     return json({ active: true, anchorBlockHash: "11".repeat(32),
       anchorBlockHeight: 100, anchorWindow: 1024, minDifficultyBits: 4 });
   if (u.pathname === "/v1/nativeAccount") return json({ fid: String(state.fid) });
+  if (u.pathname === "/api/ipns-record" && req.method === "POST") {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", async () => {
+      const body = JSON.parse(b || "{}");
+      const record = Buffer.from(String(body.record || ""),
+        "base64url");
+      const verified = await verifyIpnsRecord(body.name,
+        new Uint8Array(record));
+      state.ipnsRecords = state.ipnsRecords || {};
+      const old = state.ipnsRecords[body.name];
+      if (verified.error || (old &&
+          verified.sequence <= old.sequence)) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return res.end(JSON.stringify(
+          { error: verified.error || "sequence must increase" }));
+      }
+      state.ipnsRecords[body.name] = { ...verified,
+        record: body.record };
+      json({ ok: true, sequence: verified.sequence });
+    });
+  }
+  if (u.pathname.startsWith("/api/ipns-record/")) {
+    const name = decodeURIComponent(u.pathname.slice(
+      "/api/ipns-record/".length));
+    const rec = (state.ipnsRecords || {})[name];
+    return json(rec ? { name, published: true, value: rec.value,
+      sequence: rec.sequence, validity: rec.validity }
+      : { name, published: false, sequence: 0 });
+  }
   if (u.pathname.startsWith("/api/app-key-handoff")) {
     // Mirror the Worker mailbox with the real validators:
     // receipt-gated poll, terminal result single-read.
@@ -97,6 +127,9 @@ const server = http.createServer((req, res) => {
         return send(200, { status: rec.status, kind: rec.kind,
           mode: rec.mode || null, scopes: rec.scopes || null,
           until: rec.until || null,
+          targetPub: rec.targetPub || null,
+          targetName: rec.targetName || null,
+          sequence: rec.sequence || null,
           displayName: rec.displayName || "", app: rec.app,
           item: rec.item, label: rec.label, purpose: rec.purpose,
           requestId: rec.requestId, publicKey: rec.publicKey,
@@ -4363,6 +4396,215 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForFunction(() =>
     window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
   check("setupAppKey cancel rejects plainly", true);
+  // Anchor variant, cold: setup mode anchor is profile-first,
+  // then main item, then approve. Cancel rejects.
+  await pA.evaluate(async () => {
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    window.__appKey = "pending";
+    Hyperpass.setupAppKey({ mode: "anchor", app: "example-app",
+      item: "main-key", label: "Main key", scopes: ["publish"],
+      until: Math.floor(Date.now() / 1000) + 30 * 86400,
+      targetPub: "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg",
+      sequence: 1, requestId: "harness-anchor-cold-1", publicKey,
+      expires: Date.now() + 300000, purpose: "Publish for you" })
+      .then(() => { window.__appKey = "resolved"; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameCold = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameCold.waitForFunction(() =>
+    /Set up your Main key/.test(
+      document.getElementById("authHeadline").textContent) &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Create my Hypersnap ID",
+    null, { timeout: 15000 });
+  check("setup anchor cold profile-first inside host page", true);
+  await frameCold.click("#adoptCancel");
+  await pA.waitForFunction(() =>
+    window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
+
+  // Anchor variant, existing sealed main item: approve signs one
+  // pointer record, grant opens with anchor + no seed, Settings
+  // renew/revoke re-sign superseding records to the adapter.
+  const anchorHost = await pA.evaluate(async () => {
+    const kp = await crypto.subtle.generateKey(
+      { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+    window.__anchorRecipient = kp;
+    const raw = new Uint8Array(
+      await crypto.subtle.exportKey("raw", kp.publicKey));
+    let bin = ""; for (const b of raw) bin += String.fromCharCode(b);
+    const publicKey = btoa(bin).replace(/\+/g, "-")
+      .replace(/\//g, "_").replace(/=+$/, "");
+    await Hyperpass.anchorNameFromPub(new Uint8Array(32).fill(1));
+    const delPub = await Anchor.pubFromSeed(new Uint8Array(32).fill(9));
+    window.__anchorTargetPub = Anchor.b64u(delPub);
+    window.__appKey = "pending";
+    Hyperpass.anchorAppKey({ app: "example-app", item: "main-key",
+      label: "Main key", scopes: ["publish"],
+      until: Math.floor(Date.now() / 1000) + 30 * 86400,
+      targetPub: window.__anchorTargetPub, sequence: 7,
+      requestId: "harness-anchor-1", publicKey,
+      expires: Date.now() + 300000, purpose: "Publish for you" })
+      .then(r => { window.__appKey = "resolved";
+        window.__appKeyResult = r; })
+      .catch(e => { window.__appKey = "rejected:" + e.message; });
+    return { targetPub: window.__anchorTargetPub };
+  });
+  await pA.waitForSelector("[data-hyperpass-overlay] iframe",
+    { timeout: 15000 });
+  const frameE = pA.frames().find(f => f.url().includes("#app-key="));
+  await frameE.waitForFunction(() =>
+    /Allow scoped access/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /point at a replaceable key/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /does not get your full key/.test(
+      document.getElementById("adoptBody").textContent),
+    null, { timeout: 15000 });
+  check("anchorAppKey overlay plain consent inside host page", true);
+  await frameE.evaluate(async () => {
+    const custody = "0x" + "11".repeat(20);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    localStorage.setItem("hs-auth-v1", JSON.stringify(
+      { custody, credentialId: "harness-anchor-cred" }));
+    const item = { id: "itm_harnessanchor1", app: "example-app",
+      type: "main-key", version: 1, label: "Main key",
+      export_policy: "allow",
+      payload: { bytes: Pako.b64u(new Uint8Array(32).fill(3)) } };
+    appKeyEnv = await Pako.create({
+      bundle_id: Pako.newId("bnd"),
+      now: Math.floor(Date.now() / 1000),
+      owner: { type: "hypersnap-fid", fid: 4294967472, custody },
+      unlock: [{ kind: "password",
+        secret: "harness anchor password 123" }],
+      core: { signers: [], consents: [], receipts: [] },
+      items: [item] });
+    appKeyOpened = await Pako.unlock(appKeyEnv,
+      { kind: "password", secret: "harness anchor password 123" });
+    appKeyRefreshItems();
+    renderAdopt();
+  });
+  await frameE.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Approve — point my name at their key",
+    null, { timeout: 15000 });
+  await pA.waitForTimeout(700);
+  await pA.screenshot({ path: path.join(shotDirA,
+    "anchor-grant-overlay.png") });
+  await frameE.click("#adoptPrimary");
+  await pA.waitForFunction(() =>
+    window.__appKey === "resolved", null, { timeout: 15000 });
+  const anchorProof = await pA.evaluate(async () => {
+    const r = window.__appKeyResult;
+    const grant = await Hyperpass.openDelegateResult(r,
+      { privateKey: window.__anchorRecipient.privateKey,
+        requestId: "harness-anchor-1" });
+    const live = await Hyperpass.verifyDelegateGrant(grant,
+      { can: "publish", app: "example-app", item: "main-key" });
+    const rec = await Hyperpass.verifyAnchorRecord(
+      grant.anchor.name, grant.anchor.record);
+    return { meta: r.meta, seed: grant.seed || null,
+      anchor: grant.anchor, liveUntil: live.until,
+      recTarget: rec.targetName, recSeq: rec.sequence };
+  });
+  check("anchor approve: grant + record verify, no seed",
+    !anchorProof.seed && anchorProof.anchor.sequence === 7 &&
+    anchorProof.recSeq === 7 &&
+    anchorProof.meta.anchor.name === anchorProof.anchor.name &&
+    anchorProof.meta.scopes.join() === "publish" &&
+    anchorProof.anchor.targetName === anchorProof.recTarget,
+    JSON.stringify(anchorProof.meta));
+  // Caller publishes the record; adapter stores sequence 7.
+  const published = await fetch(base + "/api/ipns-record",
+    { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: anchorProof.anchor.name,
+        record: anchorProof.anchor.record }) });
+  check("anchor record publishes to adapter", published.status === 200);
+  // Settings renew then revoke re-sign superseding records.
+  // Direct auth page: the overlay frame detaches on result.
+  const pS = await ctxA.newPage();
+  pS.on("pageerror", e => {
+    console.log("PAGEERROR anchor-settings", e.message); failures++; });
+  await pS.goto(base + "/auth.html");
+  await pS.waitForTimeout(600);
+  await pS.evaluate(async anchor => {
+    const custody = "0x" + "11".repeat(20);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    localStorage.setItem("hs-auth-v1", JSON.stringify(
+      { custody, credentialId: "harness-anchor-cred" }));
+    const item = { id: "itm_harnessanchor1", app: "example-app",
+      type: "main-key", version: 1, label: "Main key",
+      export_policy: "allow",
+      payload: { bytes: Pako.b64u(new Uint8Array(32).fill(3)) } };
+    const now = Math.floor(Date.now() / 1000);
+    appKeyEnv = await Pako.create({
+      bundle_id: Pako.newId("bnd"), now,
+      owner: { type: "hypersnap-fid", fid: 4294967472, custody },
+      unlock: [{ kind: "password",
+        secret: "harness anchor password 123" }],
+      core: { signers: [{ id: "sgn_harnessanchor1",
+          label: "Main key", kind: "ed25519", app: "example-app",
+          public_key: anchor.signerPub,
+          did: anchor.signerDid, scope: ["publish"],
+          resource: anchor.resource, created: now,
+          expires: anchor.until, revoked: false,
+          anchor: { name: anchor.anchor.name,
+            target_name: anchor.anchor.targetName,
+            sequence: anchor.anchor.sequence,
+            validity_until: anchor.anchor.validityUntil,
+            item_id: "itm_harnessanchor1" } }],
+        consents: [], receipts: [] },
+      items: [item] });
+    appKeyOpened = await Pako.unlock(appKeyEnv,
+      { kind: "password", secret: "harness anchor password 123" });
+    renderDelegations();
+  }, anchorProof.meta);
+  await pS.waitForFunction(() =>
+    /your name points at their key until/.test(
+      document.getElementById("delegationList").textContent),
+    null, { timeout: 15000 });
+  await pS.evaluate(() => {
+    [...document.querySelectorAll("#delegationList button")]
+      .find(b => b.textContent === "Renew 7 days").click();
+  });
+  await pS.waitForFunction(() =>
+    /keeps pointing at their key/.test(
+      document.getElementById("delegationNote").textContent),
+    null, { timeout: 15000 });
+  const afterRenew = await (await fetch(base + "/api/ipns-record/" +
+    anchorProof.anchor.name)).json();
+  check("settings renew re-signs anchor sequence + 1",
+    afterRenew.published && afterRenew.sequence === 8,
+    JSON.stringify(afterRenew));
+  await pS.evaluate(() => {
+    [...document.querySelectorAll("#delegationList button")]
+      .find(b => /^Revoke /.test(b.textContent)).click();
+  });
+  await pS.evaluate(() => {
+    [...document.querySelectorAll("#delegationList button")]
+      .find(b => /^Confirm revoke /.test(b.textContent)).click();
+  });
+  await pS.waitForFunction(() =>
+    /stops pointing at their key within minutes/.test(
+      document.getElementById("delegationNote").textContent),
+    null, { timeout: 15000 });
+  await pS.close();
+  const afterRevoke = await (await fetch(base + "/api/ipns-record/" +
+    anchorProof.anchor.name)).json();
+  check("settings revoke supersedes anchor, validity minutes",
+    afterRevoke.published && afterRevoke.sequence === 9 &&
+    Date.parse(afterRevoke.validity) < Date.now() + 10 * 60000,
+    JSON.stringify(afterRevoke));
+
   await ctxA.close();
 }
 
