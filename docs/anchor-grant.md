@@ -16,8 +16,8 @@ main key:
 
 ```
 value = /ipns/<delegate name>     (delegate name from its key)
-validity = the expiry the user chose (90-day record cap)
-sequence = caller-supplied, bumped past any stored record
+validity = the expiry the user chose (30-day maximum)
+sequence = caller next, checked against current stored record
 ```
 
 Resolvers following the main name reach the delegate name;
@@ -28,8 +28,10 @@ bytes: it constructs the record from validated fields only.
 
 Expiry binds at the pointer layer: when validity passes,
 resolution of the main name dies even if the delegate keeps
-publishing. Renewal and revocation are superseding records
-(sequence + 1) signed the same way (below).
+publishing. Delegate access is short by policy: default
+7 days, maximum 30 days from approval or renewal. Renewal
+and revocation fetch the current pointer first and sign
+max(local, current) + 1. No guessed sequence jumps.
 
 ## Main key item formats
 
@@ -70,7 +72,8 @@ Native: handoff relay `kind: "anchor"` or
 the relay; only its public key/name.
 
 The user may grant a subset of scopes and a shorter duration
-(1/7/30 days or as requested, never more than asked). Read
+(1/7/30 days or a shorter as-requested date; default 7,
+never more than asked and never over 30 days). Read
 granted scopes/until from result meta / the grant, never from
 your request. Anchor approval is passkey-bundle only: an
 external wallet cannot sign with the sealed main item.
@@ -87,7 +90,7 @@ Meta carries the delegate fields (`signerId`, `signerDid`,
 { "name": "k51…", "targetName": "k51…",
   "value": "/ipns/k51…", "sequence": 7,
   "validity": "2027-01-26T00:00:00Z", "validityUntil": 1798…,
-  "record": "<base64url signed IPNS record>" }
+  "record": "<signed IPNS record, standard base64 or base64url>" }
 ```
 
 The sealed grant document is the delegate grant of
@@ -128,22 +131,35 @@ The anchor alone is not authorization.
 
 ## Expiry, renew, revoke
 
-- **Expiry**: record validity = granted `until`, capped at
-  90 days per record. If `until` is further out, the pointer
-  ends at the cap; renew before then. `anchor.validityUntil`
-  is the pointer end; `until` is the grant end.
+- **Expiry**: record validity = granted `until`. Grants and
+  renewals end within 30 days of approval; requests beyond
+  that are refused or capped by user choice in the sheet.
+  `anchor.validityUntil` is the pointer end; `until` is the
+  grant end.
 - **Renew**: user renews in Settings → Permissions → Review
   scoped app access (7/30 more days, extending from the
   current end; renewal never shortens a longer grant).
-  Hyperpass re-issues the
-  UCAN and signs + posts a superseding anchor record
-  (sequence + 1, validity extended) to `/api/ipns-record`.
+  Hyperpass fetches the current pointer, signs + posts a
+  superseding record at max(local, current) + 1 (standard
+  base64 POST body; adapter also accepts base64url), then
+  re-issues the UCAN. Grant expiry and pointer validity
+  move together or not at all. Offline renew changes nothing and says
+  connect to renew now.
   The app can also re-request an anchor grant.
-- **Revoke**: same Settings surface, two taps. Hyperpass
-  marks signer + consents revoked and signs + posts a
-  superseding record with two-minute validity, so resolution
-  stops within minutes (resolver cache TTL is 1 hour; the
-  record itself expires in two minutes). If the sealed main
+- **Revoke online (default)**: same Settings surface, two
+  taps. Hyperpass fetches the current pointer, signs + posts
+  max(local, current) + 1 with two-minute validity, then
+  marks signer + consents revoked, so resolution stops
+  within minutes (resolver cache TTL is 1 hour; the record
+  itself expires in two minutes). If the current pointer
+  already names a different delegate, revoke does not kill
+  that other delegate.
+- **Revoke offline**: UI says **Connect to revoke now** and
+  offers **Queue revoke**. Intent is stored in core
+  (`revoke_queued_at`, receipt `revoke-queued`) and survives
+  reseal/reopen. It is not revocation yet. On reconnect with
+  app keys open, Hyperpass fetches the current anchor and
+  executes at current + 1. If the sealed main
   item is not in the opened bundle, revoke is core-only and
   the sheet says plainly the name still points until the
   validity date.

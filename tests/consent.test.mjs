@@ -327,6 +327,56 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
       { can: "publish", digest: "sha256:abc", at: now + 2000 })
     .then(() => check("stale action refused", false),
       e => check("stale action refused", e.code === "expired"));
+  await Consent.verifyDelegateAction(grant, action,
+      { can: "publish", at: now + 30 })
+    .then(() => check("action without expected digest refused", false),
+      e => check("action without expected digest refused",
+        e.code === "bad_proof"));
+  await Consent.signDelegateAction(d.seed, {
+      can: "publish", resource: grant.resource,
+      digest: "bad digest", at: now + 20 })
+    .then(() => check("weak action digest refused", false),
+      e => check("weak action digest refused",
+        e.code === "bad_proof"));
+  const guard = Consent.createDelegateReplayGuard();
+  await Consent.verifyDelegateAction(grant, action,
+    { can: "publish", digest: "sha256:abc", at: now + 30,
+      replayGuard: guard });
+  await Consent.verifyDelegateAction(grant, action,
+      { can: "publish", digest: "sha256:abc", at: now + 31,
+        replayGuard: guard })
+    .then(() => check("action replay refused by guard", false),
+      e => check("action replay refused by guard",
+        e.code === "replay"));
+  const seen = new Set();
+  const action2 = await Consent.signDelegateAction(d.seed, {
+    can: "publish", resource: grant.resource,
+    digest: "sha256:def", at: now + 20 });
+  await Consent.verifyDelegateAction(grant, action2,
+    { can: "publish", digest: "sha256:def", at: now + 30,
+      seenActionKeys: seen });
+  await Consent.verifyDelegateAction(grant, action2,
+      { can: "publish", digest: "sha256:def", at: now + 31,
+        seenActionKeys: seen })
+    .then(() => check("action replay refused by seen set", false),
+      e => check("action replay refused by seen set",
+        e.code === "replay"));
+  await Consent.createDelegation(
+      { signers: [], consents: [], receipts: [] }, {
+        issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+        app: "example-app", item: "publish-key",
+        fid: 4294967472, scopes: ["publish"],
+        until: now + 31 * 86400, now })
+    .then(() => check("delegate expiry over 30 days refused", false),
+      e => check("delegate expiry over 30 days refused",
+        e.code === "bad_scope"));
+  const queued = await Consent.queueRevokeDelegation(
+    core4, d.signer.id, now + 150);
+  check("offline revoke intent queued in core",
+    queued.queued &&
+    core4.signers[0].revoke_queued_at === now + 150 &&
+    !core4.signers[0].revoked &&
+    core4.receipts.at(-1).kind === "revoke-queued");
   const ren = await Consent.renewDelegation(core4, {
     issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
     signerId: d.signer.id, until: now + 86400, now: now + 100 });

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { verifyIpnsRecord, publicKeyFromIpnsName, pushToRouting }
+import { verifyIpnsRecord, publicKeyFromIpnsName, pushToRouting,
+  decodeRecordBase64 }
   from "../src/ipns-record.js";
 
 const VALUE = "/ipfs/bafybeie5dsld74jmoomvnv4ay7bttqwec23igmbpxfq3ueqkkq7wg57m7u";
@@ -74,4 +75,24 @@ test("bad name and routing base fail closed", async () => {
     async url => { seen = url; return new Response("", { status: 200 }); }),
     true);
   assert.equal(seen, "https://routing.example/v1/k51x");
+});
+
+test("record base64 accepts standard and base64url, padded or not", () => {
+  // Bytes whose standard encoding contains + and / and padding;
+  // base64url form contains - and _ with no padding. atob alone
+  // rejects the url form: that was the live renew failure.
+  const bytes = new Uint8Array([251, 255, 190, 239, 255]);
+  const standard = Buffer.from(bytes).toString("base64");
+  const url = Buffer.from(bytes).toString("base64url");
+  assert.match(standard, /[+/]/);
+  assert.match(url, /[-_]/);
+  for (const form of [standard, standard.replace(/=+$/, ""),
+      url, url + "=".repeat((4 - url.length % 4) % 4)]) {
+    const decoded = decodeRecordBase64(form);
+    assert.deepEqual(decoded.bytes, bytes, form);
+    assert.equal(decoded.normalized, standard);
+  }
+  assert.equal(decodeRecordBase64("not base64!!"), null);
+  assert.equal(decodeRecordBase64(""), null);
+  assert.equal(decodeRecordBase64("a"), null);
 });

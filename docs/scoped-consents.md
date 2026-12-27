@@ -77,12 +77,17 @@ request). Native apps use the same records via the handoff relay
 actions, renew/revoke): `docs/delegate-grant.md`.
 
 The consent sheet lets the user uncheck scopes and pick the
-duration (1/7/30 days, or as requested, never later than the
-app asked); the sealed payload and result meta carry the granted
+duration (default 7 days; 1/7/30 or shorter as requested,
+never later than asked and never over 30 days); the sealed payload and result meta carry the granted
 scopes/until. Settings → Permissions → Review scoped app access
 lists delegations grouped by app/device with plain scope
 words, Active/Ends soon/Expired/Revoked state, pointer expiry,
-Renew 7/30 more days (extend-only), and two-tap Revoke.
+Renew 7/30 more days (extend-only, still within 30 days of
+approval), Active/Ends soon/Expired/Revoke queued/Revoked,
+and online two-tap Revoke. Offline anchor revoke says
+Connect to revoke now, queues intent in core, and executes
+on reconnect after fetching the current pointer at
+current + 1; no guessed sequence jumps.
 Open verifier + contributor aggregation: `docs/verifier.md`. Revoke marks
 signer + consents revoked and appends a receipt; renew re-issues
 the UCAN with a later `exp` and appends a receipt. Neither

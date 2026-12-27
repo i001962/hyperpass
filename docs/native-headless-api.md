@@ -83,8 +83,8 @@ app: read result.meta, decrypt result locally, wipe
   meta and binds it to the registered request (app/item, mode;
   delegate scopes must be a non-empty subset of the request and
   `until` no later than requested, because the user chooses what
-  to allow and for how long: 1/7/30 days or as requested, never
-  more than asked); unknown fields are dropped. Read granted
+  to allow and for how long: default 7 days, 1/7/30 or shorter
+  as requested, never more than asked and never over 30 days); unknown fields are dropped. Read granted
   scopes/until from meta, not from your request.
   Setup/delegate results without meta are refused. Meta is
   routing/setup data, not authorization: verify the sealed
@@ -133,7 +133,9 @@ app: read result.meta, decrypt result locally, wipe
   Optional `sourceLabel` on delegate/anchor requests names the
   device/source in Settings, result meta, and the grant
   (display only, never authority).
-  scope words, expiry date, Renew 7/30 days, and two-tap Revoke.
+  scope words, expiry date, Renew 7/30 days within the 30-day
+  cap, online two-tap Revoke, and offline Connect to revoke
+  now + queued revoke execution on reconnect.
   Network signers revoke there too (KEY_REMOVE), or let TTL lapse.
   Already-released bytes are not recalled; rotate the item in
   the bundle to cut off future releases.

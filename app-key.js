@@ -99,7 +99,7 @@ export function parseAppKeyFragment(hash) {
       if (!Number.isFinite(until) || until <= 0)
         return { error: "This delegation request has no expiry. Try again." };
       if (until < 1e12) until *= 1000;
-      if (until <= Date.now() || until > Date.now() + 366 * 86400000)
+      if (until <= Date.now() || until > Date.now() + 30 * 86400000)
         return { error: "This delegation expiry is out of range. Try again." };
       req.scopes = j.scopes.slice();
       req.until = Math.floor(until / 1000);

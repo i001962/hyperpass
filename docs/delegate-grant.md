@@ -98,19 +98,27 @@ const signed = await Hyperpass.signDelegateAction(seedBytes,
   { can: "publish", resource: grant.resource, digest });
 // {v, kind:"hyperpass-delegate-action", signerDid, can,
 //  resource, digest, at, nonce, signature}
+const replayGuard = await Hyperpass.createDelegateReplayGuard();
 await Hyperpass.verifyDelegateAction(publicGrant, signed,
-  { can: "publish", digest }); // freshness default 600s
+  { can: "publish", digest, replayGuard });
+// freshness default 600s, hard cap 3600s
 ```
 
-Verify checks the grant live at action time, capability, digest,
-freshness, and the Ed25519 signature under `signerPub`. Replay
-protection beyond freshness (nonce seen-set, sequence) is the
-app's layer.
+Verify requires the expected `digest` (no any-digest default),
+checks strict digest/nonce shape, grant live at action time,
+capability, resource, freshness, and the Ed25519 signature
+under `signerPub`. Pass `replayGuard`, durable
+`replayStore {has, add}`, or `seenActionKeys` Set; a second
+use fails `replay`. The replay key binds signer + capability
++ resource + digest + nonce. For durable protection back the
+store with the app database; the default guard is one process.
+App sequence/content meaning remains app-owned.
 
 ## 6. Expiry, renew, revoke
 
 - Expiry binds everywhere: UCAN `exp` = `until`; verify refuses
-  after it. There is no silent extension.
+  after it. Default approval is 7 days, maximum 30 days from
+  approval or renewal. There is no silent extension.
 - Renew: user renews in Hyperpass Settings → Permissions →
   Review scoped app access (7/30 more days from the current
   end; never shortening), producing a fresh UCAN
@@ -120,9 +128,12 @@ app's layer.
   effective `until`/`scopes` come from the renewed UCAN. A fresh
   delegate request (new signer) is always an alternative.
   Wallet grants renew only by fresh wallet signature.
-- Revoke: user revokes in the same Settings surface; signer +
-  consents are marked revoked in the bundle core and a receipt is
-  appended. An offline grant cannot prove non-revocation:
+- Revoke: online is default. Anchor revoke fetches current
+  pointer and supersedes at current + 1 before core revoke.
+  Offline anchor revoke queues intent in core and executes on
+  reconnect after fetching current; UI says Connect to revoke
+  now. Signer + consents are then marked revoked and a receipt
+  is appended. An offline grant cannot prove non-revocation:
   verifiers that need early revocation pass `core` or maintain
   `revokedSignerIds` and pass it to verify. Already-released
   seed bytes cannot be recalled; expiry is the hard bound.
@@ -132,6 +143,6 @@ app's layer.
 When the app holds its own delegate key and the user's main
 key is sealed in Hyperpass, use an anchor grant instead:
 Hyperpass signs one anchor record pointing the main name at
-the delegate name, validity = granted expiry (90-day record
-cap), and the grant document carries `anchor` and no `seed`.
+the delegate name, validity = granted expiry (30-day
+maximum), and the grant document carries `anchor` and no `seed`.
 Full contract: `docs/anchor-grant.md`.

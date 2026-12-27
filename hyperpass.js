@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "20f5c53ade37ece3efbe4abd386427bcc986741b5b8e13e6f52cf58fd15c21ab";
+  let authHash = "9e84c98035e6fdb5d9d2697d4dd0eaf103f2fc9e96405c073bc7bb2791cc2236";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1046,6 +1046,10 @@
         (!Array.isArray(opts.scopes) || !opts.scopes.length ||
          !(Number(opts.until) > 0)))
       throw new Error(kind + "AppKey: scopes + until required");
+    if (scoped && Number(opts.until) >
+        Math.floor(Date.now() / 1000) + 30 * 86400)
+      throw new Error(kind +
+        "AppKey: delegate access ends within 30 days");
     const anchored = kind === "anchor" ||
       (kind === "setup" && mode === "anchor");
     if (anchored && (!opts.targetPub && !opts.targetName ||
@@ -1632,6 +1636,10 @@
     async verifyDelegateAction(grant, signed, opts) {
       return (await loadConsent())
         .verifyDelegateAction(grant, signed, opts);
+    },
+    async createDelegateReplayGuard(opts) {
+      return (await loadConsent())
+        .createDelegateReplayGuard(opts || {});
     },
     // Open verifier (docs/verifier.md): status without throwing,
     // one-call anchor grant + signed record + action check, and

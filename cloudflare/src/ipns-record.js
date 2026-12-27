@@ -84,6 +84,25 @@ export function parseRecordData(bytes) {
   return out;
 }
 
+// POST bodies carry standard base64; grant metadata carries
+// base64url. Accept both, padded or not, and normalize stored
+// records to standard base64. (atob alone rejects - and _.)
+export function decodeRecordBase64(record) {
+  if (typeof record !== "string" ||
+      !/^[A-Za-z0-9+/_-]*={0,2}$/.test(record.trim()))
+    return null;
+  const clean = record.trim().replace(/=+$/, "");
+  if (!clean || clean.length % 4 === 1) return null;
+  try {
+    const binary = atob(clean.replace(/-/g, "+")
+      .replace(/_/g, "/") +
+      "=".repeat((4 - clean.length % 4) % 4));
+    const bytes = Uint8Array.from(binary,
+      c => c.charCodeAt(0));
+    return { bytes, normalized: btoa(binary) };
+  } catch { return null; }
+}
+
 export async function verifyIpnsRecord(name, envelope) {
   const publicKey = publicKeyFromIpnsName(name);
   if (!publicKey) return { error: "bad ipns name" };

@@ -29,18 +29,25 @@
   }
   const fail = (code, msg) => { throw new AnchorError(code, msg); };
 
-  function b64u(bytes) {
+  function b64(bytes) {
     let s = "";
     for (let i = 0; i < bytes.length; i += 0x8000)
       s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_")
+    return btoa(s);
+  }
+  function b64u(bytes) {
+    return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_")
       .replace(/=+$/, "");
   }
   function unb64u(s) {
-    if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s))
-      fail("bad_encoding", "invalid base64url");
-    const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") +
-      "=".repeat((4 - s.length % 4) % 4));
+    // Records travel as standard base64 in POST bodies and
+    // base64url in grant metadata. Accept both, padded or not.
+    if (typeof s !== "string" ||
+        !/^[A-Za-z0-9+/_-]*={0,2}$/.test(s))
+      fail("bad_encoding", "invalid base64 record");
+    const clean = s.replace(/=+$/, "");
+    const b = atob(clean.replace(/-/g, "+").replace(/_/g, "/") +
+      "=".repeat((4 - clean.length % 4) % 4));
     return Uint8Array.from(b, c => c.charCodeAt(0));
   }
 
@@ -327,7 +334,7 @@
       validity, validityUntil: Math.floor(validUntilMs / 1000) };
   }
 
-  return { AnchorError, b64u, unb64u, nameFromPub, pubFromName,
+  return { AnchorError, b64, b64u, unb64u, nameFromPub, pubFromName,
     seedFromItemBytes, pubFromSeed, signAnchorRecord,
     verifyAnchorRecord };
 });

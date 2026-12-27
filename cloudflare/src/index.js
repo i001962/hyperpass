@@ -8,7 +8,8 @@ import { DEVICE_SCOPES, appKeyRecordError,
   authorizeAppKeyWrite } from "./app-key-write.js";
 import { validateHandoffRequest, validateHandoffResult }
   from "./app-key-handoff.js";
-import { verifyIpnsRecord, pushToRouting } from "./ipns-record.js";
+import { verifyIpnsRecord, pushToRouting, decodeRecordBase64 }
+  from "./ipns-record.js";
 import { relayIpnsPush, relayIpnsKeys } from "./ipns-host.js";
 
 const MAX_BODY = 262144;
@@ -767,15 +768,16 @@ export default {
         const { name, record } = await readJson(request);
         if (typeof name !== "string" || typeof record !== "string" || record.length > 8192)
           return json(400, { error: "name and record required" });
-        let envelope;
-        try {
-          envelope = Uint8Array.from(atob(record), (c) => c.charCodeAt(0));
-        } catch { return json(400, { error: "record must be base64" }); }
+        const decoded = decodeRecordBase64(record);
+        if (!decoded)
+          return json(400, { error: "record must be base64" });
+        const envelope = decoded.bytes;
         const verified = await verifyIpnsRecord(name, envelope);
         if (verified.error) return json(400, { error: verified.error });
         const stored = await env.BUNDLES.getByName("ipns:" + name).ipnsPut({
           value: verified.value, sequence: verified.sequence,
-          validity: verified.validity, record,
+          validity: verified.validity,
+          record: decoded.normalized,
         });
         if (stored.status !== 200) return json(stored.status, stored);
         await env.BUNDLES.getByName("ipns:index").ipnsIndexAdd(name);

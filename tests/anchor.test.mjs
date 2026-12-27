@@ -139,7 +139,7 @@ await throws("anchor grant swapped target refused",
 // Renew: superseding record sequence + 1, longer validity.
 const renewed = await Anchor.signAnchorRecord({ seed: mainSeed,
   targetName: delegateName, sequence: 8,
-  validityUntil: now + 60 * 86400, now });
+  validityUntil: now + 53 * 86400, now: now + 23 * 86400 });
 Consent.noteAnchorRecord(core, del.signer.id,
   { sequence: renewed.sequence,
     validityUntil: renewed.validityUntil });
@@ -149,14 +149,15 @@ check("renew supersedes sequence + validity",
     { at: now + 31 * 86400 })).sequence === 8);
 const ren = await Consent.renewDelegation(core, {
   issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
-  signerId: del.signer.id, until: now + 60 * 86400, now });
+  signerId: del.signer.id, until: now + 53 * 86400,
+  now: now + 23 * 86400 });
 const liveRenewed = await Consent.verifyDelegateGrant(grant,
   { can: "publish", at: now + 31 * 86400, ucan: ren.ucan,
     anchor: { ...anchor, sequence: 8,
-      validityUntil: now + 60 * 86400,
+      validityUntil: now + 53 * 86400,
       record: Anchor.b64u(renewed.record) } });
 check("renewed grant + fresh anchor verify past old expiry",
-  liveRenewed.until === now + 60 * 86400 && liveRenewed.renewed);
+  liveRenewed.until === now + 53 * 86400 && liveRenewed.renewed);
 
 // Revoke: core revoked + two-minute superseding record.
 const revokeRec = await Anchor.signAnchorRecord({ seed: mainSeed,

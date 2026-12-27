@@ -7147,48 +7147,158 @@ async function importPakoText(env, expectedCustody) {
 }
 
 
-// Anchor renew/revoke: sign a superseding pointer record with
-// the sealed main item and post it to the generic record
-// adapter (sequence must increase there). Revoke points the
-// name at the same delegate with a two-minute validity, so
-// resolution dies almost immediately; renew extends validity
-// to the new grant expiry (90-day record cap). Returns a plain
-// note; failure never claims the pointer moved.
-async function anchorResign(signer, validityUntil) {
+// Anchor renew/revoke: fetch the current pointer first, then
+// sign exactly current/local sequence + 1. Never guess a jump.
+// Online revoke is the default. Offline revoke queues intent in
+// core; reconnect executes it after fetching the current anchor.
+function delegationSource(signer) {
+  return signer.source_label ||
+    (signer.label && signer.label !== signer.app
+      ? signer.label : null) ||
+    ("Key …" + String(signer.did || signer.id).slice(-6));
+}
+function isOfflineError(e) {
+  return !navigator.onLine || e instanceof TypeError ||
+    /failed to fetch|network|load failed|offline/i
+      .test(String(e && e.message || e));
+}
+async function fetchCurrentAnchor(name) {
+  const current = await relay("/api/ipns-record/" +
+    encodeURIComponent(name));
+  if (!current || typeof current !== "object" ||
+      !Number.isSafeInteger(Number(current.sequence)) ||
+      Number(current.sequence) < 0)
+    throw new Error("current pointer check failed");
+  return { ...current, sequence: Number(current.sequence) };
+}
+async function anchorResign(signer, validityUntil, opts = {}) {
   const a = signer.anchor;
   const item = (appKeyOpened.items || []).find(
     i => !i.tombstone && i.id === a.item_id);
   if (!item)
-    return "The sealed main key is not in your app keys, so the " +
+    return { ok: false, missing: true, note:
+      "The sealed main key is not in your app keys, so the " +
       "name still points at their key until " +
-      new Date(a.validity_until * 1000).toLocaleDateString() + ".";
+      new Date(a.validity_until * 1000).toLocaleDateString() + "." };
   let seed = null;
   try {
     seed = await Anchor.seedFromItemBytes(appKeyItemBytes(item));
-    const signed = await Anchor.signAnchorRecord({ seed,
-      targetName: a.target_name, sequence: a.sequence + 1,
-      validityUntil });
-    if (signed.name !== a.name)
-      return "The sealed main key no longer matches the name, " +
-        "so the pointer was not changed.";
-    await relay("/api/ipns-record", { method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: signed.name,
-        record: Anchor.b64u(signed.record) }) });
-    Consent.noteAnchorRecord(appKeyOpened.core, signer.id,
-      { sequence: signed.sequence,
-        validityUntil: signed.validityUntil });
-    return "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let current;
+      try { current = await fetchCurrentAnchor(a.name); }
+      catch (e) {
+        return { ok: false, offline: isOfflineError(e), note:
+          "Connect to finish. Hyperpass checks the current " +
+          "pointer before signing, so it never guesses the " +
+          "next sequence." };
+      }
+      if (opts.revoke && current.published &&
+          current.value !== "/ipns/" + a.target_name)
+        return { ok: true, superseded: true,
+          sequence: current.sequence, note:
+          "Your main name already points at a different key." };
+      const sequence = Math.max(a.sequence,
+        current.sequence || 0) + 1;
+      const signed = await Anchor.signAnchorRecord({ seed,
+        targetName: a.target_name, sequence, validityUntil });
+      if (signed.name !== a.name)
+        return { ok: false, note:
+          "The sealed main key no longer matches the name, " +
+          "so the pointer was not changed." };
+      try {
+        await relay("/api/ipns-record", { method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: signed.name,
+            record: Anchor.b64(signed.record) }) });
+      } catch (e) {
+        if (/sequence/i.test(String(e.message || e)) &&
+            attempt === 0) continue;
+        return { ok: false, offline: isOfflineError(e), note:
+          "The pointer record could not be updated (" +
+          String(e.message || e).slice(0, 120) +
+          "); the name still points at their key until " +
+          new Date(a.validity_until * 1000)
+            .toLocaleDateString() + "." };
+      }
+      Consent.noteAnchorRecord(appKeyOpened.core, signer.id,
+        { sequence: signed.sequence,
+          validityUntil: signed.validityUntil });
+      return { ok: true, sequence: signed.sequence, note: "" };
+    }
+    return { ok: false, note:
+      "The pointer changed while revoking. Connect and try again." };
   } catch (e) {
-    return "The pointer record could not be updated (" +
+    return { ok: false, offline: isOfflineError(e), note:
+      "The pointer record could not be updated (" +
       String(e.message || e).slice(0, 120) +
       "); the name still points at their key until " +
-      new Date(a.validity_until * 1000).toLocaleDateString() + ".";
+      new Date(a.validity_until * 1000).toLocaleDateString() + "." };
   } finally { if (seed) seed.fill(0); }
 }
+async function resealDelegations() {
+  appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
+  appKeyStoreEnvelope();
+}
+async function executeRevokeDelegation(signer) {
+  const source = delegationSource(signer);
+  const now = Math.floor(Date.now() / 1000);
+  let anchorResult = { ok: true, note: "" };
+  if (signer.anchor)
+    anchorResult = await anchorResign(signer, now + 120,
+      { revoke: true });
+  if (signer.anchor && !anchorResult.ok &&
+      !anchorResult.missing) {
+    await Consent.queueRevokeDelegation(
+      appKeyOpened.core, signer.id, now);
+    await resealDelegations();
+    return { queued: true, source, note:
+      "Revoke queued for " + source + ". Connect to revoke " +
+      "now; it finishes automatically when you reconnect " +
+      "with app keys open. Until then, access ends " +
+      new Date(Math.min(signer.expires || Infinity,
+        signer.anchor.validity_until) * 1000)
+        .toLocaleDateString() + " at the latest." };
+  }
+  await Consent.revokeDelegation(appKeyOpened.core, signer.id);
+  await resealDelegations();
+  return { queued: false, source, note:
+    "Revoked " + source + ". Future use is stopped; copies " +
+    "already released cannot be recalled." +
+    (signer.anchor && anchorResult.ok &&
+      !anchorResult.superseded
+      ? " Your main name stops pointing at this key " +
+        "within minutes."
+      : anchorResult.note ? " " + anchorResult.note : "") };
+}
+let queuedRevokeRunning = false;
+async function processQueuedRevokes() {
+  if (queuedRevokeRunning || !appKeyOpened ||
+      !navigator.onLine) return [];
+  const queued = (appKeyOpened.core.signers || [])
+    .filter(s => s.app && s.revoke_queued_at && !s.revoked);
+  if (!queued.length) return [];
+  queuedRevokeRunning = true;
+  const done = [];
+  try {
+    for (const signer of queued) {
+      const result = await executeRevokeDelegation(signer);
+      if (!result.queued) done.push(result);
+    }
+  } finally { queuedRevokeRunning = false; }
+  return done;
+}
+window.addEventListener("online", async () => {
+  if (!appKeyOpened) return;
+  const done = await processQueuedRevokes();
+  if (done.length && $("delegationList")) {
+    renderDelegations();
+    const note = $("delegationNote") || $("pakoNote");
+    if (note) note.textContent = done.map(x => x.note).join(" ");
+  }
+});
 // Scoped delegations in the app-key bundle: list, revoke, renew.
 // Passkey step-up opens the envelope; records + receipts reseal.
-async function renderDelegations() {
+function renderDelegations() {
   const box = $("delegationList"),
     note = $("delegationNote") || $("pakoNote");
   box.innerHTML = "";
@@ -7203,12 +7313,19 @@ async function renderDelegations() {
   }
   const now = Math.floor(Date.now() / 1000);
   const active = signers.filter(s => !s.revoked &&
+    !s.revoke_queued_at &&
     (!s.expires || s.expires > now)).length;
+  const queuedCount = signers.filter(s =>
+    s.revoke_queued_at && !s.revoked).length;
   note.textContent = "Scoped app access: " + active + " active" +
-    (signers.length - active
-      ? ", " + (signers.length - active) + " expired or revoked"
-      : "") + ". Each device or contributor is separate; " +
-    "revoking one does not revoke the others.";
+    (queuedCount ? ", " + queuedCount + " revoke queued" : "") +
+    (signers.length - active - queuedCount
+      ? ", " + (signers.length - active - queuedCount) +
+        " expired or revoked" : "") +
+    ". Each device or contributor is separate; revoking one " +
+    "does not revoke the others." +
+    (queuedCount && !navigator.onLine
+      ? " Connect to revoke now." : "");
   const dateWords = ts => new Date(ts * 1000)
     .toLocaleDateString(undefined,
       { month: "short", day: "numeric", year: "numeric" });
@@ -7218,7 +7335,6 @@ async function renderDelegations() {
       lastApp = signer.app;
       const head = document.createElement("p");
       const count = signers.filter(x => x.app === signer.app).length;
-      head.innerHTML = "";
       const strong = document.createElement("b");
       strong.textContent = signer.app;
       head.append(strong, document.createTextNode(
@@ -7233,13 +7349,12 @@ async function renderDelegations() {
       signer.anchor.validity_until <= now;
     const renewBy = Math.min(signer.expires || Infinity,
       signer.anchor ? signer.anchor.validity_until : Infinity);
+    const queued = !!signer.revoke_queued_at && !signer.revoked;
     const state = signer.revoked ? "Revoked"
+      : queued ? "Revoke queued"
       : expired || pointerExpired ? "Expired"
       : renewBy - now <= 7 * 86400 ? "Ends soon" : "Active";
-    const source = signer.source_label ||
-      (signer.label && signer.label !== signer.app
-        ? signer.label : null) ||
-      ("Key …" + String(signer.did || signer.id).slice(-6));
+    const source = delegationSource(signer);
     text.textContent = source + ": " +
       (signer.scope || []).map(delegateScopeWords).join(", ") +
       " · " + state +
@@ -7253,74 +7368,127 @@ async function renderDelegations() {
             dateWords(signer.anchor.validity_until) +
             "; renew to point it again"
           : " · your main name points at this replaceable " +
-            "key until " +
-            dateWords(signer.anchor.validity_until)
-        : "");
+            "key until " + dateWords(signer.anchor.validity_until)
+        : "") +
+      (queued
+        ? " · Connect to revoke now; queued revoke finishes " +
+          "after reconnect" : "");
     row.appendChild(text);
     if (!signer.revoked) {
       const revoke = document.createElement("button");
       revoke.className = "secondary";
-      revoke.textContent = "Revoke " + source;
+      revoke.textContent = queued
+        ? navigator.onLine ? "Revoke now"
+          : "Connect to revoke now"
+        : signer.anchor && !navigator.onLine
+          ? "Connect to revoke now" : "Revoke " + source;
       revoke.onclick = async () => {
-        if (revoke.dataset.confirm !== "1") {
+        if (queued && !navigator.onLine) {
+          note.textContent = "You're offline. Connect to " +
+            "revoke " + source + " now. The queued revoke " +
+            "finishes automatically after reconnect with " +
+            "app keys open.";
+          return;
+        }
+        if (!queued && revoke.dataset.confirm !== "1") {
           revoke.dataset.confirm = "1";
-          revoke.textContent = "Confirm revoke " + source;
-          note.textContent = "Revoking stops future use by " +
-            source + " only. Other devices or contributors " +
-            "keep their access. Tap Confirm revoke to finish.";
+          revoke.textContent = signer.anchor &&
+            !navigator.onLine
+            ? "Queue revoke " + source
+            : "Confirm revoke " + source;
+          note.textContent = signer.anchor &&
+            !navigator.onLine
+            ? "You're offline, so the pointer cannot move " +
+              "yet. Queue the revoke and it finishes after " +
+              "reconnect. Connect to revoke now."
+            : "Revoking stops future use by " + source +
+              " only. Other devices or contributors keep " +
+              "their access. Tap Confirm revoke to finish.";
           return;
         }
         try {
-          const anchorNote = signer.anchor
-            ? await anchorResign(signer, now + 120) : "";
-          await Consent.revokeDelegation(appKeyOpened.core, signer.id);
-          appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
-          appKeyStoreEnvelope();
+          revoke.disabled = true;
+          const result = await executeRevokeDelegation(signer);
           renderDelegations();
-          note.textContent = "Revoked " + source +
-            ". Future use is stopped; copies already released " +
-            "cannot be recalled." +
-            (signer.anchor && !anchorNote
-              ? " Your main name stops pointing at this key " +
-                "within minutes."
-              : anchorNote ? " " + anchorNote : "");
+          note.textContent = result.note;
         } catch (e) { note.textContent = e.message; }
       };
       row.appendChild(revoke);
-      for (const days of [7, 30]) {
-        const renew = document.createElement("button");
-        renew.className = "secondary";
-        renew.textContent = "Renew " + days + " days";
-        renew.onclick = async () => {
-          try {
-            const at = Math.floor(Date.now() / 1000);
-            // Extend from the current end, never shorten a
-            // longer grant by choosing a shorter renew option.
-            const until = Math.max(at, signer.expires || at) +
-              days * 86400;
-            await Consent.renewDelegation(appKeyOpened.core, {
-              issuerPrivPkcs8: appKeyOpened.adminPriv,
-              issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
-              signerId: signer.id, until });
-            const pointerUntil = Math.min(until,
-              at + 90 * 86400);
-            const anchorNote = signer.anchor
-              ? await anchorResign(signer, pointerUntil) : "";
-            appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened, {});
-            appKeyStoreEnvelope();
-            renderDelegations();
-            note.textContent = "Renewed " + source + " for " +
-              days + " more days, until " + dateWords(until) + "." +
-              (signer.anchor && !anchorNote
-                ? " Your main name keeps pointing at this key " +
-                  "until " + dateWords(pointerUntil) +
-                  (pointerUntil < until
-                    ? "; renew the pointer again before then."
-                    : ".")
-                : anchorNote ? " " + anchorNote : "");
-          } catch (e) { note.textContent = e.message; }
-        };
-        row.appendChild(renew);
+      if (!queued) {
+        const renewOptions = [7, 30].filter(days =>
+          Math.max(now, signer.expires || now) + days * 86400 <=
+            now + MAX_DELEGATE_SECONDS);
+        for (const days of renewOptions) {
+          const renew = document.createElement("button");
+          renew.className = "secondary";
+          renew.textContent = "Renew " + days + " days";
+          renew.onclick = async () => {
+            try {
+              const at = Math.floor(Date.now() / 1000);
+              const until = Math.max(at, signer.expires || at) +
+                days * 86400;
+              if (until > at + MAX_DELEGATE_SECONDS) {
+                note.textContent = "Access already runs close " +
+                  "to the 30-day limit. Renew closer to expiry.";
+                return;
+              }
+              // Grant expiry and pointer validity move together
+              // or not at all. Snapshot core; if either side
+              // fails after the pointer moved, sign it back to
+              // the old validity and restore the old grant.
+              const coreBefore = JSON.parse(JSON.stringify(
+                appKeyOpened.core));
+              let anchorResult = { ok: true, note: "" };
+              try {
+                if (signer.anchor) {
+                  anchorResult = await anchorResign(signer, until);
+                  if (!anchorResult.ok && !anchorResult.missing) {
+                    appKeyOpened.core = coreBefore;
+                    note.textContent = "Connect to renew now. " +
+                      "Nothing changed; grant and pointer still " +
+                      "end " + dateWords(signer.expires) + ".";
+                    return;
+                  }
+                }
+                await Consent.renewDelegation(appKeyOpened.core, {
+                  issuerPrivPkcs8: appKeyOpened.adminPriv,
+                  issuerPub: Pako.unb64u(appKeyEnv.admin_pub),
+                  signerId: signer.id, until });
+                await resealDelegations();
+              } catch (e) {
+                appKeyOpened.core = coreBefore;
+                if (signer.anchor && anchorResult.ok &&
+                    !anchorResult.missing) {
+                  const restored = appKeyOpened.core.signers
+                    .find(x => x.id === signer.id);
+                  await anchorResign(restored,
+                    signer.anchor.validity_until).catch(() => null);
+                  appKeyOpened.core = coreBefore;
+                }
+                throw new Error("Renewal did not finish, so " +
+                  "grant and pointer still end " +
+                  dateWords(signer.expires) + ". " +
+                  String(e.message || e));
+              }
+              renderDelegations();
+              note.textContent = "Renewed " + source + " for " +
+                days + " more days, until " + dateWords(until) +
+                "." + (signer.anchor && anchorResult.ok
+                  ? " Your main name keeps pointing at this key " +
+                    "until " + dateWords(until) + "."
+                  : anchorResult.note
+                    ? " " + anchorResult.note : "");
+            } catch (e) { note.textContent = e.message; }
+          };
+          row.appendChild(renew);
+        }
+        if (!renewOptions.length && !expired) {
+          const renewNote = document.createElement("p");
+          renewNote.textContent = "Renewal opens closer to " +
+            "expiry; access never runs more than 30 days " +
+            "without your approval.";
+          row.appendChild(renewNote);
+        }
       }
     }
     box.appendChild(row);
@@ -7335,7 +7503,10 @@ $("settingsDelegations").onclick = async () => {
     }
     note.textContent = "Confirm with your passkey to open app keys…";
     await appKeyOpenEnvelope();
+    const done = await processQueuedRevokes();
     renderDelegations();
+    if (done.length) note.textContent =
+      done.map(x => x.note).join(" ");
   } catch (e) { note.textContent = e.message; }
 };
 $("settingsSavePako").onclick = async () => {
@@ -7848,22 +8019,27 @@ function isScopedReq() {
     (adoptReq.kind === "setup" &&
       (adoptReq.mode === "delegate" || adoptReq.mode === "anchor")));
 }
+const MAX_DELEGATE_SECONDS = 30 * 86400;
 function delegateGrant() {
   const asked = adoptReq.scopes || [];
   const scopes = (adoptReq.grantScopes || asked)
     .filter(x => asked.includes(x));
+  const now = Math.floor(Date.now() / 1000);
   const until = Math.min(adoptReq.grantUntil || adoptReq.until,
-    adoptReq.until);
+    adoptReq.until, now + MAX_DELEGATE_SECONDS);
   return { scopes, until };
 }
 function delegateDurationOptions() {
   const now = Math.floor(Date.now() / 1000);
+  const cap = Math.min(adoptReq.until,
+    now + MAX_DELEGATE_SECONDS);
   const opts = [1, 7, 30].map(d => ({ days: d,
     until: now + d * 86400, label: d === 1 ? "1 day" : d + " days" }))
-    .filter(o => o.until <= adoptReq.until + 3600);
-  if (!opts.some(o => Math.abs(o.until - adoptReq.until) < 3600))
-    opts.push({ days: 0, until: adoptReq.until,
-      label: "Until " + new Date(adoptReq.until * 1000)
+    .filter(o => o.until <= cap + 3600);
+  if (cap > now &&
+      !opts.some(o => Math.abs(o.until - cap) < 3600))
+    opts.push({ days: 0, until: cap,
+      label: "Until " + new Date(cap * 1000)
         .toLocaleDateString() + " (as requested)" });
   return opts;
 }
@@ -7902,14 +8078,19 @@ async function appKeyApprove() {
         // Never sign a sequence the stored record already used:
         // a replayed sequence cannot supersede the live pointer.
         let sequence = adoptReq.sequence;
+        let stored;
         try {
-          const stored = await relay("/api/ipns-record/" + mainName);
-          if (stored && stored.published &&
-              Number(stored.sequence) >= sequence)
-            sequence = Number(stored.sequence) + 1;
-        } catch (e) {}
+          stored = await relay("/api/ipns-record/" + mainName);
+        } catch (e) {
+          throw new Error("Connect to finish. Hyperpass checks " +
+            "the current pointer before signing, so it never " +
+            "guesses the next sequence.");
+        }
+        if (stored && stored.published &&
+            Number(stored.sequence) >= sequence)
+          sequence = Number(stored.sequence) + 1;
         const validityUntil = Math.min(grant.until,
-          now + 90 * 86400);
+          now + MAX_DELEGATE_SECONDS);
         const signed = await Anchor.signAnchorRecord({ seed,
           targetPub, targetName: adoptReq.targetName,
           sequence, validityUntil, now });
@@ -8469,7 +8650,8 @@ function renderAdopt() {
             "your main name. "
           : "") +
         "It does not get your full key, and this is not a " +
-        "permanent copy. " + (adoptReq.wallet
+        "permanent copy. Access ends within 30 days; renewal " +
+        "needs your approval. " + (adoptReq.wallet
           ? "It ends on the date you choose."
           : "You can revoke or renew this in Settings, " +
             "Permissions; revoking stops future use.")
@@ -8689,8 +8871,8 @@ function renderAdopt() {
     durFs.appendChild(durLegend);
     const options = delegateDurationOptions();
     if (!adoptReq.grantUntil)
-      adoptReq.grantUntil = (options.filter(o => o.days)
-        .pop() || options[0]).until;
+      adoptReq.grantUntil = (options.find(o => o.days === 7) ||
+        options.filter(o => o.days).pop() || options[0]).until;
     options.forEach(o => {
       const label = document.createElement("label");
       label.className = "choice";

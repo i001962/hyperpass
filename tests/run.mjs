@@ -7,7 +7,8 @@ import { chromium } from "playwright-core";
 import crypto from "node:crypto";
 import { validateHandoffRequest, validateHandoffResult }
   from "../cloudflare/src/app-key-handoff.js";
-import { verifyIpnsRecord } from "../cloudflare/src/ipns-record.js";
+import { verifyIpnsRecord, decodeRecordBase64 }
+  from "../cloudflare/src/ipns-record.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -70,10 +71,12 @@ const server = http.createServer((req, res) => {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", async () => {
       const body = JSON.parse(b || "{}");
-      const record = Buffer.from(String(body.record || ""),
-        "base64url");
-      const verified = await verifyIpnsRecord(body.name,
-        new Uint8Array(record));
+      const decoded = decodeRecordBase64(
+        String(body.record || ""));
+      state.lastIpnsRecord = String(body.record || "");
+      const verified = decoded
+        ? await verifyIpnsRecord(body.name, decoded.bytes)
+        : { error: "record must be base64" };
       state.ipnsRecords = state.ipnsRecords || {};
       const old = state.ipnsRecords[body.name];
       if (verified.error || (old &&
@@ -4306,11 +4309,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     renderAdopt();
     const boxes = [...document.querySelectorAll(".delegateScope")];
     const durs = [...document.querySelectorAll(".delegateDuration")];
+    const defaultUntil = adoptReq.grantUntil;
     boxes.find(b => b.value === "thing/write").click();
     const seven = durs[1];
     seven.click();
     return { scopes: boxes.map(b => b.value + ":" + b.checked),
-      durations: durs.length,
+      durations: durs.length, defaultUntil,
       grant: delegateGrant(),
       body: document.getElementById("adoptBody").textContent };
   });
@@ -4318,6 +4322,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     grantUi.durations >= 3 &&
     grantUi.grant.scopes.join() === "thing/read" &&
     grantUi.grant.until < Math.floor(Date.now() / 1000) + 8 * 86400 &&
+    grantUi.defaultUntil < Math.floor(Date.now() / 1000) + 8 * 86400 &&
+    /ends within 30 days/.test(grantUi.body) &&
     /not a permanent copy/.test(grantUi.body),
     JSON.stringify(grantUi));
   await pA.waitForTimeout(900);
@@ -4550,7 +4556,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     anchorProof.meta.scopes.join() === "publish" &&
     anchorProof.meta.sourceLabel === "Test device" &&
     anchorProof.sourceLabel === "Test device" &&
-    anchorProof.status === "active" && anchorProof.aggOk &&
+    anchorProof.status === "expiring" && anchorProof.aggOk &&
+    anchorProof.meta.until <
+      Math.floor(Date.now() / 1000) + 8 * 86400 &&
     anchorProof.anchor.targetName === anchorProof.recTarget,
     JSON.stringify(anchorProof.meta));
   // Caller publishes the record; adapter stores sequence 7.
@@ -4601,11 +4609,25 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     renderDelegations();
   }, anchorProof.meta);
   await pS.waitForFunction(() =>
-    /Test device: Publish · Active/.test(
+    /Test device: Publish · Ends soon/.test(
       document.getElementById("delegationList").textContent) &&
     /main name points at this replaceable key until/.test(
       document.getElementById("delegationList").textContent),
     null, { timeout: 15000 });
+  // Another device advanced the pointer to sequence 20.
+  // Renew must fetch current and sign 21, never local 7 + 1
+  // and never a guessed jump.
+  await pS.evaluate(async anchor => {
+    const signed = await Anchor.signAnchorRecord({
+      seed: new Uint8Array(32).fill(3),
+      targetName: anchor.anchor.targetName, sequence: 20,
+      validityUntil: anchor.until });
+    const r = await fetch("/api/ipns-record", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: signed.name,
+        record: Anchor.b64u(signed.record) }) });
+    if (!r.ok) throw new Error("external sequence publish failed");
+  }, anchorProof.meta);
   await pS.evaluate(() => {
     [...document.querySelectorAll("#delegationList button")]
       .find(b => b.textContent === "Renew 7 days").click();
@@ -4616,17 +4638,74 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     null, { timeout: 15000 });
   const afterRenew = await (await fetch(base + "/api/ipns-record/" +
     anchorProof.anchor.name)).json();
-  check("settings renew re-signs anchor sequence + 1",
-    afterRenew.published && afterRenew.sequence === 8,
+  const renewCore = await pS.evaluate(() => {
+    const signer = appKeyOpened.core.signers[0];
+    return { expires: signer.expires,
+      validityUntil: signer.anchor.validity_until,
+      sequence: signer.anchor.sequence }; });
+  check("settings renew fetches current sequence, signs + 1",
+    afterRenew.published && afterRenew.sequence === 21,
     JSON.stringify(afterRenew));
+  check("renew posts standard base64, grant/pointer expiry match",
+    /^[A-Za-z0-9+/]+={0,2}$/.test(state.lastIpnsRecord) &&
+    !/[-_]/.test(state.lastIpnsRecord) &&
+    renewCore.expires === renewCore.validityUntil &&
+    Math.abs(Date.parse(afterRenew.validity) / 1000 -
+      renewCore.expires) < 2 && renewCore.sequence === 21,
+    JSON.stringify({ renewCore,
+      record: state.lastIpnsRecord.slice(0, 24) }));
+  // Offline revoke queues intent with plain connect copy and
+  // does not move the pointer or guess a sequence.
+  await ctxA.setOffline(true);
+  await pS.evaluate(() => renderDelegations());
+  const offlineUi = await pS.evaluate(() => ({
+    buttons: [...document.querySelectorAll(
+      "#delegationList button")].map(b => b.textContent),
+    text: document.getElementById("delegationList").textContent }));
+  check("offline revoke plain connect-to-revoke-now UX",
+    offlineUi.buttons.includes("Connect to revoke now"),
+    JSON.stringify(offlineUi));
   await pS.evaluate(() => {
     [...document.querySelectorAll("#delegationList button")]
-      .find(b => /^Revoke /.test(b.textContent)).click();
+      .find(b => b.textContent === "Connect to revoke now")
+      .click();
   });
   await pS.evaluate(() => {
     [...document.querySelectorAll("#delegationList button")]
-      .find(b => /^Confirm revoke /.test(b.textContent)).click();
+      .find(b => /^Queue revoke /.test(b.textContent)).click();
   });
+  await pS.waitForFunction(() =>
+    /Revoke queued/.test(
+      document.getElementById("delegationNote").textContent) &&
+    /Connect to revoke now/.test(
+      document.getElementById("delegationList").textContent),
+    null, { timeout: 15000 });
+  const queuedState = await pS.evaluate(() => ({
+    queued: !!appKeyOpened.core.signers[0].revoke_queued_at,
+    revoked: !!appKeyOpened.core.signers[0].revoked,
+    note: document.getElementById("delegationNote").textContent }));
+  const whileQueued = await (await fetch(base + "/api/ipns-record/" +
+    anchorProof.anchor.name)).json();
+  check("offline revoke queued, pointer unmoved",
+    queuedState.queued && !queuedState.revoked &&
+    whileQueued.sequence === 21,
+    JSON.stringify({ queuedState, whileQueued }));
+  await pS.evaluate(() => {
+    document.querySelectorAll(".step").forEach(el =>
+      el.style.display = "none");
+    document.getElementById("stepKeys").style.display = "block";
+    document.getElementById("settingsPermissions").open = true;
+    document.getElementById("delegationList")
+      .scrollIntoView({ block: "center" });
+  });
+  await pS.locator("#settingsPermissions").screenshot({ path:
+    path.join(ROOT, "..", "your_files", "hyperpass-harness",
+      "hyperpass-revoke-queued-offline.png") });
+  // Reconnect executes queued revoke after fetching current:
+  // sequence 22, two-minute validity, core revoked.
+  await ctxA.setOffline(false);
+  await pS.evaluate(() =>
+    window.dispatchEvent(new Event("online")));
   await pS.waitForFunction(() =>
     /stops pointing at this key within minutes/.test(
       document.getElementById("delegationNote").textContent),
@@ -4634,8 +4713,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pS.close();
   const afterRevoke = await (await fetch(base + "/api/ipns-record/" +
     anchorProof.anchor.name)).json();
-  check("settings revoke supersedes anchor, validity minutes",
-    afterRevoke.published && afterRevoke.sequence === 9 &&
+  check("reconnect executes queued revoke at current + 1",
+    afterRevoke.published && afterRevoke.sequence === 22 &&
     Date.parse(afterRevoke.validity) < Date.now() + 10 * 60000,
     JSON.stringify(afterRevoke));
 

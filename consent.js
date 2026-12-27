@@ -22,6 +22,17 @@
     constructor(code, message) { super(message || code); this.code = code; }
   }
   const fail = (code, msg) => { throw new ConsentError(code, msg); };
+  // Short delegate expiry is policy, not a caller preference:
+  // no grant or renewal may end more than 30 days from approval.
+  const MAX_DELEGATE_SECONDS = 30 * 86400;
+  const DEFAULT_DELEGATE_SECONDS = 7 * 86400;
+  function assertDelegateUntil(until, at) {
+    if (!Number.isInteger(until) || until <= at)
+      fail("bad_scope", "until must be a future integer epoch second");
+    if (until > at + MAX_DELEGATE_SECONDS)
+      fail("bad_scope",
+        "delegate access ends within 30 days; renew to extend");
+  }
 
   function b64u(bytes) {
     let s = "";
@@ -210,8 +221,7 @@
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(s => typeof s !== "string" || !s || s.length > 64))
       fail("bad_scope", "scopes required");
-    if (!Number.isInteger(until) || until <= at)
-      fail("bad_scope", "until must be a future integer epoch second");
+    assertDelegateUntil(until, at);
     const kp = await subtle.generateKey({ name: "Ed25519" }, true,
       ["sign", "verify"]);
     const pub = new Uint8Array(await subtle.exportKey("raw", kp.publicKey));
@@ -258,8 +268,7 @@
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(x => typeof x !== "string" || !x || x.length > 64))
       fail("bad_scope", "scopes required");
-    if (!Number.isInteger(until) || until <= at)
-      fail("bad_scope", "until must be a future integer epoch second");
+    assertDelegateUntil(until, at);
     if (!delegatePub || delegatePub.length !== 32)
       fail("bad_grant", "delegate public key must be 32 bytes");
     if (!anchor || typeof anchor.name !== "string" ||
@@ -331,12 +340,31 @@
       return null;
     return new Uint8Array(bytes.slice(8));
   }
+  // Offline revoke intent lives in core with the signer, so it
+  // survives reseal/reopen. It is not revocation yet: execution
+  // still fetches the current anchor and supersedes that record.
+  async function queueRevokeDelegation(core, signerId, now) {
+    const at = now || Math.floor(Date.now() / 1000);
+    const signer = (core.signers || []).find(s => s.id === signerId);
+    if (!signer) fail("revoked", "unknown signer");
+    if (signer.revoked) return { signer, queued: false };
+    if (!signer.revoke_queued_at) {
+      core.signers = core.signers.map(s => s.id === signerId
+        ? { ...s, revoke_queued_at: at } : s);
+      await appendReceipt(core, { kind: "revoke-queued",
+        app: signer.app, signer_id: signerId,
+        scopes: signer.scope || [], until: signer.expires || 0, at });
+    }
+    return { signer: core.signers.find(s => s.id === signerId),
+      queued: true };
+  }
   async function revokeDelegation(core, signerId, now) {
     const at = now || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
     if (!signer) fail("revoked", "unknown signer");
     core.signers = core.signers.map(s => s.id === signerId
-      ? { ...s, revoked: true, revoked_at: at } : s);
+      ? { ...s, revoked: true, revoked_at: at,
+          revoke_queued_at: null } : s);
     core.consents = (core.consents || []).map(c =>
       c.signer_id === signerId && !c.revoked
         ? { ...c, revoked: true, revoked_at: at } : c);
@@ -349,8 +377,7 @@
     const at = now || Math.floor(Date.now() / 1000);
     const signer = (core.signers || []).find(s => s.id === signerId);
     if (!signer || signer.revoked) fail("revoked", "signer revoked or unknown");
-    if (!Number.isInteger(until) || until <= at)
-      fail("bad_scope", "until must be a future integer epoch second");
+    assertDelegateUntil(until, at);
     // Renewal only extends. A short renew choice must never cut
     // a longer live grant short.
     if (signer.expires && until <= signer.expires)
@@ -515,8 +542,8 @@
     const deadline = Number(m.deadline), until = Number(m.until);
     if (!Number.isInteger(deadline) || deadline <= now)
       fail("expired", "grant deadline passed; sign a fresh grant");
-    if (!Number.isInteger(until) || until <= now)
-      fail("expired", "grant until must be in the future");
+    try { assertDelegateUntil(until, now); }
+    catch (e) { fail("expired", e.message); }
     const nonce = String(m.nonce);
     if ((core.consents || []).some(c =>
         c.granted_by === "external-wallet" &&
@@ -658,8 +685,10 @@
       fail("bad_grant", "not a Hyperpass delegated-key attestation");
     if (Number(m.deadline) <= now)
       fail("expired", "attestation deadline passed");
-    if (Number(m.until) <= now || proof.until !== Number(m.until))
-      fail("expired", "delegated key expired");
+    if (Number(m.until) <= now ||
+        Number(m.until) > now + MAX_DELEGATE_SECONDS ||
+        proof.until !== Number(m.until))
+      fail("expired", "delegated key expired or ends after 30 days");
     const pub = ed25519FromDidKey(m.delegatedDid);
     if (proof.delegated.did !== m.delegatedDid ||
         proof.delegated.public_key !== b64u(pub) ||
@@ -833,6 +862,9 @@
         fail("bad_grant", "anchor does not name this delegate key");
       if (!opts.allowExpiredAnchor && anchor.validityUntil <= now)
         fail("expired", "anchor record expired");
+      if (Number.isInteger(grant.until) &&
+          anchor.validityUntil > grant.until && !opts.ucan)
+        fail("bad_grant", "anchor outlives delegate grant");
     }
     // UCAN is the portable capability: audience is the signer,
     // capabilities name resource+scopes, exp is expiry. A renewed
@@ -842,6 +874,9 @@
     const payload = await verifyUcan(token,
       { audience: grant.signerDid, with: resource,
         can: opts.can, at: now });
+    if (!Number.isInteger(payload.iat) ||
+        payload.exp - payload.iat > MAX_DELEGATE_SECONDS + 300)
+      fail("bad_scope", "delegate grant term exceeds 30 days");
     const ucanScopes = (payload.att || [])
       .filter(c => c.with === resource).map(c => c.can);
     if (!ucanScopes.length)
@@ -877,27 +912,81 @@
   // One signed action under a grant: the signer signs a canonical
   // struct naming capability, resource, and a digest of whatever
   // the app is about to honor (content hash, CID, request hash).
-  // The app owns digest meaning; core binds it to the grant.
+  // The app owns digest meaning; core binds it to the grant and
+  // refuses loose digests/nonces that make replay checks mushy.
+  const ACTION_DIGEST_RE = /^[A-Za-z0-9][A-Za-z0-9._~:/+=-]{7,255}$/;
+  const ACTION_NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+  function assertActionDigest(digest) {
+    if (typeof digest !== "string" || !ACTION_DIGEST_RE.test(digest))
+      fail("bad_proof",
+        "action digest must be 8-256 URL-safe digest characters");
+    return digest;
+  }
+  function delegateActionKey(action) {
+    if (!action || typeof action !== "object")
+      fail("bad_grant", "delegate action required");
+    return [action.signerDid, action.can, action.resource,
+      action.digest, action.nonce].join("|");
+  }
+  // Replay guard for apps/gateways. Default memory store is for
+  // one process; pass {store:{has,add}} (sync or async) backed by
+  // the app database for durable replay protection. The key binds
+  // signer + capability + resource + digest + nonce.
+  function createDelegateReplayGuard(opts = {}) {
+    const ttlSec = opts.ttlSec == null ? 3600 : opts.ttlSec;
+    const maxEntries = opts.maxEntries == null ? 10000
+      : opts.maxEntries;
+    if (!Number.isInteger(ttlSec) || ttlSec < 60 || ttlSec > 86400 ||
+        !Number.isInteger(maxEntries) || maxEntries < 1)
+      fail("bad_grant", "bad replay guard bounds");
+    const memory = new Map();
+    const store = opts.store || {
+      has: key => memory.has(key),
+      add: (key, expiresAt) => memory.set(key, expiresAt) };
+    return {
+      async checkAndRemember(action, at) {
+        const now = at || Math.floor(Date.now() / 1000);
+        if (!opts.store) {
+          for (const [key, exp] of memory)
+            if (exp <= now) memory.delete(key);
+          if (memory.size >= maxEntries)
+            fail("replay", "replay guard full; refusing action");
+        }
+        const key = delegateActionKey(action);
+        if (await store.has(key))
+          fail("replay", "delegate action already used");
+        await store.add(key, now + ttlSec);
+        return key;
+      },
+      get size() { return memory.size; } };
+  }
   async function signDelegateAction(seed, { can, resource, digest,
       at, nonce }) {
-    if (!can || !resource || !digest)
-      fail("bad_grant", "action needs can, resource, digest");
+    if (!seed || seed.length !== 32 || !can || !resource)
+      fail("bad_grant", "action needs seed, can, resource, digest");
+    assertActionDigest(digest);
+    const actionAt = at || Math.floor(Date.now() / 1000);
+    if (!Number.isInteger(actionAt) || actionAt < 1)
+      fail("bad_grant", "action time must be epoch seconds");
+    const actionNonce = nonce || b64u(globalThis.crypto
+      .getRandomValues(new Uint8Array(18)));
+    if (!ACTION_NONCE_RE.test(actionNonce))
+      fail("bad_grant", "action nonce must be 16-128 URL-safe chars");
     const pkcs8 = new Uint8Array(48);
     pkcs8.set([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,
       0x65,0x70,0x04,0x22,0x04,0x20]); pkcs8.set(seed, 16);
-    const key = await subtle.importKey("pkcs8", pkcs8,
-      { name: "Ed25519" }, true, ["sign"]);
-    const jwk = await subtle.exportKey("jwk", key);
-    const signerDid = didKeyFromEd25519(unb64u(jwk.x));
-    const action = { v: 1, kind: "hyperpass-delegate-action",
-      signerDid, can, resource, digest: String(digest),
-      at: at || Math.floor(Date.now() / 1000),
-      nonce: nonce || b64u(globalThis.crypto
-        .getRandomValues(new Uint8Array(12))) };
-    const signature = new Uint8Array(await subtle.sign(
-      { name: "Ed25519" }, key, enc.encode(jcs(action))));
-    pkcs8.fill(0);
-    return { ...action, signature: b64u(signature) };
+    try {
+      const key = await subtle.importKey("pkcs8", pkcs8,
+        { name: "Ed25519" }, true, ["sign"]);
+      const jwk = await subtle.exportKey("jwk", key);
+      const signerDid = didKeyFromEd25519(unb64u(jwk.x));
+      const action = { v: 1, kind: "hyperpass-delegate-action",
+        signerDid, can, resource, digest,
+        at: actionAt, nonce: actionNonce };
+      const signature = new Uint8Array(await subtle.sign(
+        { name: "Ed25519" }, key, enc.encode(jcs(action))));
+      return { ...action, signature: b64u(signature) };
+    } finally { pkcs8.fill(0); }
   }
   async function verifyDelegateAction(grant, signed, opts = {}) {
     const now = opts.at || Math.floor(Date.now() / 1000);
@@ -905,25 +994,63 @@
         signed.kind !== "hyperpass-delegate-action" ||
         signed.signerDid !== grant.signerDid)
       fail("bad_grant", "not a delegate action for this grant");
+    assertActionDigest(signed.digest);
+    if (typeof signed.nonce !== "string" ||
+        !ACTION_NONCE_RE.test(signed.nonce))
+      fail("bad_proof", "delegate action nonce is too weak");
+    if (!signed.can || signed.resource !== grant.resource)
+      fail("bad_grant", "delegate action resource mismatch");
     if (opts.can && signed.can !== opts.can)
       fail("revoked", "action capability mismatch");
-    if (opts.digest && signed.digest !== String(opts.digest))
+    // The verifier must name the digest it is about to honor.
+    // allowAnyDigest is an explicit diagnostic escape, never the
+    // default acceptance path.
+    if (!opts.digest && !opts.allowAnyDigest)
+      fail("bad_proof", "expected action digest required");
+    if (opts.digest && signed.digest !== assertActionDigest(
+        String(opts.digest)))
       fail("bad_proof", "action digest mismatch");
     const maxAge = opts.maxAgeSec == null ? 600 : opts.maxAgeSec;
+    const maxFuture = opts.maxFutureSec == null ? 60
+      : opts.maxFutureSec;
+    if (!Number.isInteger(maxAge) || maxAge < 1 || maxAge > 3600 ||
+        !Number.isInteger(maxFuture) || maxFuture < 0 ||
+        maxFuture > 300)
+      fail("bad_grant", "action freshness bounds out of range");
     if (!Number.isInteger(signed.at) ||
-        signed.at > now + 60 || now - signed.at > maxAge)
+        signed.at > now + maxFuture || now - signed.at > maxAge)
       fail("expired", "delegate action stale");
     const verified = await verifyDelegateGrant(grant,
       { ...opts, can: signed.can, resource: signed.resource,
         at: signed.at });
     const { signature, ...action } = signed;
+    if (typeof signature !== "string" || !signature)
+      fail("bad_proof", "delegate action signature missing");
     const key = await subtle.importKey("raw",
       ed25519FromDidKey(grant.signerDid),
       { name: "Ed25519" }, false, ["verify"]);
-    const ok = await subtle.verify({ name: "Ed25519" }, key,
-      unb64u(signature), enc.encode(jcs(action)));
+    let ok = false;
+    try {
+      ok = await subtle.verify({ name: "Ed25519" }, key,
+        unb64u(signature), enc.encode(jcs(action)));
+    } catch (e) { ok = false; }
     if (!ok) fail("bad_proof", "delegate action signature invalid");
-    return { grant: verified, action };
+    let replayKey = null;
+    if (opts.replayGuard)
+      replayKey = await opts.replayGuard.checkAndRemember(
+        action, now);
+    else if (opts.replayStore) {
+      replayKey = delegateActionKey(action);
+      if (await opts.replayStore.has(replayKey))
+        fail("replay", "delegate action already used");
+      await opts.replayStore.add(replayKey, now + 3600);
+    } else if (opts.seenActionKeys) {
+      replayKey = delegateActionKey(action);
+      if (opts.seenActionKeys.has(replayKey))
+        fail("replay", "delegate action already used");
+      opts.seenActionKeys.add(replayKey);
+    }
+    return { grant: verified, action, replayKey };
   }
 
   // ---- open verifier + contributor aggregation ----
@@ -1067,7 +1194,9 @@
         if (action) {
           checkedAction = (await verifyDelegateAction(grant,
             action, { ...opts, can, digest: opts.digest })).action;
-        } else if (opts.requireAction || opts.digest) {
+        } else if (opts.requireAction || opts.digest ||
+            opts.replayGuard || opts.replayStore ||
+            opts.seenActionKeys) {
           fail("bad_proof", "contributor signed action required");
         }
         const dupeKey = grant.signerDid + "|" +
@@ -1154,6 +1283,9 @@
   }
 
   return { ConsentError, jcs, b64u, unb64u,
+    MAX_DELEGATE_SECONDS, DEFAULT_DELEGATE_SECONDS,
+    assertDelegateUntil, queueRevokeDelegation,
+    delegateActionKey, createDelegateReplayGuard,
     didKeyFromEd25519, ed25519FromDidKey,
     caipAccount, hypersnapAccount, resourceUri,
     issueUcan, verifyUcan,

@@ -1,14 +1,14 @@
 {
-  "version": "v2026.12.27-1127",
+  "version": "v2026.12.27-1153",
   "files": {
-    "auth.html": "sha256:20f5c53ade37ece3efbe4abd386427bcc986741b5b8e13e6f52cf58fd15c21ab",
-    "hyperpass.js": "sha256:b1401bce78b275cc25e36e4e28d7b53a972c35861868396a1a7495517bb48dd0",
+    "auth.html": "sha256:9e84c98035e6fdb5d9d2697d4dd0eaf103f2fc9e96405c073bc7bb2791cc2236",
+    "hyperpass.js": "sha256:73841f0608873cf9c2844b73c6a51a1f709abfa40f056af0963d13f790ce85bd",
     "auth-crypto.js": "sha256:d9943feb35ad9888d5b773ca6e5beaeda4274069d93777aa8b28e17c02059dea",
     "hypersnap.js": "sha256:1d7e06dc90b0fb305746a03bab4959033c064a8b7316a17cbedd276baee8f881",
     "pako.js": "sha256:747104327dfbf8204218960ea48394f8d4a97bbca018318d556a8312aad909c0",
-    "app-key.js": "sha256:3aad6c8da6ef59ba6ea2d36e6fe0dc6185cba5ff2595822ff06f6ba1c8c2fbfa",
-    "consent.js": "sha256:13c9456eed7e851302d3d5de151da9aeef18106cbb28dc33c14a1d68712d7bcb",
-    "anchor.js": "sha256:1a99d754c659845b936f5383c9bbb16ba922b38ae66e6cbd7320cd9d8f65e43c"
+    "app-key.js": "sha256:859839d599fcf3c5cbb4845429909a1387cad2370feb101e12ae29754b1cb5ac",
+    "consent.js": "sha256:e4e13233613415b51718518fdc3a1900debf84017c1b9eac1cc0a15f042fb392",
+    "anchor.js": "sha256:62a760238d75812149f9ce0deb139b9c81596fb1f7aedea6808c706b404d2914"
   },
-  "issued": "2026-12-27T19:31:34.120Z"
+  "issued": "2026-12-27T19:53:56.976Z"
 }

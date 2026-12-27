@@ -93,7 +93,7 @@ export function validateHandoffRequest(body, now = Date.now()) {
     if (!Number.isFinite(until) || until <= 0)
       return { error: "delegation needs an expiry" };
     if (until < 1e12) until *= 1000;
-    if (until <= now || until > now + 366 * 86400000)
+    if (until <= now || until > now + 30 * 86400000)
       return { error: "delegation expiry out of range" };
     req.scopes = body.scopes.slice();
     req.until = Math.floor(until / 1000);

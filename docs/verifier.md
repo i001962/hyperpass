@@ -16,12 +16,16 @@ without asking Hyperpass and without holding a root/main key.
   anchor records are portable. A new gateway verifies them with
   `consent.js` + `anchor.js`; it does not need Hyperpass online
   and never receives the main key.
-- **Expiry is the hard stop.** Grant UCAN expiry and anchor
-  record validity both bind. Renewal extends; it never silently
-  shortens a longer grant.
-- **Revocation is explicit.** Settings revoke marks the core
-  signer/consent revoked and, for anchor grants, posts a
-  superseding two-minute pointer record. Offline verifiers that
+- **Expiry is the hard stop.** Default approval is 7 days;
+  grants and renewals end within 30 days. Grant UCAN expiry
+  and anchor record validity both bind. Renewal extends; it
+  never silently shortens a longer grant.
+- **Revocation is explicit and online by default.** Anchor
+  revoke fetches the current pointer and posts max(local,
+  current) + 1 with two-minute validity, then marks core
+  revoked. No guessed sequence jumps. Offline, UI says
+  **Connect to revoke now**; queued intent in core executes
+  on reconnect after fetching current. Offline verifiers that
   need early revocation must check core state, a revoked-id
   list, or the current anchor record; an old grant alone cannot
   prove it was not revoked.
@@ -30,10 +34,10 @@ without asking Hyperpass and without holding a root/main key.
 
 | Piece | Owns | Does not own |
 | --- | --- | --- |
-| `consent.js` | Grant shape, UCAN capability/expiry, signer binding, signed actions, status, contributor aggregation, revocation inputs | Content meaning, routing, replay sequence, acceptance policy |
+| `consent.js` | Grant shape, 30-day expiry, UCAN capability, signer binding, strict digest/nonce actions, replay guard, status, contributor aggregation, revocation inputs | Content meaning, routing, app sequence, quorum policy |
 | `anchor.js` | Main-name pointer record signing/verification, delegate-name binding, record validity | Whether following the pointer authorizes an update |
 | SDK `Hyperpass.*` | Loads both libraries and composes one-call checks | App policy or storage |
-| App/gateway | Digest/content, sequence and replay seen-set, contributor display, quorum policy, publishing/routing records | Main key, custody, passkey |
+| App/gateway | Digest/content meaning, durable replay store, app sequence, contributor display, quorum policy, publishing/routing records | Main key, custody, passkey |
 
 Node/gateway use: require/import `consent.js` and `anchor.js`
 directly (WebCrypto, no dependencies). Browser use: the SDK
@@ -55,10 +59,12 @@ the date by which a human should renew to avoid a gap.
 ## One-call anchor verification
 
 ```js
+const replayGuard = await Hyperpass.createDelegateReplayGuard();
 const checked = await Hyperpass.verifyAnchorDelegate(grant, {
   can: "publish",
   action,                 // optional signed delegate action
-  digest,                 // app-owned content/request digest
+  digest,                 // required with action: expected digest
+  replayGuard,            // or durable replayStore {has, add}
   anchorRecord,           // optional fresher signed record
   requireAnchorRecord: true,
   revokedSignerIds });
@@ -68,8 +74,14 @@ const checked = await Hyperpass.verifyAnchorDelegate(grant, {
 
 This checks all three layers: grant scope + expiry, signed
 anchor record pointing the stable main name at this delegate,
-and the delegate action signature when supplied. The anchor
-alone is never authorization.
+and the delegate action when supplied. Action verification
+requires the expected digest, strict digest/nonce shape, and
+freshness (default 600s, cap 3600s). With a replay guard/store,
+second use fails `replay`; key = signer + capability +
+resource + digest + nonce. Back the store with the app
+database for durable replay protection. The anchor alone is
+never authorization. Quorum and routing policy are later,
+not MVP verifier behavior.
 
 In Node, pass the record verifier explicitly so `consent.js`
 stays dependency-free:
@@ -95,7 +107,8 @@ const source = await Hyperpass.buildContributorSource({
 const result = await Hyperpass.verifyContributorSources(
   [sourceA, sourceB], {
     can: "publish", app: "example-app", item: "main-key",
-    digest,                    // common signed digest, optional
+    digest,                    // common expected digest; required with actions
+    replayGuard,               // optional shared replay guard/store
     requireAction: true,
     requireAnchorRecord: true, // for anchor sources
     revokedSignerIds,
@@ -110,14 +123,16 @@ Rules:
 - Every source verifies independently; one bad source does not
   poison the rest, and rejections carry stable codes
   (`expired`, `revoked`, `bad_proof`, `duplicate`, ...).
-- Duplicate signer + digest + nonce counts once.
+- Duplicate signer + digest + nonce counts once; replay guard
+  refusal is `replay`.
 - Multi-device grants for one FID count toward `minSigners`,
   not toward `minDistinctFids`. Devices are not extra people.
 - `sourceLabel` on the original delegate/anchor request names
   the device/source in Settings, result meta, and the grant.
   It is display data only, never authority.
 - The aggregator/gateway owns quorum policy, content order,
-  sequence, and replay protection beyond action freshness.
+  app sequence, and durable replay storage. Quorum/routing
+  are later policy, not MVP.
 
 ## Multi-device and replacement
 
@@ -125,12 +140,13 @@ Request one grant per device/contributor, each with its own
 delegate key and `sourceLabel` (for example `Laptop`, `Phone`,
 or a contributor name the app supplies). Settings →
 Permissions groups them by app, shows Active / Ends soon /
-Expired / Revoked plus pointer expiry, and renews/revokes each
-separately.
+Expired / Revoke queued / Revoked plus pointer expiry, and
+renews/revokes each separately.
 
-Replacing a delegate: request a fresh anchor grant for the new
-delegate key with the next sequence, publish the superseding
-record, then revoke the old grant. The main name does not
+Replacing a delegate: fetch the current pointer, request a
+fresh anchor grant for the new delegate key at current + 1,
+publish the superseding record, then revoke the old grant.
+Never jump sequence by a guessed offset. The main name does not
 change and the main key is never copied. Replacing a gateway:
 hand it the public grants/sources/records and this verifier
 contract; no re-approval is needed for unexpired grants.
