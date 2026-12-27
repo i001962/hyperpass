@@ -72,7 +72,9 @@ never core):
   "meta": {
     "v": 1,
     "fid": "4294967472",
-    "profile": { "display": "…", "pfp": "…", "url": "…" },
+    "displayName": "…", "name": "…",
+    "profile": { "display": "…", "displayName": "…",
+                 "name": "…", "pfp": "…", "url": "…" },
     "app": "example-app", "item": "thing", "label": "Thing",
     "setup": { "mode": "release", "createdAccount": true,
                "createdItem": true, "existingItem": false },
@@ -84,9 +86,16 @@ never core):
 }
 ```
 
-`setup` appears on setup results only; `profile` is null when
-not cached; signer/scope/until fields appear on delegate
-results. The sealed payload itself is unchanged: item bytes
+`setup` appears on setup results only; signer/scope/until
+fields appear on delegate
+results. `displayName`/`name` (and `profile.display`) carry
+the user's own display name on every path — cold creation,
+existing account, item-exists approve, delegate, and release —
+resolved from the just-chosen profile, the local profile
+cache/choice, or the wallet identity, never from app branding
+or an unconfirmed prefill for an existing account, so an app
+naming its setup from meta needs no local rename fallback.
+The sealed payload itself is unchanged: item bytes
 for release, `{seed, ucan, signerId, signerDid, scopes, until}`
 JSON for delegate. Meta is routing and setup data, not
 authorization: apps verify the sealed payload, UCAN, and proof

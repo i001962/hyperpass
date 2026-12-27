@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "5eaa5dd115393b131643badaf8690516ac9c7a58e7461d9581c666cc6d058b06";
+  let authHash = "a159e3ae109de9466628c0bb67cbb7be05d7123c5a41f2805f67aa8d579a9833";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1070,7 +1070,32 @@
         if (d.type !== "hyperpass-app-key-result" || d.sdkId !== sdkId)
           return;
         if (d.error) settle(null, String(d.error));
-        else if (d.result) settle(d.result, null);
+        else if (d.result) {
+          // Meta contract: displayName and name are the same
+          // value under both spellings, on setup, delegate, and
+          // release alike. Fill whichever spelling an older auth
+          // page omitted so apps naming their setup from meta
+          // never fall back to a default.
+          const m = d.result.meta;
+          if (m && typeof m === "object") {
+            const nm = m.displayName || m.name ||
+              (m.profile && (m.profile.display ||
+                m.profile.displayName || m.profile.name)) || null;
+            if (nm) {
+              m.displayName = m.displayName || nm;
+              m.name = m.name || nm;
+              if (!m.profile) m.profile = { display: nm,
+                displayName: nm, name: nm, pfp: null, url: null };
+              else {
+                m.profile.display = m.profile.display || nm;
+                m.profile.displayName =
+                  m.profile.displayName || nm;
+                m.profile.name = m.profile.name || nm;
+              }
+            }
+          }
+          settle(d.result, null);
+        }
         else settle(null, "app-key request failed");
       };
       window.addEventListener("message", onMsg);

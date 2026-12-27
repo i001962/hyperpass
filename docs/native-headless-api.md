@@ -67,8 +67,9 @@ app: read result.meta, decrypt result locally, wipe
   recipient key to the session the user started, since app and
   purpose text are self-asserted by the requesting app.
 - Result: `{publicKey, ciphertext, meta}`. `meta` is the
-  contract in `docs/ftue-pairing-states.md`: `fid`, `displayName`,
-  `profile` (display/displayName/pfp/url or null), `app`, `item`,
+  contract in `docs/ftue-pairing-states.md`: `fid`, `displayName`
+  and `name` (same value, both spellings), `profile`
+  (display/displayName/name/pfp/url or null), `app`, `item`,
   `label`, setup
   flags `{mode, createdAccount, createdItem, existingItem}`
   on setup results, `itemId`, delegate `signerId`/`signerDid`/

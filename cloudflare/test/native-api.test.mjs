@@ -199,7 +199,10 @@ test("handoff result meta bound to request, flags carried", () => {
   assert.equal(out.result.meta.fid, "4294967472");
   assert.equal(out.result.meta.profile.display, "Typed Name");
   assert.equal(out.result.meta.displayName, "Typed Name");
+  assert.equal(out.result.meta.name, "Typed Name");
+  assert.equal(out.result.meta.app, "example-app");
   assert.equal(out.result.meta.profile.displayName, "Typed Name");
+  assert.equal(out.result.meta.profile.name, "Typed Name");
   assert.deepEqual(out.result.meta.setup, meta.setup);
   assert.equal(out.result.meta.injected, undefined);
   assert.match(validateHandoffResult(
@@ -240,6 +243,16 @@ test("delegate meta: user may grant less, never more", () => {
   assert.deepEqual(out.result.meta.scopes, ["thing/read"]);
   assert.equal(out.result.meta.until, until - 23 * 86400);
   assert.equal(out.result.meta.displayName, "Typed Name");
+  assert.equal(out.result.meta.name, "Typed Name");
+  assert.equal(out.result.meta.profile.name, "Typed Name");
+  // Name-only meta (no profile) still carries both spellings.
+  const nameOnly = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abcDEF123_-",
+      meta: { ...meta, profile: null, displayName: undefined,
+        name: "Name Only" } } }, req);
+  assert.equal(nameOnly.result.meta.displayName, "Name Only");
+  assert.equal(nameOnly.result.meta.name, "Name Only");
+  assert.equal(nameOnly.result.meta.profile.display, "Name Only");
   assert.match(validateHandoffResult(
     { result: { publicKey: pub65, ciphertext: "abc",
       meta: { ...meta, scopes: [] } } }, req).error, /delegation/);

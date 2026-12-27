@@ -4323,6 +4323,9 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     walletCallsBefore.join() === "eth_requestAccounts" &&
     walletProof.ciphertext &&
     walletProof.meta.displayName === "Wallet User" &&
+    walletProof.meta.name === "Wallet User" &&
+    walletProof.meta.app === "example-app" &&
+    String(walletProof.meta.fid) === "4294967472" &&
     walletProof.meta.scopes.join() === "thing/read,thing/write" &&
     walletProof.meta.until > Math.floor(Date.now() / 1000),
     JSON.stringify(walletProof));
@@ -4474,6 +4477,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     done.body.result.meta.fid === "4294967472" &&
     done.body.result.meta.profile.display === "Typed Name" &&
     done.body.result.meta.displayName === "Typed Name" &&
+    done.body.result.meta.name === "Typed Name" &&
+    done.body.result.meta.app === "example-app" &&
     reread.body.status === "expired" && !reread.body.result,
     JSON.stringify({ done: done.body, reread: reread.body }));
   await ctxN.close();
@@ -4611,6 +4616,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     appKeyOpened.items = [{ id: "itm_thing", app: "example-app",
       type: "thing", label: "Thing",
       payload: { bytes: Pako.b64u(new Uint8Array(32).fill(3)) } }];
+    // Existing account, fresh browser: no cached profile, only
+    // the just-chosen profile record. Meta must still name it.
+    localStorage.removeItem("hp-profiles");
+    profileSettingsLoaded = null;
+    localStorage.setItem("hp-profile-complete", JSON.stringify(
+      { "4294967472": { display: "Existing Name",
+        pfpChoice: "initials" } }));
     appKeyRefreshItems(); showStep();
     const meta = appKeyResultMeta({ itemId: "itm_thing" });
     return { primary: document.getElementById("adoptPrimary").textContent,
@@ -4624,6 +4636,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     setupExists.meta.setup.existingItem === true &&
     setupExists.meta.setup.createdAccount === false &&
     setupExists.meta.setup.createdItem === false &&
+    setupExists.meta.displayName === "Existing Name" &&
+    setupExists.meta.name === "Existing Name" &&
+    setupExists.meta.profile.display === "Existing Name" &&
+    setupExists.meta.app === "example-app" &&
     String(setupExists.meta.fid) === "4294967472",
     JSON.stringify(setupExists));
   await pV.screenshot({ path: path.join(shotDirV,
@@ -4738,6 +4754,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     setupResult.meta.setup.createdItem === true &&
     setupResult.meta.setup.existingItem === false &&
     setupResult.meta.setup.mode === "release" &&
+    setupResult.meta.displayName === "Cold Setup" &&
+    setupResult.meta.name === "Cold Setup" &&
+    setupResult.meta.profile.display === "Cold Setup" &&
+    setupResult.meta.app === "example-app" &&
     String(setupResult.meta.fid) === String(4294967999) &&
     !!setupResult.meta.itemId && !!setupResult.meta.proof.consentId,
     JSON.stringify(setupResult && setupResult.meta));

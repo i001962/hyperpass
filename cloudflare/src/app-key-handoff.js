@@ -132,13 +132,21 @@ function validateMeta(meta, rec) {
     if (pfp && !/^https:\/\//.test(pfp))
       return { error: "bad result meta profile pfp" };
     const display = clean(meta.profile.display ||
-      meta.profile.displayName, 128) || null;
-    profile = { display, displayName: display, pfp, url };
+      meta.profile.displayName || meta.profile.name, 128) || null;
+    profile = { display, displayName: display, name: display,
+      pfp, url };
   }
+  // displayName and name are the same value under both spellings
+  // apps read; derive each from whichever arrived so a result
+  // never loses the name in relay validation.
+  const displayName = (profile && profile.displayName) ||
+    clean(meta.displayName || meta.name, 128) || null;
+  if (!profile && displayName)
+    profile = { display: displayName, displayName,
+      name: displayName, pfp: null, url: null };
   const out = { v: 1,
     fid: meta.fid == null ? null : String(meta.fid),
-    displayName: profile ? profile.displayName
-      : clean(meta.displayName, 128) || null,
+    displayName, name: displayName,
     profile,
     app: clean(meta.app, 64), item: clean(meta.item, 64),
     label: clean(meta.label, 128) };

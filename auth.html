@@ -600,7 +600,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1716";
+const APP_VERSION = "v2026.12.26-1750";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -7476,16 +7476,41 @@ function appKeyExit() {
 function appKeyResultMeta(extra) {
   const profile = currentProfile();
   const wallet = adoptReq && adoptReq.wallet;
-  return { v: 1, fid: wallet ? String(wallet.fid)
-      : session && session.fid ? String(session.fid) : null,
-    displayName: wallet ? wallet.displayName || null
-      : profile ? profile.display || null : null,
-    profile: wallet ? { display: wallet.displayName || null,
-        displayName: wallet.displayName || null,
-        pfp: wallet.pfp || null, url: null }
-      : profile ? { display: profile.display || null,
-      displayName: profile.display || null,
-      pfp: profile.pfp || null, url: profile.url || null } : null,
+  const fid = wallet ? String(wallet.fid)
+    : session && session.fid ? String(session.fid) : null;
+  // The requesting app names its own setup (site title, account
+  // label) from this meta, so the display name must survive every
+  // path, not just a warm profile cache: cold creation (name just
+  // chosen, node readback still lagging), existing account on a
+  // fresh browser (no cached profile yet), and item-exists
+  // approve. Resolve from every local source that proves the
+  // user's own name. The app-supplied prefill counts only when
+  // this setup created the account and the user confirmed it in
+  // the profile form; for an existing account it is never
+  // identity. displayName and name carry the same value: apps
+  // read either spelling.
+  const cached = fid ? cachedProfile(fid) : null;
+  const choice = fid ? profileChoice(fid) : null;
+  const remembered = fid ? rememberedIdentities().find(
+    r => String(r.fid) === fid) : null;
+  const displayName = (wallet && wallet.displayName) ||
+    (profile && profile.display) ||
+    (choice && choice.display) ||
+    (cached && (cached.display || cached.username)) ||
+    (remembered && remembered.name) ||
+    (adoptReq && adoptReq.createdAccount &&
+      (($("displayName") && $("displayName").value.trim()) ||
+        adoptReq.displayName)) || null;
+  const pfp = wallet ? wallet.pfp || null
+    : (profile && profile.pfp) || (cached && cached.pfp) ||
+      (remembered && remembered.pfp) || null;
+  const url = wallet ? null
+    : (profile && profile.url) || (cached && cached.url) || null;
+  return { v: 1, fid,
+    displayName, name: displayName,
+    profile: displayName || pfp || url
+      ? { display: displayName, displayName, name: displayName,
+          pfp, url } : null,
     app: adoptReq.app, item: adoptReq.item,
     label: adoptReq.label,
     ...(adoptReq.kind === "setup" ? { setup: {
