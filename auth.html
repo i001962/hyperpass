@@ -600,7 +600,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1750";
+const APP_VERSION = "v2026.12.26-1754";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -4728,7 +4728,9 @@ function rememberProfile(fid, profile) {
 }
 function accountName(a) {
   const pr = a && a.fid ? cachedProfile(a.fid) : null;
-  return (pr && (pr.display || pr.username)) || "Hypersnap ID";
+  const choice = a && a.fid ? profileChoice(a.fid) : null;
+  return (pr && (pr.display || pr.username)) ||
+    (choice && choice.display) || (a && a.name) || "Hypersnap ID";
 }
 function fetchAccountProfiles(accounts) {
   for (const a of accounts) {

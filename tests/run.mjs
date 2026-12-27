@@ -4631,6 +4631,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   check("setup item exists: approve release, meta setup flags",
     setupExists.primary === "Approve — release app key" &&
+    /Existing Name/.test(setupExists.detail) &&
     /found 1 matching/.test(setupExists.detail) &&
     setupExists.meta.setup.mode === "release" &&
     setupExists.meta.setup.existingItem === true &&

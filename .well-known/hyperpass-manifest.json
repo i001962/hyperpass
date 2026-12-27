@@ -1,13 +1,13 @@
 {
-  "version": "v2026.12.26-1750",
+  "version": "v2026.12.26-1754",
   "files": {
-    "auth.html": "sha256:a159e3ae109de9466628c0bb67cbb7be05d7123c5a41f2805f67aa8d579a9833",
-    "hyperpass.js": "sha256:54eb5c0c669af6bc98183fc1dd9f863ca02fc86cda7516260f731ff33ffa040c",
+    "auth.html": "sha256:bafae7eb0550cc0c6f212c02dae615660c4e268a8dc4c9693b1fd2a6bb5ed857",
+    "hyperpass.js": "sha256:c8eec095ce2947c52fdd387eee61bdf6adb65d5da549e45a68798b4476575a82",
     "auth-crypto.js": "sha256:d9943feb35ad9888d5b773ca6e5beaeda4274069d93777aa8b28e17c02059dea",
     "hypersnap.js": "sha256:1d7e06dc90b0fb305746a03bab4959033c064a8b7316a17cbedd276baee8f881",
     "pako.js": "sha256:747104327dfbf8204218960ea48394f8d4a97bbca018318d556a8312aad909c0",
     "app-key.js": "sha256:951d69ef22ad19c2d966f7c691328e0f4f70b1a055a20974754a915697f4a328",
     "consent.js": "sha256:4cb0bd4ca8a9058df71c623f19de221c5f9f1da68b47a6cceaf19184606bda38"
   },
-  "issued": "2026-12-27T01:50:11.342Z"
+  "issued": "2026-12-27T01:54:50.624Z"
 }
