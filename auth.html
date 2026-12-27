@@ -653,7 +653,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-1310";
+const APP_VERSION = "v2026.12.27-1404";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -9097,15 +9097,15 @@ function renderAnchorIdentity(extra) {
   if (identity.isDelegate) {
     const og = all.filter(x =>
       x.anchor.target_name === identity.name);
-    line("That sealed item is a delegate key for main name " +
+    line("That sealed item is a publishing key for main name " +
       shortPublicName(og.length ? og[0].anchor.name : "") +
-      ", not the main key. Choose the main key below. " +
-      "Granting from a delegate would strand the main name: " +
-      "revoking could never move it.", "chainWarn");
+      ", not the main key. Choose or seal your main key below. " +
+      "Granting from a publishing key would strand the main " +
+      "name: removing access could never move it.", "chainWarn");
     groups = [og];
   } else if (identity.invalid) {
-    line("That sealed item is not a main key. Choose your " +
-      "main key below, or seal one.", "chainWarn");
+    line("That sealed item cannot publish for a main name. " +
+      "Choose or seal your main key below.", "chainWarn");
     groups = [];
   } else if (identity.name) {
     line(appKeyAccountText() + " · Main name " +
@@ -9569,33 +9569,93 @@ function renderAdopt() {
         : "Nothing is shared until you tap Allow.";
     const anchorIdentity = isAnchorReq()
       ? renderAnchorIdentity(extra) : null;
-    if (isAnchorReq() && appKeyItems.length > 1) {
-      appKeyItems.forEach(item => {
-        const b = document.createElement("button");
-        b.className = "acctRow" +
-          (item.id === appKeySelectedId ? "" : " secondary");
-        const meta = document.createElement("span");
-        meta.className = "acctMeta";
-        const nm = document.createElement("span");
-        nm.className = "acctName";
-        nm.textContent = item.label || adoptReq.item;
-        const fd = document.createElement("span");
-        fd.className = "acctFid";
-        const itemName = adoptReq.itemNames &&
-          adoptReq.itemNames[item.id];
-        const itemIsDelegate = itemName && anchorSigners()
-          .some(x => x.anchor.target_name === itemName &&
-            x.anchor.name !== itemName);
-        fd.textContent = itemName
-          ? (itemIsDelegate ? "Delegate key · " : "Main name ") +
-            shortPublicName(itemName)
-          : adoptReq.itemNames && item.id in adoptReq.itemNames
-            ? "Not a main key" : "Checking key…";
-        meta.append(nm, fd); b.appendChild(meta);
-        b.onclick = () => { appKeySelectedId = item.id;
-          adoptReq.explicitItemId = item.id; renderAdopt(); };
-        extra.appendChild(b);
-      });
+    if (isAnchorReq() && appKeyItems.length) {
+      // Only a main key is a choice here. Delegate and older
+      // sealed copies are not selectable rows: they collapse
+      // under details so a legacy bundle with duplicate copies
+      // reads as one main name, not a list of dead ends.
+      const names = adoptReq.itemNames || {};
+      const grants = anchorSigners();
+      const masterNames = new Set(grants.map(x => x.anchor.name));
+      const delegateOf = name => name && !masterNames.has(name)
+        ? grants.find(x => x.anchor.target_name === name) : null;
+      const mains = [], others = new Map();
+      let checking = 0;
+      for (const item of appKeyItems) {
+        if (!(item.id in names)) { checking++; continue; }
+        const name = names[item.id];
+        const grant = delegateOf(name);
+        if (name && !grant) {
+          const dupe = mains.findIndex(x => x.name === name);
+          if (dupe < 0) mains.push({ item, name });
+          else if (item.id === appKeySelectedId)
+            mains[dupe] = { item, name };
+          continue;
+        }
+        const kind = grant ? "delegate" : "older";
+        const key = kind + "|" + (item.label || "") + "|" +
+          (grant ? grant.anchor.name : "");
+        const seen = others.get(key);
+        if (seen) seen.count++;
+        else others.set(key, { item, kind, grant, count: 1 });
+      }
+      if (checking && !mains.length) {
+        const p = document.createElement("p");
+        p.textContent = "Checking your sealed keys…";
+        extra.appendChild(p);
+      }
+      if (mains.length > 1) {
+        const head = document.createElement("p");
+        const b = document.createElement("b");
+        b.textContent = "Choose your main name";
+        head.appendChild(b); extra.appendChild(head);
+        for (const { item, name } of mains) {
+          const row = document.createElement("button");
+          row.className = "acctRow" +
+            (item.id === appKeySelectedId ? "" : " secondary");
+          const meta = document.createElement("span");
+          meta.className = "acctMeta";
+          const nm = document.createElement("span");
+          nm.className = "acctName";
+          nm.textContent = "Main name " + shortPublicName(name);
+          const fd = document.createElement("span");
+          fd.className = "acctFid";
+          fd.textContent = (item.label || "Main key") +
+            (item.id === appKeySelectedId ? " · selected" : "");
+          meta.append(nm, fd); row.appendChild(meta);
+          row.onclick = () => { appKeySelectedId = item.id;
+            adoptReq.explicitItemId = item.id; renderAdopt(); };
+          extra.appendChild(row);
+        }
+      }
+      if (others.size) {
+        const total = [...others.values()]
+          .reduce((n, x) => n + x.count, 0);
+        const box = document.createElement("details");
+        box.id = "otherSealedKeys";
+        const sum = document.createElement("summary");
+        sum.textContent = "Other sealed keys (" + total +
+          ") — not used here";
+        box.appendChild(sum);
+        const why = document.createElement("p");
+        why.textContent = "These cannot publish for your main " +
+          "name, so they are not choices here. Access already " +
+          "allowed is shown above; older grants live in " +
+          "Settings → Connected apps & devices.";
+        box.appendChild(why);
+        for (const { item, kind, grant, count } of others.values()) {
+          const p = document.createElement("p");
+          p.textContent = (item.label || "Sealed key") + " · " +
+            (kind === "delegate"
+              ? "publishing key already allowed for main name " +
+                shortPublicName(grant.anchor.name)
+              : "older sealed copy, cannot publish for your " +
+                "main name") +
+            (count > 1 ? " · " + count + " copies" : "");
+          box.appendChild(p);
+        }
+        extra.appendChild(box);
+      }
     }
     if (isAnchorReq() && anchorIdentity &&
         (anchorIdentity.isDelegate || anchorIdentity.invalid)) {

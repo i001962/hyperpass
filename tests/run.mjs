@@ -4790,6 +4790,13 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       app: "example-app", type: "main-key", version: 1,
       label: "Main key", export_policy: "allow",
       payload: { bytes: Pako.b64u(new Uint8Array(32).fill(3)) } };
+    // Legacy bundle noise: duplicate sealed copies that are not
+    // a main key at all. Consent must not list them as choices.
+    const olderCopy = id => ({ id,
+      app: "example-app", type: "main-key", version: 1,
+      label: "Older key", export_policy: "allow",
+      payload: { bytes: Pako.b64u(
+        new TextEncoder().encode("not-a-main-key")) } });
     const mkSigner = (id, source, seq, extra) => ({
       id, label: source, source_label: source, kind: "ed25519",
       app: "example-app", public_key: anchor.signerPub,
@@ -4811,7 +4818,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
               superseded_by: "sgn_harnesscurrent1" }),
           mkSigner("sgn_harnesscurrent1", "Test device", 30)],
         consents: [], receipts: [] },
-      items: [delegateItem, mainItem] });
+      items: [olderCopy("itm_harnessolder1"), delegateItem,
+        olderCopy("itm_harnessolder2"), mainItem] });
     appKeyOpened = await Pako.unlock(appKeyEnv,
       { kind: "password", secret: "harness anchor password 123" });
     appKeyRefreshItems();
@@ -4823,7 +4831,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       /Already allowed for main name/.test(panel.textContent) &&
       /Test device/.test(panel.textContent) &&
       /History · 1 older grant/.test(panel.textContent) &&
-      /Delegate key/.test(document.body.textContent) &&
+      /Other sealed keys \(3\)/.test(document.body.textContent) &&
       /Renew Example App publishing access/.test(
         document.getElementById("authHeadline").textContent) &&
       document.getElementById("adoptPrimary").textContent ===
@@ -4832,11 +4840,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   }, null, { timeout: 15000 });
   const identityState = await frameF.evaluate(() => ({
     selected: appKeySelectedId,
-    panel: document.getElementById("anchorIdentity").textContent }));
+    panel: document.getElementById("anchorIdentity").textContent,
+    buttons: [...document.querySelectorAll("button")]
+      .filter(b => b.offsetParent !== null)
+      .map(b => b.textContent.trim()),
+    otherOpen: document.getElementById("otherSealedKeys").open,
+    otherText: document.getElementById("otherSealedKeys")
+      .textContent }));
   check("consent shows OG main + existing delegate, selects main",
     identityState.selected === "itm_harnessanchor1" &&
     /Main name k51/.test(identityState.panel) &&
     /already allowed until/.test(identityState.panel),
+    JSON.stringify(identityState));
+  check("non-main copies collapsed, deduped, never selectable",
+    !identityState.otherOpen &&
+    /2 copies/.test(identityState.otherText) &&
+    /not choices here/.test(identityState.otherText) &&
+    !identityState.buttons.some(t =>
+      /Not a main key|Delegate key/.test(t)),
     JSON.stringify(identityState));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
