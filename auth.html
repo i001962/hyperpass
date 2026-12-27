@@ -653,7 +653,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-1404";
+const APP_VERSION = "v2026.12.27-1448";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3307,6 +3307,7 @@ function showStep() {
   for (const id of ["stepStart","stepRegister","stepProfile","stepHome",
                     "stepCast","stepVerify","stepKeys","stepPairDone","stepFullAccess","stepPairing","stepDevicePass","stepBackup","stepAdopt"])
     $(id).style.display = id === stage ? "block" : "none";
+  document.body.dataset.intent = authIntent(stage);
   const currentBundle = load();
   const accounts = knownAccounts();
   const hasBundle = !!currentBundle;
@@ -3325,7 +3326,13 @@ function showStep() {
   // existing. Park Create inside collapsed Other ways as the
   // escape hatch; switch_account keeps it visible as a door.
   const createBtn = $("create"), otherWays = $("otherWays");
-  if (choosing) {
+  // Existing-account and app-connect intents lead with the
+  // account the user came to use; Create is an other-ways
+  // escape there, never a competing door. It stays visible
+  // only for first-run, explicit create, and switch chooser.
+  const createCollapsed = choosing ||
+    (known && !creating && !switchChooser);
+  if (createCollapsed) {
     if (createBtn.parentNode !== otherWays)
       otherWays.insertBefore(createBtn,
         otherWays.querySelector("summary").nextSibling);
@@ -3333,7 +3340,7 @@ function showStep() {
     $("accountSwitch").after(createBtn);
   }
   createBtn.style.display = pairingRecovery || sdkStage === "passkey" ? "none" : "";
-  createBtn.className = choosing ? "secondary"
+  createBtn.className = createCollapsed ? "secondary"
     : (creating || !known) ? "" : "secondary";
   createBtn.textContent = choosingAny ? "Create a new ID" : "Create my Hypersnap ID";
   $("stepStart").classList.toggle("choosing", !!choosingAny);
@@ -3363,7 +3370,9 @@ function showStep() {
       ? "" : "secondary";
   $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
   $("otherWays").querySelector("summary").textContent = choosingAny
-    ? "Create or recover an account" : "Can't use your passkey here?";
+    ? "Create or recover an account"
+    : createCollapsed ? "Other ways in"
+    : "Can't use your passkey here?";
   $("otherWays").querySelector("summary").style.display =
     pairingRecovery ? "none" : "";
   const deviceChoice = choosingAny && !pairingRecovery &&
@@ -3374,7 +3383,8 @@ function showStep() {
   // only when the user explicitly chose Create or is approving a
   // pairing for a specific ID.
   const seedDoor = !creating && !pairingRecovery &&
-    sdkStage !== "passkey" && stage === "stepStart";
+    sdkStage !== "passkey" && stage === "stepStart" &&
+    (choosingAny || !known);
   $("seedPhraseDoor").style.display = seedDoor ? "" : "none";
   $("seedPhraseDoorNote").style.display = seedDoor ? "" : "none";
   // BYO wallet signer is app-local by design: the door only exists
@@ -3384,7 +3394,7 @@ function showStep() {
     sdkReq.type === "identity.read";
   walletEligibleNow = !!walletEligible;
   const walletDoor = walletEligible && stage === "stepStart" &&
-    !$("otherWays").open;
+    (choosingAny || !known) && !$("otherWays").open;
   $("walletDoor").style.display = walletDoor ? "" : "none";
   $("walletDoorNote").style.display = walletDoor ? "" : "none";
   $("walletDoor").textContent = rememberedWalletAccounts().length
@@ -3444,9 +3454,15 @@ function showStep() {
             adoptReq.mode === "anchor-renew"))
       ? adoptAppName() +
         (adoptReq.sourceLabel ? " on " + adoptReq.sourceLabel : "") +
-        " is asking to renew publishing access. " +
-        "Your existing access is shown below; renew it, " +
-        "remove it, or allow it again."
+        " is asking to extend publishing access" +
+        (adoptReq.until ? " until " +
+          new Date(adoptReq.until * 1000).toLocaleDateString(
+            undefined, { month: "short", day: "numeric",
+              year: "numeric" }) : "") +
+        (appKeyOpened
+          ? ". Existing access is below; extend or remove it."
+          : ". Unlock to see the current end date, then " +
+            "extend or remove access.")
       : adoptReq && adoptReq.kind === "setup"
       ? "Account first, then your " + adoptReq.label +
         ", then you approve. Nothing is released until you approve."
@@ -8520,6 +8536,43 @@ function isScopedReq() {
     (adoptReq.kind === "setup" &&
       adoptReq.mode === "delegate"));
 }
+// Intent locks the screen (docs/auth-intent-inventory.md):
+// every entry names the one job the user came for, and
+// affordances from other jobs stay hidden or collapsed.
+// Create-new belongs only to first-run, explicit create, and
+// the account chooser / collapsed other-ways escape.
+function adoptIntent() {
+  if (!adoptReq) return adoptError ? "error" : "none";
+  if (["done", "cancelled", "expired", "removed",
+       "removal-queued", "renewed"].includes(adoptState))
+    return "terminal";
+  if (isAnchorRenewReq()) return "renew";
+  if (adoptReq.kind === "setup")
+    return "setup-" + (adoptReq.mode || "release");
+  return adoptReq.kind || "app-key";
+}
+function authIntent(stage) {
+  if (stage === "stepAdopt" || adoptReq || adoptError)
+    return adoptIntent();
+  if (stage === "stepPairing") return "pairing-approve";
+  if (stage === "stepDevicePass") return "pairing-guest";
+  if (stage === "stepPairDone") return "pairing-done";
+  if (stage === "stepFullAccess") return "full-access";
+  if (stage === "stepKeys") return "settings";
+  if (stage === "stepProfile") return "profile";
+  if (stage === "stepBackup") return "backup";
+  if (stage === "stepRegister") return "register";
+  if (pairingRecovery) return "recovery";
+  if (switchChooser) return "switch-account";
+  if (selectChooser && !selectChooserDone) return "choose-account";
+  if (wantsCreate() && !createdInFlow) return "create-id";
+  if (sdkStage === "consent") return "app-consent";
+  if (sdkStage === "passkey") return "app-passkey";
+  if (sdkReq) return "app-connect";
+  if (stage === "stepHome") return "home";
+  return knownAccounts().length || load()
+    ? "existing-sign-in" : "first-id";
+}
 const MAX_DELEGATE_SECONDS = 30 * 86400;
 function delegateGrant() {
   const asked = adoptReq.scopes || [];
@@ -8833,8 +8886,7 @@ function renderSetupSteps() {
   if (!adoptReq || adoptReq.kind !== "setup" || adoptError ||
       ["removed", "removal-queued", "renewed"]
         .includes(adoptState) ||
-      (adoptReq.mode === "anchor-renew" &&
-        appKeyOpened && appKeyItems && appKeyItems.length)) {
+      adoptReq.mode === "anchor-renew") {
     ol.style.display = "none"; ol.innerHTML = ""; return;
   }
   const at = appKeySetupStepIndex();
@@ -9217,7 +9269,7 @@ function renderAnchorIdentity(extra) {
       line("This device is already allowed until " +
         delegationDate(effective) + ". Renew or remove it " +
         "above, or tap " +
-        (isAnchorRenewReq() ? "Renew access" : "Allow") +
+        (isAnchorRenewReq() ? "Extend access" : "Allow") +
         " to replace that grant with the duration below.");
     if (history.length) {
       const hist = document.createElement("details");
@@ -9250,6 +9302,7 @@ function renderAdopt() {
     cancel = $("adoptCancel"), note = $("adoptNote"),
     extra = $("adoptExtra");
   if (!body) return;
+  $("stepAdopt").dataset.intent = adoptIntent();
   note.textContent = adoptNoteText || "";
   box.innerHTML = ""; site.textContent = ""; extra.innerHTML = "";
   renderSetupSteps();
@@ -9340,7 +9393,7 @@ function renderAdopt() {
       ". If the codes differ, cancel.";
   } else codeBox.style.display = "none";
   body.textContent = adoptReq.kind === "setup" &&
-      appKeySetupStepIndex() < 2
+      !isAnchorRenewReq() && appKeySetupStepIndex() < 2
     ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
       (appKeySetupStepIndex() === 0
         ? "Your Hypersnap ID works in every Hypersnap app, not " +
@@ -9349,6 +9402,17 @@ function renderAdopt() {
         : "Next, your " + adoptReq.label + ". It is created " +
           "here and sealed in your app keys. " +
           adoptReq.app + " gets nothing until you approve.")
+    : isAnchorRenewReq()
+      ? "Account: " + appKeyAccountText() + ". Permission: " +
+        (adoptReq.scopes || []).map(delegateScopeWords)
+          .join(", ") + ". Requested end: " +
+        (adoptReq.until
+          ? new Date(adoptReq.until * 1000).toLocaleDateString(
+              undefined, { month: "short", day: "numeric",
+                year: "numeric" })
+          : "as requested") +
+        ". Nothing changes until you tap Extend access or " +
+        "Remove access."
     : isScopedReq()
       ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
         "Account: " + appKeyAccountText() + ". " +
@@ -9377,20 +9441,22 @@ function renderAdopt() {
       Number(a.custody === selected));
   const accountUnlocked = session && session.custodyPriv &&
     session.custody === selected;
+  // Intent lock: the account this request is about is the
+  // only row. The full chooser (and search) appears only
+  // after the user explicitly opens Wrong account below.
   let visibleAccounts = allAccounts;
-  if (accountUnlocked && !adoptReq.showAccounts)
+  if (!adoptReq.showAccounts && !adoptReq.accountSearch)
     visibleAccounts = allAccounts.filter(a =>
       a.custody === selected).slice(0, 1);
-  else if (!adoptReq.showAccounts && !adoptReq.accountSearch)
-    visibleAccounts = allAccounts.slice(0, 3);
+  if (!visibleAccounts.length && !adoptReq.showAccounts)
+    visibleAccounts = allAccounts.slice(0, 1);
   if (adoptReq.accountSearch) {
     const q = adoptReq.accountSearch.toLowerCase();
     visibleAccounts = allAccounts.filter(a =>
       accountName(a).toLowerCase().includes(q) ||
       String(a.fid || "").includes(q));
   }
-  if (allAccounts.length > 3 &&
-      !(accountUnlocked && !adoptReq.showAccounts)) {
+  if (allAccounts.length > 3 && adoptReq.showAccounts) {
     const search = document.createElement("input");
     search.type = "search"; search.placeholder = "Search accounts";
     search.value = adoptReq.accountSearch || "";
@@ -9420,18 +9486,20 @@ function renderAdopt() {
     b.onclick = () => appKeyUnlockAccount(a);
     box.appendChild(b);
   });
-  if (allAccounts.length > 1 &&
-      ((accountUnlocked && !adoptReq.showAccounts) ||
-       (!adoptReq.showAccounts && !adoptReq.accountSearch &&
-        allAccounts.length > 3))) {
+  if (allAccounts.length > 1 && !adoptReq.showAccounts) {
+    const wrong = document.createElement("details");
+    wrong.id = "wrongAccount";
+    const sum = document.createElement("summary");
+    sum.textContent = "Wrong account?";
+    wrong.appendChild(sum);
     const more = document.createElement("button");
-    more.className = "quiet";
-    more.textContent = accountUnlocked
-      ? "Use a different account"
-      : "Show all " + allAccounts.length + " accounts";
+    more.className = "secondary";
+    more.textContent = "Show all " + allAccounts.length +
+      " accounts";
     more.onclick = () => { adoptReq.showAccounts = true;
       renderAdopt(); };
-    box.appendChild(more);
+    wrong.appendChild(more);
+    box.appendChild(wrong);
   }
   const isDelegate = adoptReq.kind === "delegate" ||
     (adoptReq.kind === "setup" && adoptReq.mode === "delegate");
@@ -9466,13 +9534,26 @@ function renderAdopt() {
       primary.textContent = "Unlock with passkey";
       primary.disabled = false;
       primary.onclick = () => appKeyUnlockAccount(null);
-      if (adoptReq.kind === "setup") {
+      if (adoptReq.kind === "setup" && !isAnchorRenewReq()) {
+        // Existing-account setup: creating a different ID is
+        // an escape, collapsed under Wrong account, never a
+        // door beside Unlock. Renew never offers it at all:
+        // a new ID cannot extend this account's access.
         const create = document.createElement("button");
         create.className = "secondary";
         create.textContent = "Create a new ID instead";
         create.onclick = () => { adoptReq.createNew = true;
           renderAdopt(); };
-        extra.appendChild(create);
+        const wrong = box.querySelector("#wrongAccount");
+        if (wrong) wrong.appendChild(create);
+        else {
+          const other = document.createElement("details");
+          other.id = "wrongAccount";
+          const sum = document.createElement("summary");
+          sum.textContent = "Wrong account?";
+          other.append(sum, create);
+          extra.appendChild(other);
+        }
       }
     }
     if (isDelegate) {
@@ -9564,8 +9645,7 @@ function renderAdopt() {
     site.textContent = adoptReq.wallet
       ? "Your wallet will sign this permission once."
       : isAnchorRenewReq()
-        ? "Nothing changes until you tap Renew access, " +
-          "Remove access, or Allow."
+        ? "Current access is below."
         : "Nothing is shared until you tap Allow.";
     const anchorIdentity = isAnchorReq()
       ? renderAnchorIdentity(extra) : null;
@@ -9767,12 +9847,12 @@ function renderAdopt() {
       anchorIdentity.grants.some(x => !x.revoked &&
         !x.superseded_at && x.expires > Date.now() / 1000);
     primary.textContent = adoptState === "sending"
-      ? isAnchorRenewReq() ? "Renewing…" : "Allowing…"
+      ? isAnchorRenewReq() ? "Extending…" : "Allowing…"
       : anchorBlocked
       ? anchorIdentity.identified
         ? "Choose your main key" : "Checking your main key…"
       : adoptReq.wallet ? "Allow with wallet"
-      : renewExisting ? "Renew access" : "Allow";
+      : renewExisting ? "Extend access" : "Allow";
     primary.disabled = adoptState === "sending" || anchorBlocked ||
       !delegateGrant().scopes.length;
     primary.onclick = adoptReq.wallet

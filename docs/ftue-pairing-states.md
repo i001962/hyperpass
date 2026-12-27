@@ -30,7 +30,7 @@ const result = await Hyperpass.setupAppKey({
 | State | Sheet | Next tap |
 |---|---|---|
 | No Hypersnap ID on device | Profile first: display name + picture (initials or link), stepper on Account; "I already have an ID" unlock stays one tap away | Create my Hypersnap ID → passkey → register → save profile → backup (recovery code + file, skippable with reminder) → back in sheet |
-| ID known, locked | Account rows first, tap account or Unlock; check code prominent when present; Create a new ID instead is secondary | Passkey unlock (account select before prompt) |
+| ID known, locked | Selected account row only, tap Unlock; check code prominent when present; other accounts and Create a new ID collapsed under Wrong account? (never on anchor-renew) | Passkey unlock (account select before prompt) |
 | Pending account (keys, no FID) | Register step in sheet | Register → profile → backup → back in sheet |
 | Unlocked, app keys closed | "Open my app keys" | Passkey PRF step-up opens sealed envelope; no-PRF providers set/use an app-key password instead, never a dead end |
 | ID, no matching item | "Account ready. No <label> yet"; create+seal is primary, copy/paste/import collapsed under "Use an existing item instead" | Create and seal my <label> → Approve |

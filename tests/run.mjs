@@ -4835,7 +4835,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       /Renew Example App publishing access/.test(
         document.getElementById("authHeadline").textContent) &&
       document.getElementById("adoptPrimary").textContent ===
-        "Renew access" &&
+        "Extend access" &&
       !document.getElementById("adoptPrimary").disabled;
   }, null, { timeout: 15000 });
   const identityState = await frameF.evaluate(() => ({
@@ -4859,9 +4859,87 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     !identityState.buttons.some(t =>
       /Not a main key|Delegate key/.test(t)),
     JSON.stringify(identityState));
+  check("renew intent locked to Extend, no create/chooser doors",
+    identityState.buttons.includes("Extend access") &&
+    identityState.buttons.includes("Remove access") &&
+    !identityState.buttons.some(t =>
+      /Create a new ID|Show all .* accounts/.test(t)),
+    JSON.stringify(identityState.buttons));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
     "anchor-identity-chain.png") });
+  // Locked renew (Kevin: create-new appeared while extending):
+  // account + app + permission + requested end, Unlock primary,
+  // Wrong account collapsed, no Create visible anywhere.
+  {
+    const ctxL = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true, hasTouch: true });
+    const pL = await ctxL.newPage();
+    pL.on("pageerror", e => {
+      console.log("PAGEERROR locked renew", e.message);
+      failures++; });
+    await pL.goto(base + "/auth");
+    await pL.waitForTimeout(600);
+    const locked = await pL.evaluate(() => {
+      localStorage.setItem("hp-accounts", JSON.stringify([
+        { fid: 4294967460, custody: "0x" + "11".repeat(20),
+          credentialId: "AAAA", name: "Lola" },
+        { fid: 4294967451, custody: "0x" + "22".repeat(20),
+          credentialId: "BBBB", name: "PublicProof" }]));
+      session = null;
+      adoptReq = { kind: "setup", mode: "anchor-renew",
+        app: "example-app", item: "main-key",
+        label: "Main key", sourceLabel: "Test device",
+        scopes: ["publish"],
+        until: Math.floor(Date.now() / 1000) + 7 * 86400,
+        requestId: "harness-locked-renew",
+        publicKey: new Uint8Array(65),
+        expires: Date.now() + 300000,
+        purpose: "Publish for you" };
+      adoptState = "consent"; adoptNoteText = "";
+      appKeyOpened = null; appKeyItems = null;
+      showPanel("stepAdopt"); showStep(); renderAdopt();
+      const vis = el => !!el && el.offsetParent !== null;
+      return {
+        intent: document.body.dataset.intent,
+        adoptIntent: document.getElementById("stepAdopt")
+          .dataset.intent,
+        headline: document.getElementById("authHeadline")
+          .textContent,
+        intro: document.getElementById("authIntro").textContent,
+        body: document.getElementById("adoptBody").textContent,
+        primary: document.getElementById("adoptPrimary")
+          .textContent,
+        rows: [...document.querySelectorAll(
+          "#adoptAccounts .acctRow")]
+          .filter(vis).map(b => b.textContent.trim()),
+        wrongOpen: document.getElementById("wrongAccount") &&
+          document.getElementById("wrongAccount").open,
+        stepsVisible: vis(document.getElementById("adoptSteps")),
+        visibleButtons: [...document.querySelectorAll(
+          "#stepAdopt button")].filter(vis)
+          .map(b => b.textContent.trim()) };
+    });
+    check("locked renew: Unlock primary, no create/chooser/stepper",
+      locked.intent === "renew" &&
+      locked.adoptIntent === "renew" &&
+      /Renew Example App publishing access/.test(
+        locked.headline) &&
+      /extend publishing access until/.test(locked.intro) &&
+      /Permission: Publish/.test(locked.body) &&
+      /Requested end:/.test(locked.body) &&
+      locked.primary === "Unlock with passkey" &&
+      locked.rows.length === 1 &&
+      locked.rows[0].includes("Lola") &&
+      !locked.wrongOpen && !locked.stepsVisible &&
+      !locked.visibleButtons.some(t =>
+        /Create|Show all|Search/.test(t)),
+      JSON.stringify(locked));
+    await pL.screenshot({ path: path.join(shotDirA,
+      "renew-locked-mobile.png") });
+    await ctxL.close();
+  }
   // Panel Renew is a terminal status result, not a prelude to
   // Cancel: pointer seq 31, host resolves renewed + expiry, and
   // the sheet closes itself.
@@ -5018,7 +5096,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     expires: nowSec + 14 * 86400,
     validityUntil: nowSec + 120, revoked: true });
   await frameG.waitForFunction(() =>
-    ["Allow", "Renew access"].includes(
+    ["Allow", "Extend access"].includes(
       document.getElementById("adoptPrimary").textContent) &&
     !document.getElementById("adoptPrimary").disabled,
     null, { timeout: 15000 });
