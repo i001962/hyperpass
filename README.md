@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-PhCjkOouyhkgFff8o2JlhNqNLG15nLrgrjxuOVXg0l71Y03BcCmiSTW8nnIvhy5p" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-97UWVHO295R6C42xanayxiuZyUETZfBD8tym/4QVxI7Z64XraZNI9T8KP78qqhqS" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -412,7 +412,10 @@ exists, then approve release (or scoped delegation with
 `mode: "delegate"` + scopes/until). Result meta carries fid,
 profile, itemId, proof, and createdAccount/createdItem/
 existingItem flags; the app owns item meaning and everything
-after approval. States: `docs/ftue-pairing-states.md`.
+after approval. States: `docs/ftue-pairing-states.md`. Native
+apps get the same sequence over the relay pairing request
+(`kind: "setup"` / `"delegate"` / `"release"`, poll result
+meta + ciphertext, single-read): `docs/native-headless-api.md`.
 
 ## Run locally
 
@@ -566,7 +569,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-PhCjkOouyhkgFff8o2JlhNqNLG15nLrgrjxuOVXg0l71Y03BcCmiSTW8nnIvhy5p" crossorigin="anonymous"></script>
+            integrity="sha384-97UWVHO295R6C42xanayxiuZyUETZfBD8tym/4QVxI7Z64XraZNI9T8KP78qqhqS" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

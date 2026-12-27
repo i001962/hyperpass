@@ -413,6 +413,18 @@ export default {
           appKeyBundle: "/api/app-key-bundle/<credentialId>",
           nativeContract: {
             handoff: {
+              kinds: ["release", "setup", "delegate"],
+              setup: "kind=setup, mode=release|delegate; account " +
+                "(create ID profile-first or unlock), item " +
+                "create+seal, approve, one sheet; no payload " +
+                "through the relay",
+              delegate: "kind=delegate, or setup mode=delegate, " +
+                "with scopes + until; sealed scoped signer, " +
+                "never the full item",
+              resultMeta: "result.meta {v,fid,profile,app,item," +
+                "label,setup{mode,createdAccount,createdItem," +
+                "existingItem},itemId,signerId,signerDid,scopes," +
+                "until,proof} beside ciphertext",
               release: "/api/app-key-handoff/request",
               approve: "/auth#app-key-handoff=<id>",
               poll: "/api/app-key-handoff/<id>/status",
@@ -421,7 +433,7 @@ export default {
               seal: "ECDH + HKDF-SHA256 salt=requestId " +
                 "info=hyperpass-release-app-key-v1, AES-256-GCM " +
                 "nonce prepended, AAD=requestId",
-              maxExpiryMinutes: 10,
+              maxExpiryMinutes: 10, setupMaxExpiryMinutes: 30,
               pollAuth: "receipt secret returned at request; " +
                 "terminal result single-read then deleted",
               custodyInNativeApp: false,
@@ -575,7 +587,8 @@ export default {
         const rec = { status: "pending", ...req,
           receiptHash: await sha256Hex(receipt) };
         await env.PAIRS.getByName("handoff:" + id).handoffCreate(rec);
-        return json(200, { id, receipt, expires: req.expires,
+        return json(200, { id, receipt, kind: req.kind,
+          mode: req.mode || null, expires: req.expires,
           approveUrl: url.origin + "/auth#app-key-handoff=" + id,
           poll: "/api/app-key-handoff/" + id + "/status" });
       }
@@ -593,13 +606,19 @@ export default {
           const rec = await stub.handoffGet();
           if (!rec) return json(200, { status: "expired" });
           return json(200, { status: rec.status, kind: rec.kind,
+            mode: rec.mode || null, scopes: rec.scopes || null,
+            until: rec.until || null,
+            displayName: rec.displayName || "",
             app: rec.app, item: rec.item, label: rec.label,
             purpose: rec.purpose, requestId: rec.requestId,
             publicKey: rec.publicKey, expires: rec.expires });
         }
         if (action === "result" && request.method === "POST") {
+          // Meta is bound to the registered request: app/item,
+          // setup mode, delegate scopes/until must match.
+          const rec = await stub.handoffGet();
           const { status, result, error } =
-            validateHandoffResult(await readJson(request));
+            validateHandoffResult(await readJson(request), rec);
           if (error) return json(400, { error });
           const out = await stub.handoffResult(status, result);
           return json(out.status === status ? 200 : 409, out);

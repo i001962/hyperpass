@@ -94,8 +94,10 @@ binding for anything security-critical.
 
 ## Blockers / next slices
 
-- Native handoff relay is release-only; a `setup`/`delegate`
-  kind there reuses these states and the same result contract.
+- Native relay pairing (`setup`/`delegate`/`release` kinds on
+  `/api/app-key-handoff/request`) reuses these states and the
+  same result contract; poll result is single-read. Seal and
+  setup payloads stay off the relay (plaintext transit).
 - Approve-panel external-wallet sign step (injected /
   WalletConnect provider, account picker before signing) is not
   wired; EIP-712 grant verification/record is shipped.

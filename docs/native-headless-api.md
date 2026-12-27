@@ -1,5 +1,7 @@
 # Hyperpass native app-key handoff v1
 
+Kinds: `release`, `setup`, `delegate` (below).
+
 For native apps (macOS/iOS Swift) that need
 one sealed app key from the user's Hyperpass bundle. The app
 never holds custody, never sees a passkey, and needs **no
@@ -20,26 +22,39 @@ custody.
 ```
 app: ephemeral P-256 keypair + requestId (8-128 chars)
 app -> POST /api/app-key-handoff/request
-       {kind:"release", app, item, label, purpose,
+       {kind:"setup", mode:"release"|"delegate", app, item,
+        label, purpose, displayName?, scopes?, until?,
         requestId, publicKey, expires}
-     <- {id, receipt, expires, approveUrl, poll}
+     <- {id, receipt, kind, mode, expires, approveUrl, poll}
 app: show 6-digit check code (below), open approveUrl
      in system browser
-web: Hyperpass consent (account, app/item, purpose, code,
-     expiry) -> passkey unlock -> choose/create item ->
-     Approve seals item bytes to recipient key ->
+web: Hyperpass sheet, same states as web setupAppKey:
+     account first (create Hypersnap ID profile-first, or
+     unlock existing; account rows before passkey prompt) ->
+     app item (create+seal opaque bytes when none exists,
+     choose existing otherwise) -> explicit Approve ->
+     release seals item bytes, delegate seals a fresh scoped
+     signer + capability, to the recipient key ->
      POST /api/app-key-handoff/<id>/result {result}
 app -> POST /api/app-key-handoff/<id>/status {receipt}  (poll)
      <- {status:"pending"} | {status:"done", result}
         | {status:"cancelled"} | {status:"expired"}
-app: decrypt result locally, wipe ephemeral private key
+app: read result.meta, decrypt result locally, wipe
+     ephemeral private key
 ```
 
 - `publicKey`: raw uncompressed P-256 point, 65 bytes,
   base64url. CryptoKit: `P256.KeyAgreement.PrivateKey`,
   `publicKey.x963Representation`.
+- Kinds: `release` (existing item copy), `delegate`
+  (`scopes` + `until`, scoped signer, full item never moves),
+  `setup` (FTUE sequence above; `mode` picks release or
+  delegate; optional `displayName` is a typed-name prefill,
+  never app branding). One generic pairing request covers
+  create-ID, profile, item seal, and approve.
 - `expires`: epoch millis (seconds accepted), capped server-side
-  at 10 minutes. Expiry is checked at request, at consent, and
+  at 10 minutes, 30 for `setup` (ID + profile + backup take
+  longer). Expiry is checked at request, at consent, and
   again before release.
 - `receipt`: secret returned only to the app; polling without
   it is `403`. Terminal result is single-read, then the relay
@@ -51,6 +66,20 @@ app: decrypt result locally, wipe ephemeral private key
   same code. Mismatch = swapped request, cancel. This binds the
   recipient key to the session the user started, since app and
   purpose text are self-asserted by the requesting app.
+- Result: `{publicKey, ciphertext, meta}`. `meta` is the
+  contract in `docs/ftue-pairing-states.md`: `fid`, `profile`
+  (display/pfp/url or null), `app`, `item`, `label`, setup
+  flags `{mode, createdAccount, createdItem, existingItem}`
+  on setup results, `itemId`, delegate `signerId`/`signerDid`/
+  `scopes`/`until`, and consent `proof` ids. The relay bounds
+  meta and binds it to the registered request (app/item, mode,
+  scopes/until must match); unknown fields are dropped.
+  Setup/delegate results without meta are refused. Meta is
+  routing/setup data, not authorization: verify the sealed
+  body and capability binding for anything security-critical.
+  Terminal poll is single-read: `done`/`cancelled`/`expired`
+  deletes the record, a second poll returns `expired` with no
+  ciphertext.
 - Result sealing, exact: ephemeral P-256 ECDH;
   `key = HKDF-SHA256(shared, salt: requestId UTF-8,
   info: "hyperpass-release-app-key-v1", 32)`;
@@ -69,9 +98,11 @@ app: decrypt result locally, wipe ephemeral private key
   one item's bytes, sealed in transit, after explicit consent
   naming account, app, item, purpose, code, and expiry.
 - Relay sees ciphertext + metadata (app/item/purpose/expiry,
-  timing, IP) only. Release only: seal requests are refused
-  here because the payload would transit the relay in
-  plaintext; sealing stays in the web SDK overlay.
+  timing, IP, result FID/profile/flags) only. Seal requests
+  and setup payloads are refused here because item bytes
+  would transit the relay in plaintext; sealing an app-chosen
+  payload stays in the web SDK overlay, setup creates random
+  opaque item bytes inside Hyperpass.
 - The `hyperpass` namespace is forbidden in handoffs: custody
   and backup items can never be released this way. Relay
   envelopes also reject `hyperpass/custody-seed` and

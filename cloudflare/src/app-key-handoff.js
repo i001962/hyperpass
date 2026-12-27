@@ -1,28 +1,55 @@
-// Generic app-key release handoff for native apps.
+// Generic app-key handoff for native apps: release, setup,
+// delegate.
 //
 // The app generates an ephemeral P-256 recipient keypair and a
-// requestId, registers {app, item, label, purpose, requestId,
-// publicKey, expires} here, and opens the returned approveUrl in
-// the system browser. Hyperpass web (trusted origin, passkey
-// there) shows consent, seals the chosen item's bytes to the
-// recipient key (ECDH + HKDF salt=requestId, AES-GCM AAD=requestId,
-// see app-key.js), and posts only ciphertext back. The app polls
-// with a receipt secret and decrypts locally. No custody, no
-// passkey, no TeamID/AASA in the app; the relay sees ciphertext
-// and metadata (app/item/purpose/expiry/timing) only.
+// requestId, registers {kind, app, item, label, purpose,
+// requestId, publicKey, expires, mode?, scopes?, until?,
+// displayName?} here, and opens the returned approveUrl in the
+// system browser. Hyperpass web (trusted origin, passkey there)
+// runs the same sheet as the web SDK: account first (create a
+// Hypersnap ID profile-first, or unlock an existing one), then
+// the app item (create+seal opaque bytes when none exists), then
+// explicit approve. Release/setup-release seals the item bytes
+// to the recipient key; delegate/setup-delegate seals a fresh
+// scoped signer + capability instead, never the full item.
+// Only ciphertext plus result metadata (FID, profile, item and
+// setup flags, consent proof ids) is posted back. The app polls
+// with a receipt secret and decrypts locally; the terminal
+// result is single-read, then the relay record is deleted. No
+// custody, no passkey, no TeamID/AASA in the app; the relay
+// sees ciphertext and metadata (app/item/purpose/expiry/timing,
+// result FID/profile/flags) only.
 //
-// Release only: a seal request would carry the app's payload
-// through the relay in plaintext, so seal stays SDK-overlay only.
-// The hyperpass namespace is forbidden: custody/backup items can
-// never be released through a handoff.
+// Seal stays SDK-overlay only: a seal request, or a setup
+// payload, would carry the app's item bytes through the relay
+// in plaintext, so both are refused here. Setup without a
+// payload creates random opaque item bytes inside Hyperpass.
+// The hyperpass namespace is forbidden: custody/backup items
+// can never be released through a handoff.
 export const HANDOFF_MAX_MS = 10 * 60 * 1000;
+// Setup can include creating an ID, profile, and backup in the
+// sheet, so its pairing window is longer. Release/delegate are
+// one approve tap and stay at 10 minutes.
+export const HANDOFF_SETUP_MAX_MS = 30 * 60 * 1000;
 
 const clean = (v, max) => String(v || "")
-  .replace(/[<>"']/g, "").trim().slice(0, max);
+  .replace(/[<>\"']/g, "").trim().slice(0, max);
+
+function b64uBytes(v) {
+  try {
+    const s = String(v || "").replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(atob(s + "=".repeat((4 - s.length % 4) % 4)),
+      c => c.charCodeAt(0));
+  } catch { return null; }
+}
 
 export function validateHandoffRequest(body, now = Date.now()) {
-  if (!body || body.kind !== "release")
-    return { error: "only release handoffs are supported" };
+  if (!body || !["release", "setup", "delegate"].includes(body.kind))
+    return { error: "only release, setup, and delegate handoffs " +
+      "are supported" };
+  if (body.payload !== undefined)
+    return { error: "payload must not transit the relay; setup " +
+      "creates the item in Hyperpass" };
   if (typeof body.app !== "string" ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body.app) ||
       body.app.toLowerCase() === "hyperpass" ||
@@ -31,13 +58,7 @@ export function validateHandoffRequest(body, now = Date.now()) {
       typeof body.requestId !== "string" ||
       !/^[A-Za-z0-9_-]{8,128}$/.test(body.requestId))
     return { error: "bad app, item, or requestId" };
-  let pub;
-  try {
-    const s = String(body.publicKey || "")
-      .replace(/-/g, "+").replace(/_/g, "/");
-    pub = Uint8Array.from(atob(s + "=".repeat((4 - s.length % 4) % 4)),
-      c => c.charCodeAt(0));
-  } catch { pub = null; }
+  const pub = b64uBytes(body.publicKey);
   if (!pub || pub.length !== 65 || pub[0] !== 0x04)
     return { error: "bad recipient key" };
   let expires = Number(body.expires);
@@ -45,15 +66,125 @@ export function validateHandoffRequest(body, now = Date.now()) {
     return { error: "bad expiry" };
   if (expires < 1e12) expires *= 1000;
   if (expires <= now) return { error: "request already expired" };
-  expires = Math.min(expires, now + HANDOFF_MAX_MS);
-  return { req: { kind: "release", app: body.app, item: body.item,
+  expires = Math.min(expires, now + (body.kind === "setup"
+    ? HANDOFF_SETUP_MAX_MS : HANDOFF_MAX_MS));
+  const req = { kind: body.kind, app: body.app, item: body.item,
     label: clean(body.label, 128) || body.item,
     purpose: clean(body.purpose, 200),
+    displayName: clean(body.displayName, 32),
     requestId: body.requestId,
-    publicKey: String(body.publicKey), expires } };
+    publicKey: String(body.publicKey), expires };
+  if (body.kind === "setup") {
+    req.mode = body.mode === undefined ? "release" : body.mode;
+    if (!["release", "delegate"].includes(req.mode))
+      return { error: "bad setup mode" };
+  }
+  if (body.kind === "delegate" ||
+      (body.kind === "setup" && req.mode === "delegate")) {
+    if (!Array.isArray(body.scopes) || !body.scopes.length ||
+        body.scopes.length > 16 ||
+        body.scopes.some(x => typeof x !== "string" || !x ||
+          x.length > 64 || /[<>"']/.test(x)))
+      return { error: "delegation needs scopes" };
+    let until = Number(body.until);
+    if (!Number.isFinite(until) || until <= 0)
+      return { error: "delegation needs an expiry" };
+    if (until < 1e12) until *= 1000;
+    if (until <= now || until > now + 366 * 86400000)
+      return { error: "delegation expiry out of range" };
+    req.scopes = body.scopes.slice();
+    req.until = Math.floor(until / 1000);
+  }
+  return { req };
 }
 
-export function validateHandoffResult(body) {
+// Result metadata contract (docs/ftue-pairing-states.md): the
+// sealed body stays opaque; meta names FID/profile/app/item,
+// setup flags, and consent proof ids so the requesting app can
+// finish its own setup. The relay validates and bounds meta and
+// binds it to the registered request (app/item, setup mode,
+// delegate scopes/until); unknown fields are dropped. Meta is
+// routing data, not authorization.
+function validateMeta(meta, rec) {
+  if (meta === undefined || meta === null) {
+    // Setup/delegate results must carry meta: the app cannot
+    // finish setup, or know its scopes, without it.
+    return rec && rec.kind !== "release"
+      ? { error: "result meta required" } : { meta: null };
+  }
+  if (typeof meta !== "object" || Array.isArray(meta) || meta.v !== 1)
+    return { error: "bad result meta" };
+  if (meta.fid !== null && meta.fid !== undefined &&
+      !/^\d{1,19}$/.test(String(meta.fid)))
+    return { error: "bad result meta fid" };
+  if (rec && (meta.app !== rec.app || meta.item !== rec.item))
+    return { error: "result meta does not match request" };
+  let profile = null;
+  if (meta.profile !== null && meta.profile !== undefined) {
+    if (typeof meta.profile !== "object" ||
+        Array.isArray(meta.profile))
+      return { error: "bad result meta profile" };
+    const url = clean(meta.profile.url, 512) || null;
+    if (url && !/^https:\/\//.test(url))
+      return { error: "bad result meta profile url" };
+    const pfp = clean(meta.profile.pfp, 512) || null;
+    if (pfp && !/^https:\/\//.test(pfp))
+      return { error: "bad result meta profile pfp" };
+    profile = { display: clean(meta.profile.display, 128) || null,
+      pfp, url };
+  }
+  const out = { v: 1,
+    fid: meta.fid == null ? null : String(meta.fid),
+    profile,
+    app: clean(meta.app, 64), item: clean(meta.item, 64),
+    label: clean(meta.label, 128) };
+  if (rec && rec.kind === "setup") {
+    const s = meta.setup;
+    if (!s || typeof s !== "object" ||
+        s.mode !== (rec.mode || "release") ||
+        typeof s.createdAccount !== "boolean" ||
+        typeof s.createdItem !== "boolean" ||
+        typeof s.existingItem !== "boolean")
+      return { error: "bad result meta setup flags" };
+    out.setup = { mode: s.mode,
+      createdAccount: s.createdAccount,
+      createdItem: s.createdItem, existingItem: s.existingItem };
+  }
+  const idOk = (v, prefix) => typeof v === "string" &&
+    new RegExp("^" + prefix + "_[A-Za-z0-9_-]{8,64}$").test(v);
+  if (meta.itemId !== undefined) {
+    if (!idOk(meta.itemId, "itm"))
+      return { error: "bad result meta itemId" };
+    out.itemId = meta.itemId;
+  }
+  const delegate = rec && (rec.kind === "delegate" ||
+    (rec.kind === "setup" && rec.mode === "delegate"));
+  if (delegate) {
+    if (!idOk(meta.signerId, "sgn") ||
+        typeof meta.signerDid !== "string" ||
+        !/^did:key:z[1-9A-HJ-NP-Za-km-z]{20,128}$/
+          .test(meta.signerDid) ||
+        JSON.stringify(meta.scopes) !== JSON.stringify(rec.scopes) ||
+        Number(meta.until) !== Number(rec.until))
+      return { error: "bad result meta delegation" };
+    out.signerId = meta.signerId;
+    out.signerDid = meta.signerDid;
+    out.scopes = rec.scopes.slice();
+    out.until = rec.until;
+  }
+  if (meta.proof !== undefined) {
+    const p = meta.proof;
+    if (!p || typeof p !== "object" || !idOk(p.consentId, "con") ||
+        typeof p.receiptHash !== "string" ||
+        !/^[A-Za-z0-9_-]{8,128}$/.test(p.receiptHash))
+      return { error: "bad result meta proof" };
+    out.proof = { consentId: p.consentId,
+      receiptHash: p.receiptHash };
+  }
+  return { meta: out };
+}
+
+export function validateHandoffResult(body, rec) {
   if (!body || typeof body !== "object") return { error: "bad result" };
   if (body.error) {
     return ["cancelled", "expired"].includes(body.error)
@@ -64,14 +195,12 @@ export function validateHandoffResult(body) {
     /^[A-Za-z0-9_-]+$/.test(v) && v.length <= 120000;
   if (!b64u(r.publicKey) || !b64u(r.ciphertext))
     return { error: "bad result" };
-  let pub;
-  try {
-    const s = r.publicKey.replace(/-/g, "+").replace(/_/g, "/");
-    pub = Uint8Array.from(atob(s + "=".repeat((4 - s.length % 4) % 4)),
-      c => c.charCodeAt(0));
-  } catch { pub = null; }
+  const pub = b64uBytes(r.publicKey);
   if (!pub || pub.length !== 65 || pub[0] !== 0x04)
     return { error: "bad result key" };
+  const { meta, error } = validateMeta(r.meta, rec);
+  if (error) return { error };
   return { status: "done",
-    result: { publicKey: r.publicKey, ciphertext: r.ciphertext } };
+    result: { publicKey: r.publicKey, ciphertext: r.ciphertext,
+      ...(meta ? { meta } : {}) } };
 }

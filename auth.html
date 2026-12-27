@@ -598,7 +598,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="consent.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.26-1618";
+const APP_VERSION = "v2026.12.26-1628";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -7478,10 +7478,25 @@ function appKeySendResult(result, error) {
     // plaintext item bytes never leave this page.
     if (adoptReq.handoffSent) return;
     adoptReq.handoffSent = true;
-    relay("/api/app-key-handoff/" + adoptReq.handoffId + "/result",
-      { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(error ? { error } : { result }) })
-      .catch(e => log("handoff result relay failed: " + e.message));
+    const handoffId = adoptReq.handoffId;
+    const payload = JSON.stringify(error ? { error } : { result });
+    (async () => {
+      // The app polls this mailbox; a dropped POST would strand
+      // it until expiry, so retry briefly before giving up.
+      for (let i = 0; i < 4; i++) {
+        try {
+          await relay("/api/app-key-handoff/" + handoffId +
+            "/result", { method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: payload });
+          return;
+        } catch (e) {
+          if (i === 3) log("handoff result relay failed: " +
+            e.message);
+          else await sleep(1000 * (i + 1));
+        }
+      }
+    })();
     return;
   }
   if (window.parent === window) return;
@@ -7938,7 +7953,8 @@ function renderAdopt() {
       : adoptReq.kind === "delegate"
       ? "Scoped access allowed until " +
         new Date(adoptReq.until * 1000).toLocaleDateString() +
-        ". Revoke or renew it in Settings under Backup."
+        ". Revoke or renew it in Settings under Backup." +
+        (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.handoffId
         ? "App key released, sealed to the requesting app. " +
           "Return to the app to finish."
@@ -8272,7 +8288,17 @@ function adoptFromHash() {
           adoptError = "This app-key request expired or was " +
             "already answered. Try again from the app.";
         } else {
-          adoptReq = { kind: "release", app: rec.app,
+          // Native relay pairing: same sheet as setupAppKey.
+          // kind setup runs account (create HID profile-first
+          // or unlock) -> item create+seal -> approve release
+          // or scoped delegate; result meta + ciphertext post
+          // back to the relay mailbox, single-read by the app.
+          adoptReq = { kind: rec.kind || "release",
+            mode: rec.mode || undefined,
+            scopes: rec.scopes || undefined,
+            until: rec.until || undefined,
+            displayName: rec.displayName || "",
+            app: rec.app,
             item: rec.item, label: rec.label || rec.item,
             purpose: rec.purpose || "", requestId: rec.requestId,
             expires: rec.expires, sdkId: "handoff",

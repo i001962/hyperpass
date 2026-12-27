@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import crypto from "node:crypto";
+import { validateHandoffRequest, validateHandoffResult }
+  from "../cloudflare/src/app-key-handoff.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
@@ -63,6 +65,65 @@ const server = http.createServer((req, res) => {
     return json({ active: true, anchorBlockHash: "11".repeat(32),
       anchorBlockHeight: 100, anchorWindow: 1024, minDifficultyBits: 4 });
   if (u.pathname === "/v1/nativeAccount") return json({ fid: String(state.fid) });
+  if (u.pathname.startsWith("/api/app-key-handoff")) {
+    // Mirror the Worker mailbox with the real validators:
+    // receipt-gated poll, terminal result single-read.
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", () => {
+      const body = b ? JSON.parse(b) : {};
+      state.handoffs = state.handoffs || {};
+      const send = (code, o) => { res.writeHead(code,
+        { "content-type": "application/json",
+          "access-control-allow-origin": "*" });
+        res.end(JSON.stringify(o)); };
+      if (u.pathname === "/api/app-key-handoff/request") {
+        const { req: hreq, error } = validateHandoffRequest(body);
+        if (error) return send(400, { error });
+        const id = crypto.randomBytes(24).toString("hex");
+        const receipt = crypto.randomBytes(24).toString("hex");
+        state.handoffs[id] = { status: "pending", ...hreq,
+          receipt, result: null };
+        return send(200, { id, receipt, kind: hreq.kind,
+          mode: hreq.mode || null, expires: hreq.expires,
+          approveUrl: "http://localhost:" + server.address().port +
+            "/auth.html#app-key-handoff=" + id,
+          poll: "/api/app-key-handoff/" + id + "/status" });
+      }
+      const parts = u.pathname.split("/");
+      const id = parts[3], action = parts[4];
+      const rec = state.handoffs[id];
+      if (!action && req.method === "GET") {
+        if (!rec) return send(200, { status: "expired" });
+        return send(200, { status: rec.status, kind: rec.kind,
+          mode: rec.mode || null, scopes: rec.scopes || null,
+          until: rec.until || null,
+          displayName: rec.displayName || "", app: rec.app,
+          item: rec.item, label: rec.label, purpose: rec.purpose,
+          requestId: rec.requestId, publicKey: rec.publicKey,
+          expires: rec.expires });
+      }
+      if (action === "result") {
+        const { status, result, error } =
+          validateHandoffResult(body, rec);
+        if (error) return send(400, { error });
+        if (!rec || rec.status !== "pending")
+          return send(409, { status: rec ? rec.status : "expired" });
+        rec.status = status; rec.result = result || null;
+        return send(200, { status });
+      }
+      if (action === "status") {
+        if (!rec) return send(200, { status: "expired" });
+        if (body.receipt !== rec.receipt)
+          return send(403, { status: "denied" });
+        const out = { status: rec.status, expires: rec.expires,
+          ...(rec.status === "done" ? { result: rec.result } : {}) };
+        if (["done", "cancelled", "expired"].includes(rec.status))
+          delete state.handoffs[id];
+        return send(200, out);
+      }
+      return send(404, { error: "not found" });
+    });
+  }
   if (u.pathname.startsWith("/api/pairing-signer/")) {
     let b = ""; req.on("data", c => b += c);
     return req.on("end", () => {
@@ -4225,6 +4286,120 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     window.__appKey === "rejected:cancelled", null, { timeout: 15000 });
   check("setupAppKey cancel rejects plainly", true);
   await ctxA.close();
+}
+
+{ // Native relay pairing: setup/delegate request -> approve
+  // sheet (create HID/profile/item states) -> poll meta +
+  // ciphertext single-read. Generic app/item only.
+  const pub65 = Buffer.concat([Buffer.from([4]),
+    Buffer.alloc(64, 9)]).toString("base64url");
+  const until = Math.floor(Date.now() / 1000) + 86400;
+  const mkReq = async body => {
+    const r = await fetch(base + "/api/app-key-handoff/request",
+      { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(body) });
+    return { code: r.status, body: await r.json() };
+  };
+  const poll = async (id, receipt) => {
+    const r = await fetch(base + "/api/app-key-handoff/" + id +
+      "/status", { method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receipt }) });
+    return { code: r.status, body: await r.json() };
+  };
+  const setupReq = await mkReq({ kind: "setup", mode: "delegate",
+    app: "example-app", item: "thing", label: "Thing",
+    purpose: "Set up your thing", displayName: "Typed Name",
+    scopes: ["thing/read"], until,
+    requestId: "harness-native-setup-1", publicKey: pub65,
+    expires: Date.now() + 30 * 60000 });
+  check("native setup pairing request accepted, mode echoed",
+    setupReq.code === 200 && setupReq.body.kind === "setup" &&
+    setupReq.body.mode === "delegate" &&
+    /#app-key-handoff=/.test(setupReq.body.approveUrl),
+    JSON.stringify(setupReq.body));
+  const sealReq = await mkReq({ kind: "setup",
+    app: "example-app", item: "thing", payload: "AQID",
+    requestId: "harness-native-seal-1", publicKey: pub65,
+    expires: Date.now() + 60000 });
+  check("native setup payload refused off relay",
+    sealReq.code === 400 && /payload/.test(sealReq.body.error),
+    JSON.stringify(sealReq.body));
+  const ctxN = await browser.newContext(
+    { viewport: { width: 420, height: 900 } });
+  const pN = await ctxN.newPage();
+  pN.on("pageerror", e => {
+    console.log("PAGEERROR native-handoff", e.message); failures++; });
+  await pN.goto(setupReq.body.approveUrl);
+  await pN.waitForFunction(() =>
+    /Set up your Thing/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Account/.test(document.getElementById("adoptSteps").innerText) &&
+    document.getElementById("adoptSetupName") &&
+    document.getElementById("adoptSetupName").value ===
+      "Typed Name" &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Create my Hypersnap ID" &&
+    /^\d{6}$/.test(
+      document.getElementById("adoptCode").textContent),
+    null, { timeout: 15000 });
+  check("native setup approve sheet profile-first, code shown", true);
+  const shotDirN = path.join(ROOT, "..", "your_files",
+    "hyperpass-native-pairing");
+  fs.mkdirSync(shotDirN, { recursive: true });
+  await pN.waitForTimeout(800);
+  await pN.screenshot({ path: path.join(shotDirN,
+    "native-setup-approve-mobile.png") });
+  await pN.click("#adoptCancel");
+  await pN.waitForTimeout(600);
+  const cancelled = await poll(setupReq.body.id,
+    setupReq.body.receipt);
+  const again = await poll(setupReq.body.id, setupReq.body.receipt);
+  check("native setup cancel poll single-read",
+    cancelled.body.status === "cancelled" &&
+    again.body.status === "expired" && !again.body.result,
+    JSON.stringify({ cancelled: cancelled.body, again: again.body }));
+  // Delegate kind sheet + done meta/ciphertext single-read.
+  const delReq = await mkReq({ kind: "delegate",
+    app: "example-app", item: "thing", label: "Thing",
+    purpose: "Read your thing", scopes: ["thing/read"], until,
+    requestId: "harness-native-delegate-1", publicKey: pub65,
+    expires: Date.now() + 600000 });
+  await pN.goto(delReq.body.approveUrl);
+  await pN.waitForFunction(() =>
+    /Allow scoped access/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /scoped signer for: thing\/read/.test(
+      document.getElementById("adoptBody").textContent),
+    null, { timeout: 15000 });
+  check("native delegate approve sheet scoped consent", true);
+  await pN.waitForTimeout(600);
+  await pN.screenshot({ path: path.join(shotDirN,
+    "native-delegate-approve-mobile.png") });
+  const meta = { v: 1, fid: "4294967472",
+    profile: { display: "Typed Name", pfp: null, url: null },
+    app: "example-app", item: "thing", label: "Thing",
+    itemId: "itm_abcdefgh12345678",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    scopes: ["thing/read"], until,
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) } };
+  const post = await fetch(base + "/api/app-key-handoff/" +
+    delReq.body.id + "/result", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ result: { publicKey: pub65,
+        ciphertext: "abcDEF123_-", meta } }) });
+  const done = await poll(delReq.body.id, delReq.body.receipt);
+  const reread = await poll(delReq.body.id, delReq.body.receipt);
+  check("native delegate poll meta + ciphertext single-read",
+    post.status === 200 && done.body.status === "done" &&
+    done.body.result.ciphertext === "abcDEF123_-" &&
+    done.body.result.meta.fid === "4294967472" &&
+    done.body.result.meta.profile.display === "Typed Name" &&
+    reread.body.status === "expired" && !reread.body.result,
+    JSON.stringify({ done: done.body, reread: reread.body }));
+  await ctxN.close();
 }
 
 

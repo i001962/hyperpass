@@ -101,7 +101,8 @@ test("previous signer can rotate; custody mismatch cannot", async () => {
 });
 
 import { validateHandoffRequest, validateHandoffResult,
-  HANDOFF_MAX_MS } from "../src/app-key-handoff.js";
+  HANDOFF_MAX_MS, HANDOFF_SETUP_MAX_MS }
+  from "../src/app-key-handoff.js";
 
 const pub65 = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 9)])
   .toString("base64url");
@@ -121,7 +122,7 @@ test("handoff request validates and caps expiry", () => {
 
 test("handoff rejects seal, hyperpass namespace, bad key/expiry", () => {
   assert.match(validateHandoffRequest(
-    { ...handoffReq, kind: "seal" }).error, /release/);
+    { ...handoffReq, kind: "seal" }).error, /release, setup/);
   assert.match(validateHandoffRequest(
     { ...handoffReq, app: "hyperpass" }).error, /bad app/);
   assert.match(validateHandoffRequest(
@@ -141,4 +142,77 @@ test("handoff result validates sealed payload and cancel", () => {
     /bad result/);
   assert.match(validateHandoffResult({ error: "nope" }).error,
     /bad result/);
+});
+
+test("handoff setup/delegate kinds validate generically", () => {
+  const setup = validateHandoffRequest({ ...handoffReq,
+    kind: "setup", displayName: "Typed Name",
+    expires: Date.now() + 86400000 });
+  assert.equal(setup.error, undefined);
+  assert.equal(setup.req.mode, "release");
+  assert.equal(setup.req.displayName, "Typed Name");
+  assert.ok(setup.req.expires <=
+    Date.now() + HANDOFF_SETUP_MAX_MS + 1000);
+  const until = Math.floor(Date.now() / 1000) + 86400;
+  const del = validateHandoffRequest({ ...handoffReq,
+    kind: "setup", mode: "delegate", scopes: ["thing/read"],
+    until });
+  assert.equal(del.error, undefined);
+  assert.deepEqual(del.req.scopes, ["thing/read"]);
+  assert.equal(del.req.until, until);
+  const bare = validateHandoffRequest({ ...handoffReq,
+    kind: "delegate", scopes: ["thing/read"], until });
+  assert.equal(bare.error, undefined);
+  assert.match(validateHandoffRequest({ ...handoffReq,
+    kind: "setup", payload: "AQID" }).error, /payload/);
+  assert.match(validateHandoffRequest({ ...handoffReq,
+    kind: "setup", mode: "seal" }).error, /mode/);
+  assert.match(validateHandoffRequest({ ...handoffReq,
+    kind: "delegate" }).error, /scopes/);
+  assert.match(validateHandoffRequest({ ...handoffReq,
+    kind: "delegate", scopes: ["thing/read"],
+    until: Math.floor(Date.now() / 1000) - 10 }).error, /expiry/);
+});
+
+test("handoff result meta bound to request, flags carried", () => {
+  const until = Math.floor(Date.now() / 1000) + 86400;
+  const { req } = validateHandoffRequest({ ...handoffReq,
+    kind: "setup", mode: "delegate", scopes: ["thing/read"],
+    until });
+  const meta = { v: 1, fid: "4294967472",
+    profile: { display: "Typed Name", pfp: null,
+      url: "https://example.com/me" },
+    app: "example-app", item: "signer", label: "Example signer",
+    setup: { mode: "delegate", createdAccount: true,
+      createdItem: true, existingItem: false },
+    itemId: "itm_abcdefgh12345678",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    scopes: ["thing/read"], until,
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) },
+    injected: "<script>" };
+  const out = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abcDEF123_-",
+      meta } }, req);
+  assert.equal(out.status, "done");
+  assert.equal(out.result.meta.fid, "4294967472");
+  assert.equal(out.result.meta.profile.display, "Typed Name");
+  assert.deepEqual(out.result.meta.setup, meta.setup);
+  assert.equal(out.result.meta.injected, undefined);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc" } }, req)
+    .error, /meta required/);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, app: "other-app" } } }, req).error,
+    /does not match/);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, scopes: ["thing/write"] } } }, req).error,
+    /delegation/);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, setup: { ...meta.setup,
+        createdItem: "yes" } } } }, req).error, /setup flags/);
 });
