@@ -73,12 +73,14 @@ footer{display:flex;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;co
 .embed .brand{margin-bottom:14px}
 </style></head><body><div class="wrap">
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
-<h1 id="headline"><span>One profile across Hypersnap apps</span></h1>
-<p class="sub" id="sub">Hyperpass lets you sign in with a passkey and take your name and photo from one Hypersnap app to the next.</p>
-<p class="sub" id="permissions">You decide what each app or agent can do and for how long. For example, you can let an app publish posts for a week without giving it permission to edit your profile.</p>
+<h1 id="headline"><span>You decide who can act on your behalf</span></h1>
+<p class="sub" id="sub">Hyperpass gives you one identity across Hypersnap apps. Sign in with a passkey and choose what each app or agent can do and for how long.</p>
+<p class="sub" id="permissions">Let an agent publish match reports for a week without giving it permission to edit your profile. You can revoke access early.</p>
+<p class="sub" id="portability">Moving to a new device? Save an encrypted backup and keep your recovery code separately. You can recover your account with the offline tool.</p>
 <p class="notice">Experimental and unaudited. Use a test account. Keep funds and production keys out.</p>
 <a class="action" id="tryDemo" href="/sdk-demo">Try signing in</a>
 <a class="action secondary" id="manageId" href="/auth">Manage your Hypersnap ID</a>
+<a class="action secondary" id="tryAgent" href="https://github.com/i001962/hyperpass/blob/main/docs/agent-access.md#agent-access-prompt">Try with an agent</a>
 <section class="guide" aria-labelledby="accountGuide">
 <h2 id="accountGuide">Keep access to your account</h2>
 <a href="/help">Lost a device?<span>Try a synced passkey or open the backup you saved.</span></a>
@@ -87,7 +89,6 @@ footer{display:flex;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;co
 <section class="guide" aria-labelledby="builderGuide">
 <h2 id="builderGuide">For builders</h2>
 <a href="https://github.com/i001962/hyperpass#connect-a-page">Add sign-in<span>Start with identity alone. Request permission when your app needs it.</span></a>
-<a href="https://github.com/i001962/hyperpass/blob/main/docs/agent-access.md">Authorize an agent<span>Grant limited access without sharing a permanent key.</span></a>
 <a href="https://github.com/i001962/hyperpass/tree/main/verifier">Verify an action<span>Check a delegate’s permission using your own records.</span></a>
 <a href="https://github.com/i001962/hyperpass/blob/main/docs/operate.md">Run your own service<span>Choose your signer domain, relay and optional integrations.</span></a>
 </section>

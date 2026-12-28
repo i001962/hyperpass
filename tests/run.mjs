@@ -1213,6 +1213,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     intro: document.getElementById("sub").textContent,
     permissions: document.getElementById("permissions").textContent,
     brand: document.querySelector(".brand").textContent.trim(),
+    agent: document.getElementById("tryAgent").getAttribute("href"),
+    portability: document.getElementById("portability").textContent,
     tryText: document.getElementById("tryDemo").textContent.trim(),
     tryHref: document.getElementById("tryDemo").closest("a").getAttribute("href"),
     tryPrimary: !document.getElementById("tryDemo").classList.contains("secondary"),
@@ -1223,9 +1225,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .filter(id => document.getElementById(id)),
     og: document.querySelector('meta[property="og:description"]').content }));
   check("root landing: sdk-demo primary, /auth secondary, no account UI",
-    landing.headline === "One profile across Hypersnap apps" &&
+    landing.headline === "You decide who can act on your behalf" &&
     landing.intro.includes("Hyperpass") && landing.intro.includes("passkey") &&
-    landing.permissions.includes("publish posts") &&
+    landing.permissions.includes("agent") && landing.permissions.includes("revoke") &&
+    landing.agent.endsWith("agent-access.md#agent-access-prompt") &&
+    landing.portability.includes("encrypted backup") &&
     landing.brand === "Powered by Hyperpass" &&
     landing.tryText === "Try signing in" &&
     landing.tryHref === "/sdk-demo" && landing.tryPrimary &&
