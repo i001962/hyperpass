@@ -1636,51 +1636,66 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await ctxM.close();
 }
 
-// Silent comment must not flash a modal. Stub auth: silent frame
-// replies consent-required, interactive frame signs silently and
-// replies success without hyperpass-ready. The SDK mounts the modal
-// frame hidden; sampled frames must never show a visible overlay.
+// A stale vault can miss the grant while a newly loaded document sees it.
+// Delay the reply past both of the old shell reveal timers.
 {
-  const ctxF = await isolatedContext();
-  const pF = await ctxF.newPage();
-  pF.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
-  await pF.route("**/auth.html*", route => {
-    // Hash payload never reaches the server; the stub page parses
-    // it in-browser, like the real auth page does.
-    route.fulfill({ contentType: "text/html", body: `<script>
-      const raw = location.hash.split("#sdk=")[1] || "";
-      const payload = JSON.parse(atob(raw.replace(/-/g, "+")
-        .replace(/_/g, "/")));
-      const reply = payload.interactive
-        ? { type: "hyperpass-result", id: payload.id,
-            result: { hash: "abc", fid: 4294967999 } }
-        : { type: "hyperpass-result", id: payload.id,
-            error: "consent-required:no-vault-signer" };
-      setTimeout(() => parent.postMessage(reply, "*"),
-        payload.interactive ? 400 : 50);
+  const context = await isolatedContext();
+  const p = await context.newPage();
+  let loads = 0;
+  await p.route("**/auth.html*", route => {
+    const fresh = ++loads > 1;
+    return route.fulfill({ contentType: "text/html", body: `<script>
+      const payload = JSON.parse(atob(location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/")));
+      function respond(q) {
+        const reply = { type: "hyperpass-result", id: q.id };
+        if (q.type === "vault.pubkey") reply.result = { vaultPersistent: true };
+        else if (q.type === "identity.read" && q.interactive) {
+          parent.postMessage({ type: "hyperpass-ready", id: q.id }, "*");
+          document.body.innerHTML = '<button>Reauthorize</button>';
+          document.querySelector("button").onclick = () =>
+            parent.postMessage({ ...reply, result: { fid: 42, pendingResult: { hash: "approved" } } }, "*");
+          return;
+        } else if (q.type === "cast.publish" && ${fresh} && q.text === "slow") {
+          reply.result = { hash: "abc", fid: 42 };
+          setTimeout(() => parent.postMessage(reply, "*"), 3000);
+          return;
+        } else reply.error = "consent-required:signer-renewal";
+        parent.postMessage(reply, "*");
+      }
+      addEventListener("message", e => {
+        if (e.data.type === "hyperpass-vault-request") respond({ ...e.data.req, id: e.data.id });
+      });
+      document.addEventListener("DOMContentLoaded", () => respond(payload));
     <\/script>` });
   });
-  await pF.goto(base + "/sdk-demo");
-  const flash = await pF.evaluate(async () => {
-    Hyperpass.configure({ origin: location.origin, authHash: null,
-      ui: { placement: "modal" } });
-    let visibleSamples = 0, samples = 0;
-    const sampler = setInterval(() => {
-      samples++;
-      const o = document.querySelector("[data-hyperpass-overlay]");
-      if (o && getComputedStyle(o).visibility !== "hidden" &&
-          o.getBoundingClientRect().width > 0) visibleSamples++;
-    }, 16);
-    const r = await Hyperpass.request({ type: "cast.publish",
-      app: "flash-test", text: "silent comment", scopes: ["cast.publish"] });
-    clearInterval(sampler);
-    return { hash: r.hash, visibleSamples, samples,
-      overlayLeft: !!document.querySelector("[data-hyperpass-overlay]") };
+  await p.goto(base + "/sdk-demo");
+  const flash = await p.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null, ui: { placement: "popup" } });
+    const input = document.body.appendChild(document.createElement("textarea"));
+    input.focus();
+    let blurred = false, opened = false, overlay = false;
+    input.onblur = () => { blurred = true; };
+    window.open = () => { opened = true; return null; };
+    const watch = new MutationObserver(records => {
+      for (const r of records) for (const node of r.addedNodes)
+        if (node.matches?.("[data-hyperpass-overlay]")) overlay = true;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    const r = await Hyperpass.request({ type: "cast.publish", app: "flash-test", text: "slow" });
+    watch.disconnect();
+    return { hash: r.hash, blurred, opened, overlay, focused: document.activeElement === input };
   });
-  check("silent comment: no visible modal at sampled frames",
-    flash.hash === "abc" && flash.visibleSamples === 0 &&
-    flash.samples > 5 && !flash.overlayLeft, JSON.stringify(flash));
-  await ctxF.close();
+  check("slow authorized cast keeps focus and mounts no dialog or popup",
+    loads === 2 && flash.hash === "abc" && flash.focused &&
+    !flash.blurred && !flash.opened && !flash.overlay, JSON.stringify(flash));
+  await p.evaluate(() => {
+    window.reauth = Hyperpass.request({ type: "cast.publish", app: "flash-test", text: "renew" });
+  });
+  const prompt = p.frameLocator("[data-hyperpass-overlay] iframe").getByText("Reauthorize");
+  await prompt.click({ timeout: 10000 });
+  check("permission failure shows explicit renewal and returns the approved cast",
+    await p.evaluate(async () => (await window.reauth).hash === "approved"));
+  await context.close();
 }
 
 // Hardening: non-extractable vault key, origin-bound sealed leaf,
