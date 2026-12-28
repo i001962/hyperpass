@@ -653,7 +653,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-1448";
+const APP_VERSION = "v2026.12.27-1755";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3462,7 +3462,8 @@ function showStep() {
         (appKeyOpened
           ? ". Existing access is below; extend or remove it."
           : ". Unlock to see the current end date, then " +
-            "extend or remove access.")
+            "extend or remove access.") +
+        (actingForSentence() ? " " + actingForSentence() : "")
       : adoptReq && adoptReq.kind === "setup"
       ? "Account first, then your " + adoptReq.label +
         ", then you approve. Nothing is released until you approve."
@@ -3470,7 +3471,8 @@ function showStep() {
           adoptReq.kind === "anchor")
       ? adoptAppName() +
         (adoptReq.sourceLabel ? " on " + adoptReq.sourceLabel : "") +
-        " is asking for permission. You are granting access."
+        " is asking for permission. You are granting access. " +
+        actingForSentence()
       : "Sealed app keys, released only with your approval.";
     renderAdopt();
   } else if (stage === "stepDevicePass") {
@@ -7668,7 +7670,10 @@ function renderDelegations() {
       ? "anchor|" + signer.anchor.name + "|" + signer.app
       : [signer.app, delegationSource(signer),
           (signer.scope || []).join(","),
-          signer.resource || ""].join("|");
+          signer.resource || "",
+          signer.acting_for && signer.acting_for.author
+            ? signer.acting_for.author.fid || signer.acting_for.author.name || ""
+            : ""].join("|");
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(signer);
   }
@@ -7720,6 +7725,16 @@ function renderDelegations() {
     const meta = [scopeText + " · until " +
       (Number.isFinite(effectiveUntil)
         ? dateWords(effectiveUntil) : "no expiry")];
+    if (signer.acting_for && signer.acting_for.mode === "agent")
+      meta.push("Publishes as " +
+        roleName(signer.acting_for.author, "agent") +
+        " · authorized by " +
+        roleName(signer.acting_for.sponsor, "sponsor") +
+        " · operator " +
+        roleName(signer.acting_for.operator, source));
+    else if (signer.acting_for)
+      meta.push("Publishes for " +
+        roleName(signer.acting_for.author, "you"));
     if (signer.anchor) meta.push(
       "Main name " + shortPublicName(signer.anchor.name) +
       (fid ? " · FID " + fid : "") +
@@ -8174,6 +8189,8 @@ function appKeyResultMeta(extra) {
     app: adoptReq.app, item: adoptReq.item,
     label: adoptReq.label,
     sourceLabel: adoptReq.sourceLabel || null,
+    ...(isScopedReq() ? { actingFor:
+      (extra && extra.actingFor) || actingForResolved() } : {}),
     ...(adoptReq.kind === "setup" ? { setup: {
       mode: adoptReq.mode || "release",
       createdAccount: !!adoptReq.createdAccount,
@@ -8239,6 +8256,8 @@ function finishExistingGrantStatus(result, signer) {
   const meta = appKeyResultMeta({
     status, sourceLabel: signer.source_label ||
       adoptReq.sourceLabel || null,
+    ...(signer.acting_for
+      ? { actingFor: signer.acting_for } : {}),
     signerId: signer.id, signerDid: signer.did,
     signerPub: signer.public_key, resource: signer.resource,
     grantedBy: "owner", scopes: signer.scope || [],
@@ -8508,13 +8527,73 @@ function adoptAppName() {
     /^(id|ai|cms|api)$/i.test(w) ? w.toUpperCase()
     : w[0].toUpperCase() + w.slice(1)).join(" ") || app;
 }
+function actingForRequest() {
+  return adoptReq && adoptReq.actingFor || null;
+}
+function actingForAccount() {
+  if (adoptReq && adoptReq.wallet)
+    return { fid: adoptReq.wallet.fid,
+      name: adoptReq.wallet.displayName || null };
+  const a = appKeyAccount();
+  return { fid: (a && a.fid) || (session && session.fid) || null,
+    name: a ? accountName(a) : null };
+}
+function actingForResolved() {
+  if (!isScopedReq()) return null;
+  const account = actingForAccount();
+  return Consent.resolveActingFor(actingForRequest(), {
+    fid: account.fid, name: account.name, app: adoptReq.app,
+    authorIsAccount: !!(adoptReq.createdAccount &&
+      adoptReq.actingFor && adoptReq.actingFor.mode === "agent"),
+    sourceLabel: adoptReq.sourceLabel || null });
+}
+function actingForDisplay() {
+  const req = actingForRequest();
+  if (!req) return null;
+  try { return actingForResolved(); } catch (e) {
+    return { mode: req.mode,
+      author: req.author ? { ...req.author, verified: false } : null,
+      sponsor: req.sponsor ? { ...req.sponsor, verified: false } : null,
+      operator: { label: (req.operator && req.operator.label) ||
+          adoptReq.sourceLabel || adoptAppName(),
+        app: adoptReq.app },
+      error: e.message };
+  }
+}
+function roleName(party, fallback) {
+  return party && (party.name || party.label ||
+    (party.fid ? "FID " + party.fid : null)) || fallback;
+}
+function actingForSentence() {
+  const roles = actingForDisplay();
+  if (!roles) return "";
+  if (roles.mode === "self")
+    return "Publish for me: work will show " +
+      roleName(roles.author, "you") + " as the author. ";
+  return "Publish as agent: work will show " +
+    roleName(roles.author, "the agent") + " as the author, " +
+    "authorized by " + roleName(roles.sponsor, "you") +
+    ". It will not publish as " +
+    roleName(roles.sponsor, "you") + ". Operator: " +
+    roleName(roles.operator, adoptAppName()) + ". " +
+    (roles.error ? roles.error + ". " : "");
+}
 function adoptConsentTitle() {
-  if (isAnchorRenewReq())
-    return "Renew " + adoptAppName() + " publishing access?";
+  const roles = actingForDisplay();
   const scopes = (adoptReq && adoptReq.scopes) || [];
   const verb = scopes.length === 1 &&
       /^(publish|post|post\.publish|cast\.publish)$/.test(scopes[0])
     ? delegateScopeWords(scopes[0]).toLowerCase() : null;
+  if (roles && roles.mode === "agent") {
+    const author = roleName(roles.author, "the agent");
+    if (isAnchorRenewReq())
+      return "Renew " + author + " publishing access?";
+    return verb ? "Allow " + adoptAppName() + " to " + verb +
+        " as " + author + "?"
+      : "Allow " + adoptAppName() + " access for " + author + "?";
+  }
+  if (isAnchorRenewReq())
+    return "Renew " + adoptAppName() + " publishing access?";
   return verb ? "Allow " + adoptAppName() + " to " + verb + "?"
     : "Allow " + adoptAppName() + " access?";
 }
@@ -8674,12 +8753,14 @@ async function appKeyApprove() {
             scopes: grant.scopes, until: grant.until, now,
             label: adoptReq.label,
             sourceLabel: adoptReq.sourceLabel || null,
+            actingFor: actingForResolved(),
             delegatePub: targetPub,
             anchor: { ...anchor, itemId: item.id } });
         const grantDoc = Consent.buildDelegateGrant({
           fid: session.fid, app: adoptReq.app, item: adoptReq.item,
           signer: del.signer, consent: del.consent,
           receipt: del.receipt, ucan: del.ucan, anchor,
+          actingFor: del.signer.acting_for,
           grantedBy: "owner" });
         const payload = A.enc.encode(JSON.stringify(grantDoc));
         appKeyEnv = await Pako.reseal(appKeyEnv, appKeyOpened,
@@ -8719,11 +8800,13 @@ async function appKeyApprove() {
         app: adoptReq.app, item: adoptReq.item,
         fid: session.fid, scopes: grant.scopes,
         until: grant.until, now, label: adoptReq.label,
-        sourceLabel: adoptReq.sourceLabel || null });
+        sourceLabel: adoptReq.sourceLabel || null,
+        actingFor: actingForResolved() });
       const grantDoc = Consent.buildDelegateGrant({
         fid: session.fid, app: adoptReq.app, item: adoptReq.item,
         signer: del.signer, consent: del.consent,
         receipt: del.receipt, ucan: del.ucan, seed: del.seed,
+        actingFor: del.signer.acting_for,
         grantedBy: "owner" });
       const payload = A.enc.encode(JSON.stringify(grantDoc));
       del.seed.fill(0);
@@ -9092,11 +9175,14 @@ async function walletApproveGrant() {
       recoverAddress: (digest, sig) => A.recoverAddress(digest, sig),
       signerSeed: seed, at: now });
     rec.signer.source_label = adoptReq.sourceLabel || null;
+    rec.signer.acting_for = actingForResolved();
+    rec.consent.acting_for = rec.signer.acting_for;
     const grantDoc = Consent.buildDelegateGrant({
       fid: adoptReq.wallet.fid, app: adoptReq.app,
       item: adoptReq.item, signer: rec.signer,
       consent: rec.consent, receipt: rec.receipt, ucan: rec.ucan,
-      seed, grantedBy: "external-wallet", typedData, signature });
+      seed, actingFor: rec.signer.acting_for,
+      grantedBy: "external-wallet", typedData, signature });
     const payload = A.enc.encode(JSON.stringify(grantDoc));
     seed.fill(0);
     const body = await sealReleasePayload(adoptReq, payload);
@@ -9138,12 +9224,20 @@ function renderAnchorIdentity(extra) {
   const card = document.createElement("div");
   card.className = "identityChain"; card.id = "anchorIdentity";
   const h = document.createElement("h2");
-  h.textContent = "Your main name"; card.appendChild(h);
+  const roles = actingForDisplay();
+  h.textContent = roles && roles.mode === "agent"
+    ? "Author main name" : "Your main name";
+  card.appendChild(h);
   const line = (text, cls) => {
     const el = document.createElement("p");
     if (cls) el.className = cls;
     el.textContent = text; card.appendChild(el); return el;
   };
+  if (roles && roles.mode === "agent")
+    line("Author: " + roleName(roles.author, "agent") +
+      " · Sponsor: " + roleName(roles.sponsor, "you") +
+      " · Operator: " + roleName(roles.operator, adoptAppName()) +
+      ". The sponsor authorizes access; the author owns the work.");
   const all = anchorSigners();
   let groups;
   if (identity.isDelegate) {
@@ -9164,9 +9258,14 @@ function renderAnchorIdentity(extra) {
       shortPublicName(identity.name) +
       (identity.item && identity.item.label
         ? " · " + identity.item.label : ""));
-    line("This name stays yours. " + adoptAppName() +
-      " gets replaceable publishing access for it; your main " +
-      "key never leaves Hyperpass.");
+    line(roles && roles.mode === "agent"
+      ? "This is " + roleName(roles.author, "the author") +
+        "'s main name. " + adoptAppName() +
+        " gets replaceable publishing access for it; the main " +
+        "key never leaves Hyperpass."
+      : "This name stays yours. " + adoptAppName() +
+        " gets replaceable publishing access for it; your main " +
+        "key never leaves Hyperpass.");
     groups = [identity.grants];
   } else if (identity.item) {
     line("Checking which sealed key is your main key…");
@@ -9347,7 +9446,8 @@ function renderAdopt() {
         new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
           .toLocaleDateString(undefined,
             { month: "short", day: "numeric", year: "numeric" }) +
-        ". Remove or renew this access in Settings, " +
+        ". " + actingForSentence() +
+        "Remove or renew this access in Settings, " +
         "Connected apps & devices." +
         (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.kind === "setup"
@@ -9360,7 +9460,8 @@ function renderAdopt() {
       ? adoptAppName() + " access allowed until " +
         new Date((adoptReq.grantedUntil || adoptReq.until) * 1000)
           .toLocaleDateString() +
-        ". Remove or renew it in Settings, Connected apps & devices." +
+        ". " + actingForSentence() +
+        "Remove or renew it in Settings, Connected apps & devices." +
         (adoptReq.handoffId ? " Return to the app to finish." : "")
       : adoptReq.handoffId
         ? "App key released, sealed to the requesting app. " +
@@ -9411,10 +9512,14 @@ function renderAdopt() {
               undefined, { month: "short", day: "numeric",
                 year: "numeric" })
           : "as requested") +
-        ". Nothing changes until you tap Extend access or " +
+        ". " + actingForSentence() +
+        "Nothing changes until you tap Extend access or " +
         "Remove access."
     : isScopedReq()
-      ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
+      ? (adoptReq.purpose &&
+          !(actingForDisplay() &&
+            actingForDisplay().mode === "agent")
+          ? adoptReq.purpose + ". " : "") +
         "Account: " + appKeyAccountText() + ". " +
         "Choose the permissions and how long they last. " +
         "Your full key stays with you, access ends " +
@@ -10039,6 +10144,7 @@ function adoptFromHash() {
             app: rec.app,
             item: rec.item, label: rec.label || rec.item,
             sourceLabel: rec.sourceLabel || "",
+            actingFor: rec.actingFor || undefined,
             purpose: rec.purpose || "", requestId: rec.requestId,
             expires: rec.expires, sdkId: "handoff",
             handoffId: id,

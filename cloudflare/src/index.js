@@ -421,6 +421,12 @@ export default {
               sourceLabel: "optional device/source label on " +
                 "delegate/anchor requests; returned in meta " +
                 "and grant, display only",
+              actingFor: "optional scoped-request roles " +
+                "{mode:self|agent,author:{fid,name}," +
+                "sponsor:{fid,name},operator:{label}}; " +
+                "agent distinguishes author from sponsor/" +
+                "operator, resolved roles returned in meta " +
+                "and grant with verified flags",
               setup: "kind=setup, mode=release|delegate|anchor|anchor-renew; " +
                 "account " +
                 "(create ID profile-first or unlock), item " +
@@ -435,7 +441,7 @@ export default {
                 "record to the caller-held delegate key, grant " +
                 "document sealed back, no seed",
               resultMeta: "result.meta {v,fid,profile,app,item," +
-                "label,setup{mode,createdAccount,createdItem," +
+                "label,actingFor,setup{mode,createdAccount,createdItem," +
                 "existingItem},itemId,signerId,signerDid,scopes," +
                 "until,proof} beside ciphertext; existing-grant " +
                 "Remove/Renew finishes removed|removal-queued|" +
@@ -630,6 +636,7 @@ export default {
             displayName: rec.displayName || "",
             app: rec.app, item: rec.item, label: rec.label,
             sourceLabel: rec.sourceLabel || "",
+            actingFor: rec.actingFor || null,
             purpose: rec.purpose, requestId: rec.requestId,
             publicKey: rec.publicKey, expires: rec.expires });
         }

@@ -54,6 +54,30 @@ const delegate = parseAppKeyFragment(frag({ v: 1, kind: "delegate",
 check("delegate fragment parses scopes + until",
   !!delegate.req && delegate.req.scopes[0] === "thing/read" &&
   delegate.req.until > Math.floor(Date.now() / 1000));
+const agentDelegate = parseAppKeyFragment(frag({ v: 1,
+  kind: "delegate", app: "example-app", item: "thing", requestId,
+  publicKey: b64urlEncode(recipientPub), scopes: ["publish"],
+  until: Math.floor(Date.now() / 1000) + 3600,
+  actingFor: { mode: "agent",
+    author: { fid: 4294967310, name: "Agent" },
+    sponsor: { fid: 4163, name: "Human" },
+    operator: { label: "Runtime" } },
+  expires: Date.now() + 300000, sdkId: "hp-appkey-agent" }));
+check("delegate actingFor author/sponsor/operator parses",
+  agentDelegate.req.actingFor.mode === "agent" &&
+  agentDelegate.req.actingFor.author.fid === "4294967310" &&
+  agentDelegate.req.actingFor.sponsor.name === "Human" &&
+  agentDelegate.req.actingFor.operator.label === "Runtime");
+check("actingFor on release refused", !!parseAppKeyFragment(
+  frag({ ...release, actingFor: { mode: "self" } })).error);
+check("agent actingFor without author refused",
+  !!parseAppKeyFragment(frag({ v: 1, kind: "delegate",
+    app: "example-app", item: "thing", requestId,
+    publicKey: b64urlEncode(recipientPub), scopes: ["publish"],
+    until: Math.floor(Date.now() / 1000) + 3600,
+    actingFor: { mode: "agent", sponsor: { fid: 4163 } },
+    expires: Date.now() + 300000,
+    sdkId: "hp-appkey-agent-bad" })).error);
 check("delegate without scopes refused", !!parseAppKeyFragment(
   frag({ v: 1, kind: "delegate", app: "example-app", item: "thing",
     requestId, publicKey: b64urlEncode(recipientPub),

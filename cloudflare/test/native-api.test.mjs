@@ -325,3 +325,43 @@ test("existing-grant remove finishes removed, not cancelled", () => {
       meta: { ...meta, accessBlocked: "yes" } } }, req).error,
     /status fields/);
 });
+
+test("actingFor relay request/meta bound, mismatch refused", () => {
+  const until = Math.floor(Date.now() / 1000) + 7 * 86400;
+  const actingFor = { mode: "agent",
+    author: { fid: "4294967310", name: "Agent" },
+    sponsor: { fid: "4163", name: "Human" },
+    operator: { label: "Runtime" } };
+  const { req, error } = validateHandoffRequest({ ...handoffReq,
+    kind: "delegate", scopes: ["publish"], until, actingFor });
+  assert.equal(error, undefined);
+  assert.deepEqual(req.actingFor, actingFor);
+  const meta = { v: 1, fid: "4163", displayName: "Human",
+    profile: null, app: "example-app", item: "signer",
+    label: "Example signer", itemId: "itm_abcdefgh12345678",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    signerPub: Buffer.alloc(32, 7).toString("base64url"),
+    resource: "hyperpass://fid/4163/app/example-app/item/signer",
+    grantedBy: "owner", scopes: ["publish"], until,
+    actingFor: { mode: "agent",
+      author: { fid: "4294967310", name: "Agent",
+        verified: false },
+      sponsor: { fid: "4163", name: "Human", verified: true },
+      operator: { label: "Runtime", app: "example-app" } },
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) } };
+  const out = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abcDEF123_-",
+      meta } }, req);
+  assert.equal(out.status, "done");
+  assert.equal(out.result.meta.actingFor.author.fid, "4294967310");
+  assert.equal(out.result.meta.actingFor.sponsor.verified, true);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, actingFor: { ...meta.actingFor,
+        author: { fid: "4163", name: "Human",
+          verified: true } } } } }, req).error, /actingFor/);
+  assert.match(validateHandoffRequest({ ...handoffReq,
+    actingFor }).error, /scoped/);
+});

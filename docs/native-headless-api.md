@@ -203,3 +203,5 @@ envelope partitioning and a registered team the user controls.
 paths, and error codes. `GET
 /.well-known/apple-app-site-association` currently lists no
 apps.
+
+Author/sponsor/operator roles: see [acting-for.md](acting-for.md). Scoped requests may carry `actingFor:{mode:"self"|"agent",author,sponsor,operator}`; resolved roles return in meta and the grant.

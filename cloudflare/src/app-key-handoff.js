@@ -43,6 +43,54 @@ function b64uBytes(v) {
   } catch { return null; }
 }
 
+
+function normalizeActingFor(value, resolved = false) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return false;
+  const mode = value.mode === undefined ? "self" : value.mode;
+  if (!["self", "agent"].includes(mode)) return false;
+  const party = v => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "object" || Array.isArray(v)) return false;
+    const fid = v.fid === undefined || v.fid === null || v.fid === ""
+      ? null : String(v.fid);
+    if (fid && !/^\d{1,19}$/.test(fid)) return false;
+    const name = clean(v.name || v.displayName, 80) || null;
+    if (resolved && typeof v.verified !== "boolean") return false;
+    return fid || name ? { fid, name,
+      ...(resolved ? { verified: v.verified } : {}) } : null;
+  };
+  const author = party(value.author), sponsor = party(value.sponsor);
+  if (author === false || sponsor === false) return false;
+  if (mode === "agent" && !author) return false;
+  if (resolved && (!author || !sponsor)) return false;
+  const operatorLabel = clean(value.operator &&
+    (value.operator.label || value.operator.name), 80) || null;
+  const operatorApp = resolved
+    ? clean(value.operator && value.operator.app, 64) || null : null;
+  return { mode, author, sponsor,
+    operator: operatorLabel || operatorApp
+      ? { label: operatorLabel, ...(resolved
+          ? { app: operatorApp } : {}) } : null };
+}
+function actingForMatchesRequest(metaRoles, reqRoles) {
+  if (!reqRoles) return true;
+  if (!metaRoles || metaRoles.mode !== reqRoles.mode) return false;
+  for (const role of ["author", "sponsor"]) {
+    const want = reqRoles[role], got = metaRoles[role];
+    if (!want) continue;
+    if (!got) return false;
+    if (want.fid && got.fid !== want.fid) return false;
+    // A verified account may fill in its profile name; an
+    // unverified claimed name must come back unchanged.
+    if (want.name && got.name !== want.name && !got.verified)
+      return false;
+  }
+  const wantOp = reqRoles.operator && reqRoles.operator.label;
+  const gotOp = metaRoles.operator && metaRoles.operator.label;
+  return !wantOp || gotOp === wantOp;
+}
+
 export function validateHandoffRequest(body, now = Date.now()) {
   if (!body || !["release", "setup", "delegate", "anchor",
         "anchor-renew"]
@@ -78,6 +126,9 @@ export function validateHandoffRequest(body, now = Date.now()) {
     displayName: clean(body.displayName, 32),
     requestId: body.requestId,
     publicKey: String(body.publicKey), expires };
+  const actingFor = normalizeActingFor(body.actingFor);
+  if (actingFor === false) return { error: "bad actingFor" };
+  if (actingFor) req.actingFor = actingFor;
   if (body.kind === "setup") {
     req.mode = body.mode === undefined ? "release" : body.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
@@ -124,6 +175,11 @@ export function validateHandoffRequest(body, now = Date.now()) {
       return { error: "anchor needs a sequence" };
     req.sequence = sequence;
   }
+  const scoped = body.kind === "delegate" || body.kind === "anchor" ||
+    body.kind === "anchor-renew" || (body.kind === "setup" &&
+      ["delegate", "anchor", "anchor-renew"].includes(req.mode));
+  if (req.actingFor && !scoped)
+    return { error: "actingFor needs a scoped request" };
   return { req };
 }
 
@@ -183,6 +239,15 @@ function validateMeta(meta, rec, statusResult = false) {
   if (!statusResult && rec && rec.sourceLabel &&
       out.sourceLabel !== rec.sourceLabel)
     return { error: "result meta sourceLabel mismatch" };
+  if (meta.actingFor !== undefined && meta.actingFor !== null) {
+    const roles = normalizeActingFor(meta.actingFor, true);
+    if (roles === false) return { error: "bad result meta actingFor" };
+    if (rec && !actingForMatchesRequest(roles, rec.actingFor))
+      return { error: "result meta actingFor mismatch" };
+    out.actingFor = roles;
+  } else if (rec && rec.actingFor) {
+    return { error: "result meta actingFor required" };
+  }
   if (rec && rec.kind === "setup") {
     const s = meta.setup;
     if (!s || typeof s !== "object" ||

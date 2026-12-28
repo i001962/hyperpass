@@ -47,6 +47,36 @@ export function b64urlDecode(text) {
 const clean = (v, max) => String(v || "")
   .replace(/[<>"']/g, "").trim().slice(0, max);
 
+// Acting-for roles for scoped grants. `self` is act-for-me:
+// author and sponsor are the approving account. `agent` is
+// act-as-agent: the author identity owns the work, a human
+// sponsor authorizes it, and the operator/runtime acts. Names
+// and FIDs here are request claims until auth resolves them
+// against the unlocked account (see docs/acting-for.md).
+export function normalizeActingFor(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return false;
+  const mode = value.mode === undefined ? "self" : value.mode;
+  if (!["self", "agent"].includes(mode)) return false;
+  const party = v => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "object" || Array.isArray(v)) return false;
+    const fid = v.fid === undefined || v.fid === null || v.fid === ""
+      ? null : String(v.fid);
+    if (fid && !/^\d{1,19}$/.test(fid)) return false;
+    const name = clean(v.name || v.displayName, 80) || null;
+    return fid || name ? { fid, name } : null;
+  };
+  const author = party(value.author), sponsor = party(value.sponsor);
+  if (author === false || sponsor === false) return false;
+  const operatorLabel = clean(
+    value.operator && (value.operator.label || value.operator.name), 80) ||
+    null;
+  if (mode === "agent" && !author) return false;
+  return { mode, author, sponsor,
+    operator: operatorLabel ? { label: operatorLabel } : null };
+}
+
 export function parseAppKeyFragment(hash) {
   if (!hash || !hash.startsWith("#app-key=")) return { error: "none" };
   let j;
@@ -76,6 +106,10 @@ export function parseAppKeyFragment(hash) {
     purpose: clean(j.purpose, 200),
     displayName: clean(j.displayName, 32),
     requestId: j.requestId, expires, sdkId: j.sdkId };
+  const actingFor = normalizeActingFor(j.actingFor);
+  if (actingFor === false)
+    return { error: "This request has bad author details. Try again." };
+  if (actingFor) req.actingFor = actingFor;
   if (j.kind === "setup") {
     req.mode = j.mode === undefined ? "release" : j.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
@@ -145,6 +179,11 @@ export function parseAppKeyFragment(hash) {
     if (!req.payloadBytes.length || req.payloadBytes.length > 65536)
       return { error: "This app-key payload is too large. Try again." };
   }
+  const scoped = j.kind === "delegate" || j.kind === "anchor" ||
+    j.kind === "anchor-renew" || (j.kind === "setup" &&
+      ["delegate", "anchor", "anchor-renew"].includes(req.mode));
+  if (req.actingFor && !scoped)
+    return { error: "Author details need a scoped permission request." };
   return { req };
 }
 

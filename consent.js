@@ -210,13 +210,106 @@
     return true;
   }
 
+
+  // ---- acting-for roles (publish-for-me vs publish-as-agent) ----
+  // A scoped grant names three roles separately: author (whose
+  // work/name it is), sponsor (the human who authorizes it), and
+  // operator (app/device/runtime that acts). `self` collapses
+  // author+sponsor to the approving account. `agent` keeps them
+  // distinct. Request names/FIDs are claims; resolveActingFor
+  // marks a party verified only when its FID is the unlocked
+  // approving account. A claimed sponsor label beside a verified
+  // author account is display provenance, never proof.
+  const cleanRoleText = (v, max) => typeof v === "string"
+    ? v.replace(/[<>\"']/g, "").trim().slice(0, max) || null : null;
+  function normalizeActingFor(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "object" || Array.isArray(value))
+      fail("bad_grant", "actingFor must be an object");
+    const mode = value.mode === undefined ? "self" : value.mode;
+    if (!["self", "agent"].includes(mode))
+      fail("bad_grant", "actingFor mode must be self or agent");
+    const party = v => {
+      if (v === undefined || v === null) return null;
+      if (typeof v !== "object" || Array.isArray(v))
+        fail("bad_grant", "actingFor party must be an object");
+      const fid = v.fid === undefined || v.fid === null || v.fid === ""
+        ? null : String(v.fid);
+      if (fid && !/^\d{1,19}$/.test(fid))
+        fail("bad_grant", "actingFor fid invalid");
+      const name = cleanRoleText(v.name || v.displayName, 80);
+      const verified = typeof v.verified === "boolean"
+        ? v.verified : undefined;
+      return fid || name
+        ? { fid, name, ...(verified === undefined
+            ? {} : { verified }) } : null;
+    };
+    const author = party(value.author), sponsor = party(value.sponsor);
+    if (mode === "agent" && !author)
+      fail("bad_grant", "agent actingFor needs an author");
+    const operatorLabel = cleanRoleText(
+      value.operator && (value.operator.label || value.operator.name), 80);
+    return { mode, author, sponsor,
+      operator: operatorLabel ? { label: operatorLabel } : null };
+  }
+  function resolveActingFor(value, { fid, name, app, sourceLabel,
+      authorIsAccount: forceAuthor } = {}) {
+    const req = normalizeActingFor(value) || { mode: "self",
+      author: null, sponsor: null, operator: null };
+    const account = { fid: fid == null ? null : String(fid),
+      name: cleanRoleText(name, 80), verified: true };
+    const operator = { label: (req.operator && req.operator.label) ||
+        cleanRoleText(sourceLabel, 80) || cleanRoleText(app, 80),
+      app: cleanRoleText(app, 64) };
+    if (req.mode === "self") {
+      if ((req.author && req.author.fid && account.fid &&
+            req.author.fid !== account.fid) ||
+          (req.sponsor && req.sponsor.fid && account.fid &&
+            req.sponsor.fid !== account.fid))
+        fail("bad_grant",
+          "self actingFor must name the approving account");
+      return { mode: "self", author: account, sponsor: account,
+        operator };
+    }
+    const authorIsAccount = !!forceAuthor ||
+      !!(req.author.fid && account.fid &&
+        req.author.fid === account.fid) ||
+      (!req.author.fid && req.sponsor && req.sponsor.fid &&
+        account.fid && req.sponsor.fid !== account.fid);
+    const sponsorIsAccount = !!(req.sponsor && req.sponsor.fid &&
+      account.fid && req.sponsor.fid === account.fid);
+    if (req.author.fid && req.sponsor && req.sponsor.fid &&
+        account.fid && !authorIsAccount && !sponsorIsAccount)
+      fail("bad_grant",
+        "unlock the author or sponsor account for this agent grant");
+    const author = authorIsAccount
+      ? { ...account, name: req.author.name || account.name }
+      : { fid: req.author.fid, name: req.author.name,
+          verified: false };
+    const sponsor = sponsorIsAccount || !req.sponsor ||
+        (!req.sponsor.fid && !authorIsAccount)
+      ? { ...account,
+          name: (req.sponsor && req.sponsor.name) || account.name }
+      : { fid: req.sponsor.fid, name: req.sponsor.name,
+          verified: false };
+    if (author.fid && sponsor.fid && author.fid === sponsor.fid)
+      fail("bad_grant", "agent author and sponsor must differ");
+    return { mode: "agent", author, sponsor, operator };
+  }
+  function actingForFacts(actingFor) {
+    if (!actingFor) return {};
+    return { acting_for: actingFor.mode,
+      author_fid: actingFor.author && actingFor.author.fid || null,
+      sponsor_fid: actingFor.sponsor && actingFor.sponsor.fid || null };
+  }
+
   // ---- scoped signer delegation ----
   // Creates a fresh Ed25519 signer, records it in core.signers,
   // grants a scoped consent carrying the UCAN, appends a receipt.
   // Returns the seed once: seal it as the app's item / release it
   // sealed to the app. Core never stores the seed.
   async function createDelegation(core, { issuerPrivPkcs8, issuerPub,
-      app, item, itemId, scopes, until, resource, fid, now, label, sourceLabel }) {
+      app, item, itemId, scopes, until, resource, fid, now, label, sourceLabel, actingFor }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(s => typeof s !== "string" || !s || s.length > 64))
@@ -230,22 +323,25 @@
     const did = didKeyFromEd25519(pub);
     const withUri = resource || resourceUri({ fid, app, item });
     const capabilities = scopes.map(can => ({ with: withUri, can }));
+    const roles = actingFor ? normalizeActingFor(actingFor) : null;
     const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
       audienceDid: did, capabilities, exp: until, iat: at,
-      facts: { app, item: item || null } });
+      facts: { app, item: item || null, ...actingForFacts(roles) } });
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       label: sourceLabel || label || app, source_label: sourceLabel || null,
       kind: "ed25519", app,
       public_key: b64u(pub), did, scope: scopes.slice(),
-      resource: withUri, created: at, expires: until, revoked: false };
+      resource: withUri, created: at, expires: until, revoked: false,
+      ...(roles ? { acting_for: roles } : {}) };
     core.signers = (core.signers || []).concat(signer);
     const consent = { id: "con_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       app, item_id: itemId || null, action: "delegate",
       scopes: scopes.slice(), signer_id: signer.id,
       resource: withUri, ucan, granted_by: "owner",
-      granted_at: at, until, revoked: false };
+      granted_at: at, until, revoked: false,
+      ...(roles ? { acting_for: roles } : {}) };
     core.consents = (core.consents || []).concat(consent);
     const receipt = await appendReceipt(core, { kind: "grant", app,
       signer_id: signer.id, consent_id: consent.id, scopes,
@@ -263,7 +359,7 @@
   // renew/revoke can re-sign superseding records.
   async function createAnchorDelegation(core, { issuerPrivPkcs8,
       issuerPub, app, item, itemId, scopes, until, resource, fid,
-      now, label, sourceLabel, delegatePub, anchor }) {
+      now, label, sourceLabel, delegatePub, anchor, actingFor }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(x => typeof x !== "string" || !x || x.length > 64))
@@ -292,17 +388,19 @@
     const did = didKeyFromEd25519(delegatePub);
     const withUri = resource || resourceUri({ fid, app, item });
     const capabilities = scopes.map(can => ({ with: withUri, can }));
+    const roles = actingFor ? normalizeActingFor(actingFor) : null;
     const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
       audienceDid: did, capabilities, exp: until, iat: at,
       facts: { app, item: item || null, anchor: anchor.name,
-        anchor_target: anchor.targetName } });
+        anchor_target: anchor.targetName,
+        ...actingForFacts(roles) } });
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       label: sourceLabel || label || app, source_label: sourceLabel || null,
       kind: "ed25519", app,
       public_key: b64u(delegatePub), did, scope: scopes.slice(),
       resource: withUri, created: at, expires: until,
-      revoked: false,
+      revoked: false, ...(roles ? { acting_for: roles } : {}),
       anchor: { name: anchor.name, target_name: anchor.targetName,
         sequence: anchor.sequence,
         validity_until: anchor.validityUntil,
@@ -329,7 +427,8 @@
       app, item_id: itemId || null, action: "anchor",
       scopes: scopes.slice(), signer_id: signer.id,
       resource: withUri, ucan, granted_by: "owner",
-      granted_at: at, until, revoked: false };
+      granted_at: at, until, revoked: false,
+      ...(roles ? { acting_for: roles } : {}) };
     core.consents = (core.consents || []).concat(consent);
     const receipt = await appendReceipt(core, { kind: "grant", app,
       signer_id: signer.id, consent_id: consent.id, scopes,
@@ -827,7 +926,8 @@
   // UCAN issued by the bundle-admin key, whose authority root is
   // the sealed handoff itself, not an offline custody signature.
   function buildDelegateGrant({ fid, app, item, signer, consent,
-      receipt, ucan, seed, grantedBy, typedData, signature, anchor }) {
+      receipt, ucan, seed, grantedBy, typedData, signature, anchor,
+      actingFor }) {
     const pub = ed25519FromDidKey(signer.did);
     return { v: 1, kind: "hyperpass-delegate-grant",
       fid: fid == null ? null : String(fid), app, item,
@@ -835,6 +935,8 @@
       signerPub: b64u(pub),
       scopes: (signer.scope || []).slice(),
       sourceLabel: signer.source_label || null,
+      actingFor: normalizeActingFor(actingFor ||
+        signer.acting_for || (consent && consent.acting_for)) || null,
       until: signer.expires, resource: signer.resource,
       ucan: ucan || null,
       ...(seed ? { seed: b64u(seed) } : {}),
@@ -862,6 +964,17 @@
       fail("bad_grant", "grant item mismatch");
     if (opts.fid != null && String(grant.fid) !== String(opts.fid))
       fail("bad_grant", "grant fid mismatch");
+    const actingFor = grant.actingFor
+      ? normalizeActingFor(grant.actingFor) : null;
+    if (opts.actingForMode && (!actingFor ||
+        actingFor.mode !== opts.actingForMode))
+      fail("bad_grant", "grant acting-for mode mismatch");
+    if (opts.authorFid != null && (!actingFor || !actingFor.author ||
+        String(actingFor.author.fid) !== String(opts.authorFid)))
+      fail("bad_grant", "grant author mismatch");
+    if (opts.sponsorFid != null && (!actingFor || !actingFor.sponsor ||
+        String(actingFor.sponsor.fid) !== String(opts.sponsorFid)))
+      fail("bad_grant", "grant sponsor mismatch");
     const resource = opts.resource || grant.resource;
     if (!resource || grant.resource !== resource)
       fail("bad_grant", "grant resource mismatch");
@@ -880,6 +993,9 @@
           "delegate grant revoked, superseded, or expired in core");
       if (signer.did !== grant.signerDid)
         fail("bad_grant", "core signer does not match grant");
+      if (signer.acting_for && jcs(normalizeActingFor(
+            signer.acting_for)) !== jcs(actingFor))
+        fail("bad_grant", "core acting-for does not match grant");
     }
     // Anchor grants: the pointer target must be this delegate
     // key, and an expired anchor stops honoring even inside
@@ -1128,6 +1244,7 @@
       signerId: grant && grant.signerId || null,
       signerDid: grant && grant.signerDid || null,
       sourceLabel: grant && grant.sourceLabel || null,
+      actingFor: grant && grant.actingFor || null,
       scopes: grant && Array.isArray(grant.scopes)
         ? grant.scopes.slice() : [],
       until: grant && Number.isInteger(grant.until)
@@ -1247,7 +1364,12 @@
             label: grant.sourceLabel || null, device: null },
           fid: grant.fid == null ? null : String(grant.fid),
           signerId: grant.signerId, signerDid: grant.signerDid,
-          signerPub: grant.signerPub, scopes: live.scopes,
+          signerPub: grant.signerPub, actingFor: live.actingFor || null,
+          authorFid: live.actingFor && live.actingFor.author
+            ? live.actingFor.author.fid : null,
+          sponsorFid: live.actingFor && live.actingFor.sponsor
+            ? live.actingFor.sponsor.fid : null,
+          scopes: live.scopes,
           until: live.until, resource: live.resource,
           anchor: live.anchor || null,
           action: checkedAction });
@@ -1262,6 +1384,10 @@
       .map(x => x.fid).filter(Boolean))];
     const distinctSigners = [...new Set(accepted
       .map(x => x.signerDid))];
+    const distinctAuthorFids = [...new Set(accepted
+      .map(x => x.authorFid).filter(Boolean))];
+    const distinctSponsorFids = [...new Set(accepted
+      .map(x => x.sponsorFid).filter(Boolean))];
     const minDistinctFids = opts.minDistinctFids == null
       ? 1 : opts.minDistinctFids;
     const minSigners = opts.minSigners == null
@@ -1271,10 +1397,13 @@
       can, resource: opts.resource || null,
       digest: opts.digest || null,
       accepted, rejected, distinctFids, distinctSigners,
+      distinctAuthorFids, distinctSponsorFids,
       counts: { accepted: accepted.length,
         rejected: rejected.length,
         distinctFids: distinctFids.length,
-        distinctSigners: distinctSigners.length },
+        distinctSigners: distinctSigners.length,
+        distinctAuthorFids: distinctAuthorFids.length,
+        distinctSponsorFids: distinctSponsorFids.length },
       quorum: { minDistinctFids, minSigners } };
   }
   // Open a sealed delegate/setup-delegate result with the
@@ -1333,6 +1462,7 @@
     eip712ConsentGrant, recordExternalGrant, CONSENT_DOMAIN,
     eip712DelegatedKeyAttestation, buildDelegatedKeyProof,
     verifyDelegatedKeyProof, recordDelegatedKeyProof,
+    normalizeActingFor, resolveActingFor,
     buildDelegateGrant, verifyDelegateGrant,
     signDelegateAction, verifyDelegateAction, openDelegateResult,
     publicDelegateGrant, buildContributorSource,

@@ -4489,6 +4489,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     window.__appKey = "pending";
     Hyperpass.anchorAppKey({ app: "example-app", item: "main-key",
       label: "Main key", sourceLabel: "Test device",
+      actingFor: { mode: "agent",
+        author: { fid: 4294967310, name: "Agent Author" },
+        sponsor: { fid: 4294967472, name: "Human Sponsor" },
+        operator: { label: "Test device" } },
       scopes: ["publish"],
       until: Math.floor(Date.now() / 1000) + 30 * 86400,
       targetPub: window.__anchorTargetPub, sequence: 7,
@@ -4503,16 +4507,20 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     { timeout: 15000 });
   const frameE = pA.frames().find(f => f.url().includes("#app-key="));
   await frameE.waitForFunction(() =>
-    /Allow Example App to publish\?/.test(
+    /Allow Example App to publish as Agent Author\?/.test(
       document.getElementById("authHeadline").textContent) &&
     /Example App on Test device is asking/.test(
       document.getElementById("authIntro").textContent) &&
-    /granting access/.test(
+    /Publish as agent/.test(
+      document.getElementById("authIntro").textContent) &&
+    /authorized by Human Sponsor/.test(
+      document.getElementById("authIntro").textContent) &&
+    /will not publish as Human Sponsor/.test(
       document.getElementById("authIntro").textContent) &&
     !/pointer|main name|replaceable key/i.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
-  check("anchorAppKey overlay plain consent inside host page", true);
+  check("anchorAppKey agent consent distinguishes author/sponsor", true);
   await frameE.evaluate(async () => {
     const custody = "0x" + "11".repeat(20);
     session = { fid: 4294967472, custody,
@@ -4542,7 +4550,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     null, { timeout: 15000 });
   await pA.waitForTimeout(700);
   await pA.screenshot({ path: path.join(shotDirA,
-    "anchor-grant-overlay.png") });
+    "acting-for-agent-overlay.png") });
   await frameE.click("#adoptPrimary");
   await pA.waitForFunction(() =>
     window.__appKey === "resolved", null, { timeout: 15000 });
@@ -4553,6 +4561,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         requestId: "harness-anchor-1" });
     const checked = await Hyperpass.verifyAnchorDelegate(grant,
       { can: "publish", app: "example-app", item: "main-key",
+        actingForMode: "agent", authorFid: 4294967310,
+        sponsorFid: 4294967472,
         requireAnchorRecord: true });
     const status = await Hyperpass.delegateGrantStatus(grant,
       { can: "publish" });
@@ -4563,7 +4573,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       [source], { can: "publish", requireAnchorRecord: true });
     return { meta: r.meta, seed: grant.seed || null,
       anchor: grant.anchor, liveUntil: checked.grant.until,
-      sourceLabel: grant.sourceLabel, status: status.state,
+      sourceLabel: grant.sourceLabel, actingFor: grant.actingFor,
+      status: status.state,
       aggOk: agg.ok,
       recTarget: checked.record.targetName,
       recSeq: checked.record.sequence };
@@ -4575,6 +4586,12 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     anchorProof.meta.scopes.join() === "publish" &&
     anchorProof.meta.sourceLabel === "Test device" &&
     anchorProof.sourceLabel === "Test device" &&
+    anchorProof.meta.actingFor.mode === "agent" &&
+    anchorProof.meta.actingFor.author.fid === "4294967310" &&
+    anchorProof.meta.actingFor.author.verified === false &&
+    anchorProof.meta.actingFor.sponsor.fid === "4294967472" &&
+    anchorProof.meta.actingFor.sponsor.verified === true &&
+    anchorProof.actingFor.operator.label === "Test device" &&
     anchorProof.status === "expiring" && anchorProof.aggOk &&
     anchorProof.meta.until <
       Math.floor(Date.now() / 1000) + 8 * 86400 &&
@@ -4616,6 +4633,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
           did: anchor.signerDid, scope: ["publish"],
           resource: anchor.resource, created: now,
           expires: anchor.until, revoked: false,
+          acting_for: anchor.actingFor,
           anchor: { name: anchor.anchor.name,
             target_name: anchor.anchor.targetName,
             sequence: anchor.anchor.sequence,
@@ -4631,6 +4649,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /Example App on Test device/.test(
       document.getElementById("delegationList").textContent) &&
     /Publish · until/.test(
+      document.getElementById("delegationList").textContent) &&
+    /Publishes as Agent Author · authorized by Human Sponsor/.test(
       document.getElementById("delegationList").textContent),
     null, { timeout: 15000 });
   // Another device advanced the pointer to sequence 20.

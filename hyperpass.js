@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "eced8159296e9de42e285973311e2ddad2e3a3d3cb4e7009e583d46aa88ca708";
+  let authHash = "9e0fc69e5b95af443ca7d0e114803d06f811760745c11cbc33d19f2994a8eccb";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1046,6 +1046,35 @@
         (!Array.isArray(opts.scopes) || !opts.scopes.length ||
          !(Number(opts.until) > 0)))
       throw new Error(kind + "AppKey: scopes + until required");
+    let actingFor = null;
+    if (opts.actingFor !== undefined && opts.actingFor !== null) {
+      if (!scoped)
+        throw new Error(kind + "AppKey: actingFor needs a scoped request");
+      const a = opts.actingFor;
+      const party = v => {
+        if (v === undefined || v === null) return null;
+        if (typeof v !== "object" || Array.isArray(v))
+          throw new Error(kind + "AppKey: actingFor party invalid");
+        const fid = v.fid == null || v.fid === "" ? null : String(v.fid);
+        if (fid && !/^\d{1,19}$/.test(fid))
+          throw new Error(kind + "AppKey: actingFor fid invalid");
+        const name = String(v.name || v.displayName || "")
+          .replace(/[<>"']/g, "").trim().slice(0, 80) || null;
+        return fid || name ? { fid, name } : null;
+      };
+      const mode = a && a.mode === undefined ? "self" : a && a.mode;
+      if (!a || typeof a !== "object" || Array.isArray(a) ||
+          !["self", "agent"].includes(mode))
+        throw new Error(kind + "AppKey: actingFor mode must be self or agent");
+      const author = party(a.author), sponsor = party(a.sponsor);
+      if (mode === "agent" && !author)
+        throw new Error(kind + "AppKey: agent actingFor needs author");
+      const operatorLabel = String(a.operator &&
+        (a.operator.label || a.operator.name) || "")
+        .replace(/[<>"']/g, "").trim().slice(0, 80) || null;
+      actingFor = { mode, author, sponsor,
+        operator: operatorLabel ? { label: operatorLabel } : null };
+    }
     if (scoped && Number(opts.until) >
         Math.floor(Date.now() / 1000) + 30 * 86400)
       throw new Error(kind +
@@ -1083,6 +1112,7 @@
       targetPub: anchored ? opts.targetPub : undefined,
       targetName: anchored ? opts.targetName : undefined,
       sequence: anchored ? Number(opts.sequence) : undefined,
+      actingFor: scoped ? actingFor || undefined : undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1594,7 +1624,11 @@
     // app item, and releases a delegate grant {seed, signerPub, scopes, until, proof}
     // sealed to the recipient key. Revocable/renewable in Settings.
     //   await Hyperpass.delegateAppKey({ app, item, scopes:
-    //     ["thing/read"], until: epochSeconds, requestId,
+    //     ["publish"], until: epochSeconds, requestId,
+    //     actingFor: { mode: "agent",
+    //       author: { fid: agentFid, name: "Agent name" },
+    //       sponsor: { fid: humanFid, name: "Human name" },
+    //       operator: { label: "This device" } },
     //     publicKey, expires, purpose });
     async delegateAppKey(opts) {
       return appKeyRequest("delegate", opts);

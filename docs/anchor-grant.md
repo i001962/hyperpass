@@ -215,3 +215,5 @@ The anchor alone is not authorization.
 `signAnchorRecord`, `verifyAnchorRecord`. Vectors:
 `tests/anchor.test.mjs`, including verification by the
 record adapter (`cloudflare/src/ipns-record.js`).
+
+Author/sponsor/operator roles: see [acting-for.md](acting-for.md). Scoped requests may carry `actingFor:{mode:"self"|"agent",author,sponsor,operator}`; resolved roles return in meta and the grant.

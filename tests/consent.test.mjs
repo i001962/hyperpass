@@ -490,5 +490,81 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
     expiredStatus.code === "expired");
 }
 
+// Acting-for: author owns work, sponsor authorizes, operator acts.
+{
+  const self = Consent.resolveActingFor({ mode: "self" },
+    { fid: 4163, name: "Human", app: "example-app",
+      sourceLabel: "Laptop" });
+  check("actingFor self author=sponsor=approving account",
+    self.author.fid === "4163" && self.sponsor.fid === "4163" &&
+    self.author.verified && self.operator.label === "Laptop");
+  const sponsored = Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310, name: "Agent" },
+      sponsor: { fid: 4163, name: "Human" },
+      operator: { label: "Runtime" } },
+    { fid: 4163, name: "Human", app: "example-app" });
+  check("actingFor agent sponsor verified, author claim distinct",
+    sponsored.author.fid === "4294967310" &&
+    sponsored.author.verified === false &&
+    sponsored.sponsor.fid === "4163" &&
+    sponsored.sponsor.verified === true &&
+    sponsored.operator.label === "Runtime");
+  const authorAccount = Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310, name: "Agent" },
+      sponsor: { name: "Human" } },
+    { fid: 4294967310, name: "Agent", app: "example-app" });
+  check("actingFor agent author verified, sponsor label unproven",
+    authorAccount.author.verified === true &&
+    authorAccount.sponsor.name === "Human" &&
+    authorAccount.sponsor.verified === false);
+  const createdAgent = Consent.resolveActingFor({ mode: "agent",
+      author: { name: "Agent" }, sponsor: { name: "Human" } },
+    { fid: 4294967310, name: "Agent", app: "example-app",
+      authorIsAccount: true });
+  check("actingFor created agent account is verified author",
+    createdAgent.author.fid === "4294967310" &&
+    createdAgent.author.verified === true &&
+    createdAgent.sponsor.verified === false);
+  let neither = false;
+  try { Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310 }, sponsor: { fid: 4163 } },
+    { fid: 999, app: "example-app" }); }
+  catch (e) { neither = e.code === "bad_grant"; }
+  check("actingFor neither author nor sponsor unlocked refused",
+    neither);
+  const core = { signers: [], consents: [], receipts: [] };
+  const d = await Consent.createDelegation(core, {
+    issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+    app: "example-app", item: "publish-key", fid: 4163,
+    scopes: ["publish"], until: now + 86400, now,
+    sourceLabel: "Runtime", actingFor: sponsored });
+  const grant = Consent.buildDelegateGrant({ fid: 4163,
+    app: "example-app", item: "publish-key", signer: d.signer,
+    consent: d.consent, receipt: d.receipt, ucan: d.ucan,
+    seed: d.seed, grantedBy: "owner" });
+  const live = await Consent.verifyDelegateGrant(grant,
+    { can: "publish", at: now + 10, actingForMode: "agent",
+      authorFid: 4294967310, sponsorFid: 4163, core });
+  check("actingFor grant/core/verifier roles roundtrip",
+    live.actingFor.author.name === "Agent" &&
+    core.signers[0].acting_for.sponsor.verified === true);
+  await Consent.verifyDelegateGrant(grant,
+      { can: "publish", at: now + 10, authorFid: 4163 })
+    .then(() => check("actingFor author mismatch refused", false),
+      e => check("actingFor author mismatch refused",
+        e.code === "bad_grant"));
+  const action = await Consent.signDelegateAction(d.seed, {
+    can: "publish", resource: grant.resource,
+    digest: "sha256:agent", at: now + 20 });
+  const agg = await Consent.verifyContributorSources(
+    [Consent.buildContributorSource({ grant, action })],
+    { can: "publish", digest: "sha256:agent", at: now + 30 });
+  check("contributor source counts author separately",
+    agg.ok && agg.accepted[0].authorFid === "4294967310" &&
+    agg.accepted[0].sponsorFid === "4163" &&
+    agg.counts.distinctAuthorFids === 1);
+}
+
+
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
 process.exit(failures ? 1 : 0);
