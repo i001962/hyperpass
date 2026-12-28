@@ -1932,9 +1932,6 @@ async function signerOnNode(fid, pub, issuedAt) {
     await new Promise(r => setTimeout(r, 1000));
   }
 }
-async function signerLiveOnNode(fid, pub, issuedAt) {
-  return !!(await signerOnNode(fid, pub, issuedAt));
-}
 // Verify a local signer record against the node. Returns the
 // onchain scope types when known, null when liveness is trusted
 // from the unexpired local record (fresh-signer grace or node-read
@@ -2381,7 +2378,12 @@ async function openSealedAppSigner(app, scope, leafOverride, leafApp) {
       return null;
     }
     try {
-      if (!(await signerLiveOnNode(data.fid, data.pub, data.issuedAt))) { vaultReason = "signer-not-live"; return null; }
+      const live = await signerOnNode(data.fid, data.pub, data.issuedAt);
+      if (!live || (scope && live.scopes?.length &&
+          !live.scopes.map(Number).includes(SCOPE_TYPES[scope]))) {
+        vaultReason = "signer-not-live";
+        return null;
+      }
     } catch (e) {
       // Relay hiccup proves nothing about the signer. Falling to
       // consent here flashed a modal on every comment during a

@@ -11,7 +11,7 @@
   // Deployment preflight checks the fetched page. Browser navigation is
   // a separate request and still requires a trusted signer origin.
   // A signed manifest supplements the SDK pin. It cannot replace it.
-  let authHash = "8015b0179200aededd1bea0be3e9274f863875e71558dfb28f80a36b3760084d";
+  let authHash = "594332e27517a59aff93b4bd17568f986d0f9e9a179cc8162e560aa75c2139c7";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -364,7 +364,7 @@
   // One stable dialog shell: loading state at final size, provider
   // frame hidden until auth signals its first complete UI is ready
   // (hyperpass-ready). No blank frame, no intermediate stage flash.
-  function modalShell(placement, title, onClose, delayReveal) {
+  function modalShell(placement, title, onClose, delayReveal, requireReady = false) {
     const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const overlay = document.createElement("div");
     overlay.dataset.hyperpassOverlay = "1";
@@ -435,7 +435,7 @@
     const showLoading = () => { overlay.style.visibility = ""; };
     // Fallback: never strand the user on the loading shell if an
     // older signer page does not send hyperpass-ready.
-    frame.addEventListener("load", () => setTimeout(reveal, 2500));
+    if (!requireReady) frame.addEventListener("load", () => setTimeout(reveal, 2500));
     const teardown = () => { document.removeEventListener("keydown", onKey);
       overlay.remove(); };
     return { overlay, frame, reveal, showLoading, teardown };
@@ -451,18 +451,25 @@
         const cancel = () => { if (!pending.has(id)) return;
           pending.delete(id); if (shellRef) shellRef.teardown();
           reject(new Error("cancelled")); };
+        // A connect that carries a cast can complete silently too.
+        const requireReady = req.pendingAction?.type === "cast.publish";
         const { overlay, frame, reveal, showLoading, teardown } =
-          modalShell(placement, "Hyperpass", cancel, true);
+          modalShell(placement, "Hyperpass", cancel, true, requireReady);
         // Grace period: silent signing usually settles well inside
         // this. Only a request still pending after it earns a
         // visible loading shell.
         const grace = setTimeout(() => {
-          if (pending.has(id)) showLoading();
-        }, 1500);
-        shellRef = { teardown };
-        const cleanup = teardown;
-        pending.set(id, { resolve: v => { clearTimeout(grace); cleanup(); resolve(v); },
-          reject: e => { clearTimeout(grace); cleanup(); reject(e); }, reveal });
+          if (!pending.has(id)) return;
+          if (!requireReady) return showLoading();
+          pending.delete(id);
+          teardown();
+          reject(new Error("No signer reply. Check whether the cast posted before retrying."));
+        }, requireReady ? 45000 : 1500);
+        const cleanup = () => { clearTimeout(grace); teardown(); };
+        shellRef = { teardown: cleanup };
+        pending.set(id, { resolve: v => { cleanup(); resolve(v); },
+          reject: e => { cleanup(); reject(e); },
+          reveal: () => { clearTimeout(grace); reveal(); } });
         overlay.onclick = e => { if (e.target === overlay) cancel(); };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         document.body.appendChild(overlay);
@@ -499,37 +506,40 @@
   // signer leaf never opened and consent looped. Same frame keeps
   // the in-memory keypair; leaf opens until the window closes.
   let vaultFrame = null, vaultFrameReady = null;
-  async function iframeRequest(req, timeoutMs) {
+  async function iframeRequest(req, timeoutMs, fresh = false) {
     await verifySignerPage();
     return new Promise((resolve, reject) => {
       const id = "hp" + (++seq) + Math.random().toString(36).slice(2, 8);
-      const reuse = vaultFrame && vaultFrame.isConnected;
+      const reuse = !fresh && vaultFrame && vaultFrame.isConnected;
       const frame = reuse ? vaultFrame : document.createElement("iframe");
-      if (!reuse) { vaultFrame = frame; vaultFrameReady = null; }
+      if (!reuse && !fresh) { vaultFrame = frame; vaultFrameReady = null; }
       frame.style.display = "none";
-      // Consent/unlock replies come back immediately; this timeout only
-      // guards a hung frame. It must outlast a slow submit, or the popup
-      // fallback would repeat an action that already landed.
-      const timer = setTimeout(() => { cleanup(); reject(new Error("consent-required")); }, timeoutMs || 45000);
-      function cleanup() { clearTimeout(timer); clearTimeout(hangTimer); pending.delete(id); }
-      // A hung vault frame is torn down so the next request rebuilds it.
-      const hangTimer = setTimeout(() => {
-        if (vaultFrame === frame) { vaultFrame = null; frame.remove(); }
-      }, (timeoutMs || 45000) + 5000);
+      // A missing reply is ambiguous. Never replay a write on timeout.
+      const timer = setTimeout(() => {
+        cleanup();
+        if (vaultFrame === frame) {
+          vaultFrame = null;
+          vaultFrameReady = null;
+          frame.remove();
+        }
+        reject(new Error("Vault timed out. Check whether the action completed before retrying."));
+      }, timeoutMs || 45000);
+      function cleanup() {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (fresh) frame.remove();
+      }
       pending.set(id, {
         resolve: v => { cleanup(); resolve(v); },
         reject: e => { cleanup(); reject(e); },
       });
-      if (reuse && vaultFrameReady) {
-        frame.contentWindow.postMessage(
-          { type: "hyperpass-vault-request", id, req }, origin);
-      } else if (reuse) {
+      if (reuse) {
         vaultFrameReady.then(() => {
           if (pending.has(id)) frame.contentWindow.postMessage(
             { type: "hyperpass-vault-request", id, req }, origin);
         });
       } else {
-        vaultFrameReady = new Promise(r =>
+        if (!fresh) vaultFrameReady = new Promise(r =>
           frame.addEventListener("load", () => r(), { once: true }));
         frame.src = origin + "/auth.html#sdk=" + payloadFor(req, id);
         document.body.appendChild(frame);
@@ -2338,7 +2348,11 @@
           ? opts.displayName.slice(0, 64) : null,
         scopes: (opts && opts.scopes) || [],
         pendingAction: (opts && opts.pendingAction) || null,
-        placement: (opts && opts.placement) || null,
+        // Keep cast grants in the same storage partition as the silent
+        // vault. A popup can only see first-party signer records.
+        placement: opts.pendingAction?.type === "cast.publish" ? "modal" :
+          opts.placement || (scopes0.includes("cast.publish") && ui.placement === "popup"
+            ? "modal" : null),
         publishedUrl: (opts && opts.publishedUrl) || null,
         rememberedWalletAccounts: rememberedWalletAccounts(app0),
         activeIdentity: (() => { const a = reconcileIdentity(app0);
@@ -2471,25 +2485,28 @@
           window.__hpVaultReason = e.message;
         }
       }
-      // The vault iframe may not see popup-written storage: browsers
-      // partition third-party iframe storage by top-level site. Fall
-      // back to the popup, which signs with the same scoped vault
-      // signer in first-party storage and closes itself.
-      try { return await popupRequest({ ...req, app,
-        sealedAppSigner: sess && sess.sealedAppSigner,
-        sealedAppSignerApp: sess && sess.app }); }
-      catch (e) {
-        if (!String(e.message).startsWith("consent-required")) throw e;
-        console.warn("[hyperpass] silent vault unavailable:", e.message);
-        window.__hpVaultReason = e.message;
+      // A restored session may be newer than the persistent frame. Give
+      // casts one fresh, hidden signer document before requesting consent.
+      // Keep the original vault alive for memory-only sealed keys.
+      const cast = req.type === "cast.publish";
+      const retry = signer => {
+        const action = { ...req, app, sealedAppSigner: signer?.sealedAppSigner,
+          sealedAppSignerApp: signer?.app };
+        return cast ? iframeRequest(action, 45000, true) : popupRequest(action);
+      };
+      if (!cast || !opaqueContext()) {
+        try { return await retry(sess); }
+        catch (e) {
+          if (!String(e.message).startsWith("consent-required")) throw e;
+          window.__hpVaultReason = e.message;
+        }
       }
       const identity = await window.Hyperpass.connect({ app,
         scopes: Array.isArray(req.scopes) && req.scopes.length ? req.scopes : [req.type],
         pendingAction: req });
       if (identity && identity.pendingResult) return identity.pendingResult;
       try {
-        return await popupRequest({ ...req, app, sealedAppSigner: identity && identity.sealedAppSigner,
-          sealedAppSignerApp: app });
+        return await retry(identity);
       } catch (e) {
         if (String(e.message).startsWith("consent-required"))
           throw new Error("This browser window cannot save your " +
