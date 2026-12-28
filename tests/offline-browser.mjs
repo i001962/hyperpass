@@ -1,0 +1,56 @@
+import { chromium } from "playwright-core";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+const A = createRequire(import.meta.url)("../auth-crypto.js");
+
+test("local file checks a backup offline, gates reveal and clears the UI", { timeout: 60000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "hp-browser-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const html = join(dir, "offline.html");
+  execFileSync(process.execPath, ["recovery/build.mjs", html], { cwd: new URL("../", import.meta.url) });
+  const key = A.rand(32), salt = A.rand(16), code = A.recoveryCode();
+  const custody = A.custodyAddress(key);
+  const record = { custody, salt: A.b64(salt), signerPub: A.hex(A.rand(32)),
+    recoverySealed: await A.seal(await A.aesKeyFromRecovery(code, salt),
+      A.enc.encode(JSON.stringify({ custodyPriv: A.hex(key) })), "custody:" + custody) };
+  const checksum = A.hex(await crypto.subtle.digest("SHA-256", A.enc.encode(JSON.stringify(record))));
+  const buffer = Buffer.from(JSON.stringify({ type: "hyperpass-encrypted-backup", version: 1, record, checksum }));
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({ offline: true, viewport: { width: 360, height: 740 } });
+  const page = await context.newPage();
+  const errors = [], network = [];
+  page.on("pageerror", err => errors.push(err.message));
+  page.on("request", req => { if (!req.url().startsWith("file:")) network.push(req.url()); });
+  await page.goto(pathToFileURL(html).href);
+  await page.setInputFiles("#file", { name: "backup.json", mimeType: "application/json", buffer });
+  await page.fill("#secret", "incorrect");
+  await page.click("#check");
+  await page.waitForSelector("#status[data-error=true]");
+  assert.equal(await page.inputValue("#secret"), "");
+  assert.equal(await page.isVisible("#exit"), false);
+  await page.fill("#secret", code);
+  await page.click("#check");
+  await page.waitForSelector("#exit");
+  assert.ok((await page.textContent("#status")).includes(custody));
+  assert.equal(await page.textContent("#key"), "");
+  await page.click("summary");
+  assert.ok(await page.isDisabled("#reveal"));
+  await page.check("#confirm");
+  await page.fill("#secret", code);
+  await page.click("#reveal");
+  await page.waitForSelector("#key:not(:empty)");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.click("#clear");
+  assert.equal(await page.textContent("#key"), "");
+  assert.equal(await page.inputValue("#file"), "");
+  assert.equal(await page.isVisible("#exit"), false);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(network, []);
+});
