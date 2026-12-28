@@ -1,36 +1,19 @@
-# Hyperpass on Cloudflare
+# Choose a Hyperpass relay
 
-Serverless installer target, and the deploy option our live system runs.
-It does not replace the
-current VPS relay on `main`; it lives beside it so the two can be
-compared without touching production.
+| Distribution | Entry point | Included |
+| --- | --- | --- |
+| Core | src/index.js | Identity, encrypted storage, pairing, invitations, handoff and signed message submission |
+| Hosted | src/hosted.js | Core plus X attribution, optional avatars, IPNS publishing and scheduled republishing |
 
-## Shape
+For an independent deployment, copy wrangler.core.jsonc, set a unique Worker name and your Hypersnap gRPC host, build static assets, then run Wrangler with `--config` pointing at your copy. The core example has no custom domain or scheduled publishing. The shared frontend can still display optional integration controls. Unavailable APIs return 404. The shared storage class retains its existing methods so switching the composition of an existing Worker does not require a schema change.
 
-```text
-Browser / SDK
-  |
-  +-- static assets: index.html, auth.html, hyperpass.js, demo
-  |
-  +-- Worker /api/*
-        |
-        +-- BundleStore Durable Object, one per credential ID
-        +-- PairingRoom Durable Object, one per pairing ID
-        |
-        +-- outbound TCP socket
-              |
-              +-- minimal unary h2c gRPC client
-                    |
-                    +-- Hypersnap node :3383
-```
+For the existing hosted composition use wrangler.jsonc. **Before rollout**, set AVATAR_HOSTS to an explicit comma-separated list of trusted public image hostnames if sandboxed embeds still need the image bridge. An empty list turns that endpoint off. It accepts only small raster images from those hosts, without redirects. Direct profile images are unaffected. Do not allow hosts that proxy arbitrary URLs. The social proof service is optional profile attribution. It must never authorize a session.
 
-The static files are copied from the repository root by
-`scripts/build.mjs`. The Worker implements the same `/api/*` surface
-as `relay.py`: registration info, native account, signers, cast,
-casts by parent, profile, encrypted bundles, pairing, X verification,
-and signed-message submission.
+To remove publishing from an existing deployment, remove its registration and cron after moving any IPNS republishing responsibility to your own operator. Changing a Worker name creates separate storage. Export and verify account backups and app bundles before migrating. Existing passkeys remain scoped to their relying party. A new domain can require enrolling new passkeys. This configuration does not automatically copy Durable Objects or port app grants.
 
-## Why Durable Objects
+## Hosted deployment details
+
+
 
 Yes, Durable Objects are the right primitive here, but only for the
 two pieces of state that need coordination:
