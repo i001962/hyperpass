@@ -493,6 +493,24 @@ async function readyAppKeyFrame(page) {
   check("blank profile is optional", !blank.complete && blank.missing.join() === "displayName,pfp");
   await p.evaluate(async () => { await Hyperpass.editProfile({ app: "crop" }); });
   check("URL-only profile works without a host", !await p.locator("[data-photo]").isVisible());
+  // Edit profile shares the wallet Settings visual system: same card,
+  // type, pill buttons and blue primary, not its own gray style.
+  check("Edit profile matches Settings styling", await p.evaluate(() => {
+    const box = document.querySelector('section[aria-label="Edit profile"]');
+    const save = [...box.querySelectorAll("button")]
+      .find(b => b.textContent === "Save profile");
+    const cancel = [...box.querySelectorAll("button")]
+      .find(b => b.textContent === "Cancel");
+    const input = box.querySelector('[name="display"]');
+    const cs = getComputedStyle(box), ss = getComputedStyle(save),
+      xs = getComputedStyle(cancel), is = getComputedStyle(input);
+    return cs.borderRadius === "16px" && cs.fontSize === "15px" &&
+      cs.padding === "24px" && ss.borderRadius === "999px" &&
+      ss.backgroundColor === "rgb(26, 115, 232)" &&
+      xs.borderRadius === "999px" &&
+      xs.backgroundColor === "rgba(0, 0, 0, 0)" &&
+      is.borderRadius === "12px";
+  }));
   await p.getByLabel("Display name").fill("Crop user");
   await p.getByText("Save profile", { exact: true }).click();
   await p.click("#hp-byo-cancel");
