@@ -96,6 +96,26 @@ export function normalizeInitiation(value) {
   return { initiatedBy, inviteId, inviteDigest, requestDigest };
 }
 
+export function normalizeInviteContext(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value) ||
+      (value.destination != null &&
+        (typeof value.destination !== "object" ||
+         Array.isArray(value.destination)))) return false;
+  const out = {
+    label: clean(value.label || value.title, 128) || null,
+    detail: clean(value.detail || value.summary, 280) || null,
+    destination: value.destination ? {
+      label: clean(value.destination.label ||
+        value.destination.name, 128) || null,
+      id: clean(value.destination.id, 128) || null,
+    } : null,
+  };
+  if (out.destination && !out.destination.label &&
+      !out.destination.id) out.destination = null;
+  return out.label || out.detail || out.destination ? out : null;
+}
+
 export function parseAppKeyFragment(hash) {
   if (!hash || !hash.startsWith("#app-key=")) return { error: "none" };
   let j;
@@ -133,6 +153,10 @@ export function parseAppKeyFragment(hash) {
   if (initiation === false)
     return { error: "This request has bad initiation details. Try again." };
   if (initiation) req.initiation = initiation;
+  const context = normalizeInviteContext(j.context);
+  if (context === false)
+    return { error: "This request has bad context details. Try again." };
+  if (context) req.context = context;
   if (j.kind === "setup") {
     req.mode = j.mode === undefined ? "release" : j.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))

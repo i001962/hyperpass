@@ -75,4 +75,4 @@ needs a parent-grant proof with attenuation (child scopes and
 expiry no wider than parent) and cascade removal. Do not treat
 a caller-supplied parent label as that proof.
 
-Human invite / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Both paths converge on the same scoped request; digests bind destination, scopes, expiry, sponsor claim, author, and operator.
+Human invite relay / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Claim link/code/prompt, agent claims destination keys only, exact request auto-registers for pending human approval; digests bind destination context, scopes, expiry, sponsor claim, author, and operator.

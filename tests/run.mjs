@@ -5,8 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import crypto from "node:crypto";
-import { validateHandoffRequest, validateHandoffResult }
+import { validateHandoffRequest, validateHandoffResult,
+  verifyHandoffInitiation }
   from "../cloudflare/src/app-key-handoff.js";
+import { createRelayInvite, claimRelayInvite, inviteSummary,
+  invitePrompt } from "../cloudflare/src/agent-invite-relay.js";
 import { verifyIpnsRecord, decodeRecordBase64 }
   from "../cloudflare/src/ipns-record.js";
 
@@ -98,6 +101,105 @@ const server = http.createServer((req, res) => {
       sequence: rec.sequence, validity: rec.validity }
       : { name, published: false, sequence: 0 });
   }
+  if (u.pathname.startsWith("/api/agent-invite")) {
+    let b = ""; req.on("data", c => b += c);
+    return req.on("end", async () => {
+      const body = b ? JSON.parse(b) : {};
+      state.invites = state.invites || {};
+      state.handoffs = state.handoffs || {};
+      const send = (code, o) => { res.writeHead(code,
+        { "content-type": "application/json",
+          "access-control-allow-origin": "*" });
+        res.end(JSON.stringify(o)); };
+      const baseUrl = "http://localhost:" +
+        server.address().port;
+      if (u.pathname === "/api/agent-invite") {
+        const made = await createRelayInvite(body);
+        if (made.error) return send(400, { error: made.error });
+        const id = crypto.randomBytes(24).toString("hex");
+        const claim = crypto.randomBytes(24).toString("hex");
+        const receipt = crypto.randomBytes(24).toString("hex");
+        state.invites[id] = { status: "waiting",
+          invite: made.invite, context: made.context,
+          expires: made.expires, claim, receipt, claimed: null };
+        const summary = inviteSummary(made.invite, made.context);
+        const claimUrl = baseUrl + "/auth.html#agent-invite=" +
+          id + "." + claim;
+        const code = id + "." + claim;
+        return send(200, { id, receipt, status: "waiting",
+          expires: made.expires, claimUrl, code, summary,
+          prompt: invitePrompt({ claimUrl, code, summary,
+            expires: made.expires }) });
+      }
+      const parts = u.pathname.split("/");
+      const id = parts[3], action = parts[4];
+      const rec = state.invites[id];
+      if (!rec) return send(200, { status: "expired" });
+      const summary = inviteSummary(rec.invite, rec.context);
+      if (action === "preview") {
+        if (body.claim !== rec.claim &&
+            body.receipt !== rec.receipt)
+          return send(403, { error: "invite code not recognized" });
+        return send(200, { status: rec.status,
+          expires: rec.expires, summary,
+          ...(rec.claimed ? {
+            approveUrl: rec.claimed.approveUrl,
+            requestDigest: rec.claimed.requestDigest,
+            approvalExpires: rec.claimed.expires } : {}) });
+      }
+      if (action === "claim") {
+        if (body.claim !== rec.claim)
+          return send(403, { error: "invite code not recognized" });
+        const claimed = await claimRelayInvite(rec, body);
+        if (claimed.error)
+          return send(claimed.status || 400,
+            { error: claimed.error });
+        const { req: hreq, error } =
+          validateHandoffRequest(claimed.request);
+        if (error) return send(400, { error });
+        const exact = await verifyHandoffInitiation(hreq);
+        if (exact.error) return send(400, { error: exact.error });
+        const handoffId = crypto.randomBytes(24).toString("hex");
+        const receipt = crypto.randomBytes(24).toString("hex");
+        const approveUrl = baseUrl +
+          "/auth.html#app-key-handoff=" + handoffId;
+        rec.status = "claimed";
+        rec.claimed = { handoffId, approveUrl,
+          requestDigest: hreq.initiation.requestDigest,
+          expires: hreq.expires };
+        state.handoffs[handoffId] = { status: "pending",
+          ...hreq, receipt, result: null };
+        return send(200, { status: "claimed", summary,
+          approveUrl, receipt,
+          poll: "/api/app-key-handoff/" + handoffId + "/status",
+          requestDigest: rec.claimed.requestDigest,
+          expires: hreq.expires });
+      }
+      if (action === "status") {
+        if (body.receipt !== rec.receipt)
+          return send(403, { error: "invite receipt not recognized" });
+        const h = rec.claimed &&
+          state.handoffs[rec.claimed.handoffId];
+        return send(200, { status: rec.status,
+          approval: !rec.claimed ? null : !h ? "complete"
+            : h.status === "pending" ? "pending-approval"
+            : h.status === "done" ? "approved" : h.status,
+          expires: rec.expires, summary,
+          ...(rec.claimed ? {
+            approveUrl: rec.claimed.approveUrl,
+            requestDigest: rec.claimed.requestDigest,
+            approvalExpires: rec.claimed.expires } : {}) });
+      }
+      if (action === "cancel") {
+        if (body.receipt !== rec.receipt)
+          return send(403, { error: "invite receipt not recognized" });
+        if (rec.status === "waiting") rec.status = "cancelled";
+        return send(rec.status === "claimed" ? 409 : 200,
+          { status: rec.status });
+      }
+      return send(404, { error: "not found" });
+    });
+  }
   if (u.pathname.startsWith("/api/app-key-handoff")) {
     // Mirror the Worker mailbox with the real validators:
     // receipt-gated poll, terminal result single-read.
@@ -135,6 +237,10 @@ const server = http.createServer((req, res) => {
           sequence: rec.sequence || null,
           displayName: rec.displayName || "", app: rec.app,
           item: rec.item, label: rec.label, purpose: rec.purpose,
+          sourceLabel: rec.sourceLabel || "",
+          actingFor: rec.actingFor || null,
+          initiation: rec.initiation || null,
+          context: rec.context || null,
           requestId: rec.requestId, publicKey: rec.publicKey,
           expires: rec.expires });
       }
@@ -5623,6 +5729,106 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pV.screenshot({ path: path.join(shotDirV,
     "setup-item-exists-approve.png") });
   await ctxV.close();
+}
+
+{ // Human -> agent invite relay: defaults once, copyable
+  // prompt/link/code, agent claims destination keys only,
+  // exact request auto-registered, human pending approval.
+  const ctxI = await browser.newContext(
+    { viewport: { width: 420, height: 900 } });
+  const pI = await ctxI.newPage();
+  pI.on("pageerror", e => {
+    console.log("PAGEERROR agent-invite", e.message); failures++; });
+  await pI.goto(base + "/sdk-demo.html");
+  await pI.waitForFunction(() => !!window.Hyperpass, null,
+    { timeout: 15000 });
+  const invite = await pI.evaluate(async baseUrl => {
+    Hyperpass.configure({ origin: baseUrl, authHash: null });
+    const made = await Hyperpass.createAgentInviteLink({
+      app: "example-app", item: "main-key",
+      context: { destination: { label: "Example destination",
+        id: "dest-1" }, detail: "Agent posts go here." },
+      actingFor: { mode: "agent",
+        author: { fid: "4294967310", name: "Agent" },
+        sponsor: { fid: "4163", name: "Human" },
+        operator: { label: "sandbox" } } });
+    return { id: made.id, receipt: made.receipt,
+      claimUrl: made.claimUrl, code: made.code,
+      prompt: made.prompt, summary: made.summary,
+      status: await made.status() };
+  }, base);
+  check("agent invite defaults prompt/link/code no JSON",
+    invite.status.status === "waiting" &&
+    invite.summary.scopes.join() === "publish" &&
+    invite.summary.context.destination.label ===
+      "Example destination" &&
+    /publish as Agent/.test(invite.prompt) &&
+    !/\{/.test(invite.prompt) &&
+    /#agent-invite=/.test(invite.claimUrl),
+    JSON.stringify(invite));
+  await pI.goto(invite.claimUrl);
+  await pI.waitForFunction(() =>
+    /Invite your agent/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Waiting for Agent to claim/.test(
+      document.getElementById("adoptBody").textContent) &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Copy agent prompt" &&
+    !/Create a new ID|Paste|JSON/.test(
+      document.body.innerText),
+    null, { timeout: 15000 });
+  const shotDirI = path.join(ROOT, "..", "your_files",
+    "hyperpass-agent-invite");
+  fs.mkdirSync(shotDirI, { recursive: true });
+  await pI.waitForTimeout(500);
+  await pI.screenshot({ path: path.join(shotDirI,
+    "agent-invite-waiting-mobile.png") });
+  const pub65 = Buffer.concat([Buffer.from([4]),
+    Buffer.alloc(64, 9)]).toString("base64url");
+  const targetPub = Buffer.alloc(32, 7).toString("base64url");
+  const claimRes = await fetch(base + "/api/agent-invite/" +
+    invite.id + "/claim", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        claim: invite.code.split(".")[1],
+        requestId: "harness-invite-claim-1",
+        publicKey: pub65, targetPub, sequence: 1 }) });
+  const claimed = await claimRes.json();
+  const statusRes = await fetch(base + "/api/agent-invite/" +
+    invite.id + "/status", { method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ receipt: invite.receipt }) });
+  const inviteStatus = await statusRes.json();
+  check("agent claim auto-registers exact pending approval",
+    claimRes.status === 200 && claimed.status === "claimed" &&
+    /#app-key-handoff=/.test(claimed.approveUrl) &&
+    inviteStatus.status === "claimed" &&
+    inviteStatus.approval === "pending-approval" &&
+    inviteStatus.summary.author.name === "Agent" &&
+    inviteStatus.summary.sponsor.name === "Human" &&
+    inviteStatus.summary.operator.label === "sandbox",
+    JSON.stringify({ claimed, inviteStatus }));
+  await pI.waitForFunction(() =>
+    /Review agent access/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Pending approval: publish as Agent/.test(
+      document.getElementById("adoptBody").textContent) &&
+    document.getElementById("adoptPrimary").textContent ===
+      "Review approval",
+    null, { timeout: 15000 });
+  await pI.waitForTimeout(500);
+  await pI.screenshot({ path: path.join(shotDirI,
+    "agent-invite-pending-approval-mobile.png") });
+  await pI.click("#adoptPrimary");
+  await pI.waitForFunction(() =>
+    /Allow Example App to publish as Agent/.test(
+      document.getElementById("authHeadline").textContent) &&
+    /Destination: Example destination/.test(
+      document.body.innerText) &&
+    !/Create a new ID/.test(document.body.innerText),
+    null, { timeout: 15000 });
+  check("pending approval opens exact consent with context", true);
+  await ctxI.close();
 }
 
 { // Cold setup E2E, virtual passkey: no ID -> profile-first

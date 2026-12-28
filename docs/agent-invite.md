@@ -1,15 +1,93 @@
-# Human-agent initiation: invite and exact request
+# Human-agent handoff: invite link, claim, pending approval
 
-Two ways to start the same scoped agent grant:
+One flow, no manual JSON:
 
-1. **Human invite.** A human creates an invite package naming
-   the grant terms. The agent/operator claims it by adding only
-   destination keys, a request id, and a short request expiry.
-2. **Agent request.** The agent/operator creates the exact
-   request directly.
+1. **Human/app creates an invite with defaults it already
+   knows**: author, sponsor, operator, scope, expiry, and
+   opaque destination context.
+2. Hyperpass returns a **copyable claim link, code, and agent
+   prompt**.
+3. **Agent claims with destination keys only**. The relay
+   constructs the exact request from the invite terms, verifies
+   it against the invite digest, and registers the existing
+   app-key handoff automatically.
+4. Human sees **pending approval** with author, sponsor,
+   operator, destination context, scope, and expiry, then
+   approves with passkey. Wrong-account state stays plain:
+   unlock the sponsor or author account; an unrelated account
+   is never relabeled as the author.
 
-Both converge on one flat scoped request (`delegate`, `anchor`,
-`anchor-renew`, or `setup` with a scoped mode) carrying:
+```js
+const invite = await Hyperpass.createAgentInviteLink({
+  app: "example-app", item: "main-key",
+  // Defaults: setup + anchor, publish scope, 7 days.
+  context: { destination: { label: "Example destination",
+    id: "dest-1" }, detail: "Agent posts go here." },
+  actingFor: { mode: "agent",
+    author: { fid: "4294967310", name: "Agent" },
+    sponsor: { fid: "4163", name: "Human" },
+    operator: { label: "sandbox" } }
+});
+// Show/copy invite.prompt (or invite.claimUrl / invite.code).
+// Poll invite.status(); when claimed, open status.approveUrl.
+```
+
+Agent claim, SDK or plain HTTP:
+
+```js
+const claimed = await Hyperpass.claimAgentInviteLink(
+  inviteLinkOrCode,
+  { requestId, publicKey, targetPub, sequence });
+// claimed.approveUrl -> human pending approval
+// claimed.poll + claimed.receipt -> sealed grant result
+```
+
+HTTP relay:
+
+```text
+POST /api/agent-invite
+  { terms, context?, claimWindowHours? }
+  -> { id, receipt, claimUrl, code, prompt, summary, expires }
+
+POST /api/agent-invite/<id>/preview { claim | receipt }
+  -> { status, summary, expires, approveUrl? }
+
+POST /api/agent-invite/<id>/claim
+  { claim, requestId, publicKey, targetPub?, targetName?,
+    sequence? }
+  -> { status:"claimed", approveUrl, poll, receipt,
+       requestDigest, summary, expires }
+
+POST /api/agent-invite/<id>/status { receipt }
+  -> { status, approval, summary, approveUrl?, ... }
+
+POST /api/agent-invite/<id>/cancel { receipt }
+```
+
+Claim adds destination keys only. Extra term fields are
+refused; changing destination context, scope, either expiry,
+sponsor, author, or operator makes exact-request verification
+fail. Context is opaque display labels
+`{label, detail, destination:{label,id}}`, bound into the
+invite/request digests and returned in result meta; Hyperpass
+never interprets it.
+
+Claim window defaults to 24 hours, capped at 7 days and at
+grant expiry. Claim and creator receipt secrets are stored
+hashed. A claim link is a bearer capability until claimed,
+cancelled, or expired: anyone holding it can ask for approval
+with their destination keys, so the human must still check
+author/sponsor/operator/context on the pending approval.
+Digest is tamper evidence, not authority: sponsor proof comes
+from unlocking the sponsor FID account (or author approval).
+A sponsor name with no FID never adopts an unrelated approving
+account. Human can grant fewer scopes or shorter expiry;
+meta/grant report what was actually granted.
+
+## Low-level exact request
+
+Agent-initiated requests and offline invite packages still
+converge on the same flat scoped request carrying:
 
 ```js
 initiation: {
@@ -20,83 +98,8 @@ initiation: {
 }
 ```
 
-The invite digest binds the grant terms: kind/mode, destination
-app/item, label, purpose, source label, display-name hint,
-scopes, grant expiry (`until`), and `actingFor` author, sponsor
-claim, and operator. The request digest additionally binds the
-exact destination: request id, recipient public key, anchor
-target public key/name and sequence, and request expiry
-(`expires`).
-
-Changing destination, scope, either expiry, sponsor, author, or
-operator after creation makes verification fail. The web sheet
-verifies before approval; the native relay verifies before
-registering a handoff and binds result meta back to the same
-initiation. The resulting grant, core signer/consent, UCAN
-facts, and result meta carry the initiation.
-
-A digest is tamper evidence, not authority. A human invite
-requires a sponsor FID in the terms, but the package alone does
-not prove the sponsor: proof still comes from unlocking that
-sponsor account in Hyperpass. Author-account approval remains
-possible when the author FID is named. A sponsor name with no
-FID never adopts an unrelated approving account. The human can
-still grant fewer scopes or a shorter expiry than the exact
-request asks for; meta and the grant report what was actually
-granted. Anyone holding an invite package can ask for approval
-again until its grant expiry, so treat it as a bearer invite and
-cancel/ignore unexpected approval prompts. One-time invite
-redemption is not claimed.
-
-## SDK
-
-```js
-const invite = await Hyperpass.createAgentInvite({
-  kind: "setup", mode: "anchor",
-  app: "example-app", item: "main-key", label: "Main key",
-  purpose: "Publish for you", sourceLabel: "Runtime",
-  scopes: ["publish"], until: epochSeconds,
-  actingFor: { mode: "agent",
-    author: { fid: "4294967310", name: "Agent" },
-    sponsor: { fid: "4163", name: "Human" },
-    operator: { label: "Runtime" } }
-});
-
-const request = await Hyperpass.claimAgentInvite(invite, {
-  requestId, publicKey, targetPub, sequence,
-  expires: Date.now() + 5 * 60000
-});
-// Pass request fields to setupAppKey / anchorAppKey /
-// delegateAppKey, or POST the same flat request to the native
-// handoff endpoint.
-
-const agentRequest = await Hyperpass.createAgentRequest({
-  ...terms, requestId, publicKey, targetPub, sequence, expires
-});
-await Hyperpass.verifyExactRequest(request);
-```
-
-## CLI
-
-From the Hyperpass repo root:
-
-```bash
-node scripts/agent-invite.mjs create \
-  --kind setup --mode anchor --app example-app --item main-key \
-  --label "Main key" --purpose "Publish for you" \
-  --source-label Runtime --scope publish --days 7 \
-  --author-fid 4294967310 --author-name Agent \
-  --sponsor-fid 4163 --sponsor-name Human \
-  --operator Runtime > invite.json
-
-node scripts/agent-invite.mjs claim invite.json \
-  --request-id REQUEST_ID --public-key P256_B64URL \
-  --target-pub ED25519_B64URL --sequence 1 \
-  --expires-minutes 5 > request.json
-
-node scripts/agent-invite.mjs verify invite.json
-node scripts/agent-invite.mjs verify request.json
-```
-
-`request` takes the create term flags plus the claim destination
-flags and emits the agent-initiated exact request.
+`createAgentInvite`, `claimAgentInvite`, `createAgentRequest`,
+`verifyExactRequest`, and `scripts/agent-invite.mjs` remain
+for headless/tooling use. Product UX should use the relay
+link/prompt above, never ask a human to paste a claimed JSON
+package.

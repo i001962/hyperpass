@@ -156,4 +156,4 @@ change and the main key is never copied. Replacing a gateway:
 hand it the public grants/sources/records and this verifier
 contract; no re-approval is needed for unexpired grants.
 
-Human invite / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Both paths converge on the same scoped request; digests bind destination, scopes, expiry, sponsor claim, author, and operator.
+Human invite relay / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Claim link/code/prompt, agent claims destination keys only, exact request auto-registers for pending human approval; digests bind destination context, scopes, expiry, sponsor claim, author, and operator.

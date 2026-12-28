@@ -9,6 +9,8 @@ import { DEVICE_SCOPES, appKeyRecordError,
 import { validateHandoffRequest, validateHandoffResult,
   verifyHandoffInitiation }
   from "./app-key-handoff.js";
+import { createRelayInvite, claimRelayInvite, inviteSummary,
+  invitePrompt } from "./agent-invite-relay.js";
 import { verifyIpnsRecord, pushToRouting, decodeRecordBase64 }
   from "./ipns-record.js";
 import { relayIpnsPush, relayIpnsKeys } from "./ipns-host.js";
@@ -234,6 +236,43 @@ export class PairingRoom extends DurableObject {
       await this.ctx.storage.deleteAll();
     return out;
   }
+  // Human -> agent invite mailbox: exact invite terms +
+  // opaque context only. Claim/creator secrets are stored as
+  // hashes; claiming registers the existing handoff mailbox.
+  async inviteCreate(rec) {
+    await this.ctx.storage.put("invite", rec);
+    await this.ctx.storage.setAlarm(rec.expires);
+    return { ok: true };
+  }
+  async inviteGet() {
+    const rec = await this.ctx.storage.get("invite");
+    if (!rec) return null;
+    if (rec.expires < Date.now() && rec.status === "waiting")
+      rec.status = "expired";
+    return rec;
+  }
+  async inviteClaim(claimed) {
+    const rec = await this.inviteGet();
+    if (!rec || rec.status !== "waiting")
+      return { status: rec ? rec.status : "expired" };
+    rec.status = "claimed";
+    rec.claimed = claimed;
+    await this.ctx.storage.put("invite", rec);
+    // Keep the record through approval so creator status can
+    // name the pending/approved state; alarm at grant expiry.
+    await this.ctx.storage.setAlarm(Math.max(rec.expires,
+      claimed.expires || 0));
+    return { status: "claimed" };
+  }
+  async inviteCancel() {
+    const rec = await this.inviteGet();
+    if (!rec) return { status: "expired" };
+    if (rec.status === "waiting") {
+      rec.status = "cancelled";
+      await this.ctx.storage.put("invite", rec);
+    }
+    return { status: rec.status };
+  }
   async alarm() {
     await this.ctx.storage.deleteAll();
   }
@@ -448,6 +487,12 @@ export default {
                 "Remove/Renew finishes removed|removal-queued|" +
                 "renewed with result.meta status/effectiveUntil/" +
                 "pointerUntil/accessBlocked/anchor, no ciphertext",
+              agentInvite: "POST /api/agent-invite {terms,context} " +
+                "-> claimUrl/code/prompt; agent POST " +
+                "/api/agent-invite/<id>/claim {claim,requestId," +
+                "publicKey,targetPub?,targetName?,sequence?} " +
+                "registers exact request automatically; creator " +
+                "POST /api/agent-invite/<id>/status {receipt}",
               release: "/api/app-key-handoff/request",
               approve: "/auth#app-key-handoff=<id>",
               poll: "/api/app-key-handoff/<id>/status",
@@ -581,6 +626,130 @@ export default {
         }
         if (request.method === "PUT") return bundleWrite(request, env, cid, hypersnap);
       }
+      if (url.pathname === "/api/agent-invite" &&
+          request.method === "POST") {
+        const body = await readJson(request);
+        const made = await createRelayInvite(body);
+        if (made.error) return json(400, { error: made.error });
+        const ip = request.headers.get("cf-connecting-ip") ||
+          String(request.headers.get("x-forwarded-for") || "")
+            .split(",")[0].trim() || "unknown";
+        const bucket = env.PAIRS.getByName(
+          "ratelimit:invite:" + await sha256Hex(ip));
+        const peek = await bucket.ratePeek(
+          { limit: 10, windowMs: 300000 });
+        if (!peek.ok) return json(429, { error: "rate limited",
+          retryAfterSeconds: Math.ceil(peek.retryAfterMs / 1000) });
+        await bucket.rateRecord({ windowMs: 300000 });
+        const randHex = n =>
+          [...crypto.getRandomValues(new Uint8Array(n))]
+            .map(b => b.toString(16).padStart(2, "0")).join("");
+        const id = randHex(24), claim = randHex(24),
+          receipt = randHex(24);
+        const rec = { status: "waiting", invite: made.invite,
+          context: made.context, expires: made.expires,
+          createdAt: Date.now(),
+          claimHash: await sha256Hex(claim),
+          receiptHash: await sha256Hex(receipt), claimed: null };
+        await env.PAIRS.getByName("agent-invite:" + id)
+          .inviteCreate(rec);
+        const summary = inviteSummary(made.invite, made.context);
+        const claimUrl = url.origin + "/auth#agent-invite=" +
+          id + "." + claim;
+        const code = id + "." + claim;
+        return json(200, { id, receipt, status: "waiting",
+          expires: made.expires, claimUrl, code, summary,
+          prompt: invitePrompt({ claimUrl, code, summary,
+            expires: made.expires }),
+          statusPoll: "/api/agent-invite/" + id + "/status" });
+      }
+      if (url.pathname.startsWith("/api/agent-invite/")) {
+        const rest = decodeURIComponent(
+          url.pathname.slice("/api/agent-invite/".length));
+        const [id, action] = rest.split("/");
+        if (!/^[0-9a-f]{48}$/.test(id))
+          return json(404, { error: "not found" });
+        const stub = env.PAIRS.getByName("agent-invite:" + id);
+        const rec = await stub.inviteGet();
+        if (!rec) return json(200, { status: "expired" });
+        const body = request.method === "POST"
+          ? await readJson(request) : {};
+        const claimOk = body.claim &&
+          await sha256Hex(String(body.claim)) === rec.claimHash;
+        const receiptOk = body.receipt &&
+          await sha256Hex(String(body.receipt)) ===
+            rec.receiptHash;
+        const summary = inviteSummary(rec.invite, rec.context);
+        if (action === "preview" && request.method === "POST") {
+          if (!claimOk && !receiptOk)
+            return json(403, { error: "invite code not recognized" });
+          return json(200, { status: rec.status,
+            expires: rec.expires, summary,
+            ...(rec.claimed ? { approveUrl: rec.claimed.approveUrl,
+              requestDigest: rec.claimed.requestDigest,
+              approvalExpires: rec.claimed.expires } : {}) });
+        }
+        if (action === "claim" && request.method === "POST") {
+          if (!claimOk)
+            return json(403, { error: "invite code not recognized" });
+          const claimed = await claimRelayInvite(rec, body);
+          if (claimed.error)
+            return json(claimed.status || 400,
+              { error: claimed.error });
+          const { req, error } =
+            validateHandoffRequest(claimed.request);
+          if (error) return json(400, { error });
+          const exact = await verifyHandoffInitiation(req);
+          if (exact.error) return json(400, { error: exact.error });
+          const randHex = n =>
+            [...crypto.getRandomValues(new Uint8Array(n))]
+              .map(b => b.toString(16).padStart(2, "0")).join("");
+          const handoffId = randHex(24), receipt = randHex(24);
+          const approveUrl = url.origin +
+            "/auth#app-key-handoff=" + handoffId;
+          const claimRec = { handoffId, approveUrl,
+            requestDigest: req.initiation.requestDigest,
+            expires: req.expires, claimedAt: Date.now() };
+          // Claim first (single winner), then register handoff.
+          const won = await stub.inviteClaim(claimRec);
+          if (won.status !== "claimed")
+            return json(409, { error: "invite already " +
+              won.status, status: won.status });
+          await env.PAIRS.getByName("handoff:" + handoffId)
+            .handoffCreate({ status: "pending", ...req,
+              receiptHash: await sha256Hex(receipt) });
+          return json(200, { status: "claimed", summary,
+            approveUrl, receipt,
+            poll: "/api/app-key-handoff/" + handoffId + "/status",
+            requestDigest: claimRec.requestDigest,
+            expires: req.expires });
+        }
+        if (action === "status" && request.method === "POST") {
+          if (!receiptOk)
+            return json(403, { error: "invite receipt not recognized" });
+          let approval = null;
+          if (rec.claimed) {
+            const h = await env.PAIRS.getByName(
+              "handoff:" + rec.claimed.handoffId).handoffGet();
+            approval = !h ? "complete"
+              : h.status === "pending" ? "pending-approval"
+              : h.status === "done" ? "approved" : h.status;
+          }
+          return json(200, { status: rec.status,
+            approval, expires: rec.expires, summary,
+            ...(rec.claimed ? {
+              approveUrl: rec.claimed.approveUrl,
+              requestDigest: rec.claimed.requestDigest,
+              approvalExpires: rec.claimed.expires } : {}) });
+        }
+        if (action === "cancel" && request.method === "POST") {
+          if (!receiptOk)
+            return json(403, { error: "invite receipt not recognized" });
+          const out = await stub.inviteCancel();
+          return json(out.status === "claimed" ? 409 : 200, out);
+        }
+        return json(404, { error: "not found" });
+      }
       if (url.pathname === "/api/app-key-handoff/request" &&
           request.method === "POST") {
         const body = await readJson(request);
@@ -641,6 +810,7 @@ export default {
             sourceLabel: rec.sourceLabel || "",
             actingFor: rec.actingFor || null,
             initiation: rec.initiation || null,
+            context: rec.context || null,
             purpose: rec.purpose, requestId: rec.requestId,
             publicKey: rec.publicKey, expires: rec.expires });
         }

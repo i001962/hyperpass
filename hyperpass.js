@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "b6f5e27d2dca7f31ac8c57b020370f0d2877ecf9bfae508ebbb4b3b57a2384bc";
+  let authHash = "c24fb8bf8303bdca36f22b118e751dd13b7b75568a249b38c8d4d3446e605c75";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1095,6 +1095,30 @@
         inviteDigest: i.inviteDigest || null,
         requestDigest: i.requestDigest };
     }
+    let context = null;
+    if (opts.context !== undefined && opts.context !== null) {
+      const c = opts.context;
+      const cleanCtx = (v, max) => String(v || "")
+        .replace(/[<>\"']/g, "").trim().slice(0, max) || null;
+      if (!c || typeof c !== "object" || Array.isArray(c) ||
+          (c.destination != null &&
+            (typeof c.destination !== "object" ||
+             Array.isArray(c.destination))))
+        throw new Error(kind + "AppKey: context invalid");
+      context = {
+        label: cleanCtx(c.label || c.title, 128),
+        detail: cleanCtx(c.detail || c.summary, 280),
+        destination: c.destination ? {
+          label: cleanCtx(c.destination.label ||
+            c.destination.name, 128),
+          id: cleanCtx(c.destination.id, 128),
+        } : null,
+      };
+      if (context.destination && !context.destination.label &&
+          !context.destination.id) context.destination = null;
+      if (!context.label && !context.detail &&
+          !context.destination) context = null;
+    }
     if (scoped && Number(opts.until) >
         Math.floor(Date.now() / 1000) + 30 * 86400)
       throw new Error(kind +
@@ -1134,6 +1158,7 @@
       sequence: anchored ? Number(opts.sequence) : undefined,
       actingFor: scoped ? actingFor || undefined : undefined,
       initiation: scoped ? initiation || undefined : undefined,
+      context: context || undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1703,6 +1728,100 @@
     },
     async verifyExactRequest(request, opts) {
       return (await loadConsent()).verifyExactRequest(request, opts);
+    },
+    // World-class human -> agent handoff: the app supplies the
+    // defaults it already knows once; Hyperpass returns a
+    // copyable claim link/code/prompt. The agent claims with
+    // destination keys only, the relay registers the exact
+    // request automatically, and the human reviews the pending
+    // approval. No JSON paste in either direction.
+    //   const invite = await Hyperpass.createAgentInviteLink({
+    //     app, item, context: { destination: { label, id } },
+    //     actingFor: { mode: "agent", author, sponsor,
+    //       operator } });
+    //   // invite.claimUrl / invite.code / invite.prompt
+    //   // poll invite.status() until claimed, then open
+    //   // status.approveUrl for passkey approval.
+    async createAgentInviteLink(terms, opts) {
+      terms = terms || {}; opts = opts || {};
+      const roles = terms.actingFor || {};
+      const operatorLabel = roles.operator &&
+        (roles.operator.label || roles.operator.name);
+      const body = {
+        terms: {
+          kind: terms.kind || "setup",
+          mode: terms.mode || (terms.kind ? undefined : "anchor"),
+          app: terms.app, item: terms.item,
+          label: terms.label || terms.item,
+          purpose: terms.purpose || "Publish as agent",
+          sourceLabel: terms.sourceLabel || operatorLabel || "",
+          displayName: terms.displayName,
+          scopes: terms.scopes && terms.scopes.length
+            ? terms.scopes : ["publish"],
+          until: terms.until || Math.floor(Date.now() / 1000) +
+            (terms.days || 7) * 86400,
+          context: terms.context || opts.context,
+          actingFor: roles,
+        },
+        claimWindowHours: opts.claimWindowHours,
+      };
+      const r = await fetch(origin + "/api/agent-invite", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ||
+        "agent invite could not be created");
+      const self = this;
+      j.status = () => self.agentInviteStatus(j.id, j.receipt);
+      j.cancel = () => self.cancelAgentInvite(j.id, j.receipt);
+      return j;
+    },
+    async agentInviteStatus(id, receipt) {
+      const r = await fetch(origin + "/api/agent-invite/" +
+        encodeURIComponent(id) + "/status", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receipt }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ||
+        "agent invite status unavailable");
+      return j;
+    },
+    async cancelAgentInvite(id, receipt) {
+      const r = await fetch(origin + "/api/agent-invite/" +
+        encodeURIComponent(id) + "/cancel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ receipt }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ||
+        "agent invite could not be cancelled");
+      return j;
+    },
+    // Agent side: claim a link/code/prompt token with
+    // destination keys only. Returns approveUrl for the human,
+    // plus poll/receipt for the sealed grant result.
+    async claimAgentInviteLink(linkOrCode, destination) {
+      const text = String(linkOrCode || "");
+      const m = text.match(
+        /agent-invite=([0-9a-f]{48})\.([0-9a-f]{48})/) ||
+        text.match(/\b([0-9a-f]{48})\.([0-9a-f]{48})\b/);
+      if (!m) throw new Error("agent invite link/code not found");
+      const r = await fetch(origin + "/api/agent-invite/" + m[1] +
+        "/claim", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ claim: m[2],
+          requestId: destination && destination.requestId,
+          publicKey: destination && destination.publicKey,
+          targetPub: destination && destination.targetPub,
+          targetName: destination && destination.targetName,
+          sequence: destination && destination.sequence }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ||
+        "agent invite could not be claimed");
+      return j;
     },
     async verifyAnchorRecord(name, record, opts) {
       return (await loadAnchor()).verifyAnchorRecord(name, record, opts);

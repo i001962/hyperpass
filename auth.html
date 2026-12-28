@@ -653,7 +653,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-1920";
+const APP_VERSION = "v2026.12.27-2015";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -3429,12 +3429,18 @@ function showStep() {
   $("authHeadline").style.display = settingsStage ? "none" : "";
   $("authIntro").style.display = settingsStage ? "none" : "";
   if (stage === "stepAdopt") {
-    $("authHeadline").textContent = adoptState === "done"
+    $("authHeadline").textContent = adoptReq &&
+        adoptReq.agentInvite
+      ? adoptReq.inviteStatus === "claimed"
+        ? "Review agent access"
+        : "Invite your agent"
+      : adoptState === "done"
       ? "Done" : adoptState === "removed"
       ? "Access removed" : adoptState === "removal-queued"
       ? "Removal queued" : adoptState === "renewed"
       ? "Access renewed" : adoptReq && adoptReq.kind === "setup"
-      ? adoptReq.mode === "anchor-renew" || actingForMismatch()
+      ? adoptReq.mode === "anchor-renew" || actingForMismatch() ||
+          adoptReq.initiation
         ? adoptConsentTitle()
         : "Set up your " + adoptReq.label + "?"
       : adoptReq && adoptReq.kind === "seal"
@@ -3443,8 +3449,14 @@ function showStep() {
           adoptReq.kind === "anchor" ||
           adoptReq.kind === "anchor-renew")
       ? adoptConsentTitle() : "Release this app key?";
-    $("authIntro").textContent =
-      ["removed", "removal-queued", "renewed"]
+    $("authIntro").textContent = adoptReq &&
+        adoptReq.agentInvite
+      ? adoptReq.inviteStatus === "claimed"
+        ? "Your agent claimed the invite. Review the exact " +
+          "access, then approve with your passkey."
+        : "Send the prompt to your agent. It claims with its " +
+          "own keys; you approve here. No copying settings."
+      : ["removed", "removal-queued", "renewed"]
         .includes(adoptState)
       ? adoptAppName() + " has been told. Return to the app " +
         "to finish."
@@ -3468,6 +3480,9 @@ function showStep() {
         (actingForSentence() ? " " + actingForSentence() : "")
       : actingForMismatch()
       ? actingForSentence()
+      : adoptReq && adoptReq.kind === "setup" && adoptReq.initiation
+      ? adoptAppName() + " is asking for permission. " +
+        actingForSentence()
       : adoptReq && adoptReq.kind === "setup"
       ? "Account first, then your " + adoptReq.label +
         ", then you approve. Nothing is released until you approve."
@@ -8198,6 +8213,7 @@ function appKeyResultMeta(extra) {
     ...((extra && extra.initiation) || adoptReq.initiation
       ? { initiation: (extra && extra.initiation) ||
           adoptReq.initiation } : {}),
+    ...(adoptReq.context ? { context: adoptReq.context } : {}),
     ...(adoptReq.kind === "setup" ? { setup: {
       mode: adoptReq.mode || "release",
       createdAccount: !!adoptReq.createdAccount,
@@ -8630,7 +8646,12 @@ function initiationSentence() {
     ? "Started from a human invite (" +
       String(init.inviteId).slice(0, 12) + "…). "
     : "Started by the agent/operator. ";
-  return started + "Exact request " +
+  const ctx = adoptReq.context;
+  const where = ctx && ((ctx.destination &&
+      ctx.destination.label) || ctx.label);
+  return started + (where ? "Destination: " + where + ". " : "") +
+    (ctx && ctx.detail ? ctx.detail + " " : "") +
+    "Exact request " +
     String(init.requestDigest).slice(0, 12) +
     "… binds destination, permission, end date, sponsor, " +
     "author, and operator. ";
@@ -8737,6 +8758,7 @@ function adoptIntent() {
   if (["done", "cancelled", "expired", "removed",
        "removal-queued", "renewed"].includes(adoptState))
     return "terminal";
+  if (adoptReq.agentInvite) return "agent-invite";
   if (isAnchorRenewReq()) return "renew";
   if (adoptReq.kind === "setup")
     return "setup-" + (adoptReq.mode || "release");
@@ -9086,6 +9108,7 @@ function appKeySetupStepIndex() {
 function renderSetupSteps() {
   const ol = $("adoptSteps");
   if (!adoptReq || adoptReq.kind !== "setup" || adoptError ||
+      adoptReq.initiation ||
       ["removed", "removal-queued", "renewed"]
         .includes(adoptState) ||
       adoptReq.mode === "anchor-renew") {
@@ -9574,6 +9597,84 @@ function renderAdopt() {
       appKeyExit();
     };
   };
+  if (adoptReq && adoptReq.agentInvite) {
+    cancel.style.display = "none";
+    const s = adoptReq.summary || {};
+    const author = roleName(s.author, "your agent");
+    const sponsor = roleName(s.sponsor, "you");
+    const operator = roleName(s.operator, "agent runtime");
+    const where = s.context && ((s.context.destination &&
+      s.context.destination.label) || s.context.label);
+    const until = s.until ? delegationDate(s.until) : "";
+    if (adoptReq.pending) {
+      body.textContent = "Loading your agent invite…";
+      primary.textContent = "Loading…";
+      primary.disabled = true; primary.onclick = null;
+      return;
+    }
+    if (adoptReq.inviteStatus === "claimed") {
+      body.textContent = "Pending approval: publish as " +
+        author + ", authorized by " + sponsor +
+        ", operated by " + operator +
+        (where ? ", for " + where : "") +
+        (until ? ", until " + until : "") +
+        ". It will not publish as " + sponsor + ".";
+      primary.textContent = "Review approval";
+      primary.disabled = false;
+      primary.onclick = () => {
+        const id = String(adoptReq.approveUrl || "")
+          .split("#app-key-handoff=")[1];
+        if (id) location.hash = "#app-key-handoff=" + id;
+      };
+      return;
+    }
+    if (["expired", "cancelled"].includes(
+        adoptReq.inviteStatus)) {
+      body.textContent = "This agent invite " +
+        adoptReq.inviteStatus +
+        ". Create a new invite in the app; nothing was granted.";
+      primary.textContent = "Close";
+      primary.disabled = false;
+      primary.onclick = () => appKeyExit();
+      return;
+    }
+    body.textContent = "Waiting for " + author +
+      " to claim. Access: publish as " + author +
+      ", authorized by " + sponsor + ", operated by " +
+      operator + (where ? ", for " + where : "") +
+      (until ? ", until " + until : "") +
+      ". Send the prompt below; this page updates when the " +
+      "agent claims.";
+    const copyBtn = (label, text) => {
+      const b = document.createElement("button");
+      b.className = "secondary"; b.textContent = label;
+      b.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          adoptNoteText = label + " copied.";
+        } catch (e) {
+          adoptNoteText = "Copy failed. Long-press the link " +
+            "in the address bar instead.";
+        }
+        renderAdopt();
+      };
+      extra.appendChild(b);
+    };
+    copyBtn("Copy claim link", adoptReq.claimUrl || "");
+    copyBtn("Copy claim code", adoptReq.code || "");
+    primary.textContent = "Copy agent prompt";
+    primary.disabled = false;
+    primary.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(adoptReq.prompt || "");
+        adoptNoteText = "Agent prompt copied. Waiting for claim…";
+      } catch (e) {
+        adoptNoteText = "Copy failed. Use Copy claim link below.";
+      }
+      renderAdopt();
+    };
+    return;
+  }
   if (["removed", "removal-queued", "renewed"]
       .includes(adoptState)) {
     const gs = adoptReq.grantStatus || {};
@@ -9648,6 +9749,7 @@ function renderAdopt() {
       ". If the codes differ, cancel.";
   } else codeBox.style.display = "none";
   body.textContent = adoptReq.kind === "setup" &&
+      !adoptReq.initiation &&
       !isAnchorRenewReq() && appKeySetupStepIndex() < 2
     ? (adoptReq.purpose ? adoptReq.purpose + ". " : "") +
       (appKeySetupStepIndex() === 0
@@ -9771,7 +9873,7 @@ function renderAdopt() {
     (isDelegate && adoptReq.wallet);
   if (!unlocked) {
     const known = knownAccounts().filter(a => !a.guest);
-    if (adoptReq.kind === "setup" &&
+    if (adoptReq.kind === "setup" && !adoptReq.initiation &&
         ((!known.length && !session) || adoptReq.createNew)) {
       // FTUE: no ID yet (or create-new chosen). Profile-first
       // creation in this sheet; existing-ID unlock stays one tap
@@ -9799,7 +9901,8 @@ function renderAdopt() {
         primary.disabled = false;
         primary.onclick = () => appKeyUnlockAccount(null);
       }
-      if (adoptReq.kind === "setup" && !isAnchorRenewReq()) {
+      if (adoptReq.kind === "setup" && !isAnchorRenewReq() &&
+          !adoptReq.initiation) {
         // Existing-account setup: creating a different ID is
         // an escape, collapsed under Wrong account, never a
         // door beside Unlock. Renew never offers it at all:
@@ -10289,6 +10392,55 @@ async function appKeySas(req) {
   } catch (e) {}
 }
 function adoptFromHash() {
+  if (location.hash.startsWith("#agent-invite=")) {
+    const token = location.hash.slice("#agent-invite=".length);
+    const [id, claim] = token.split(".");
+    adoptReq = { agentInvite: true, pending: true,
+      inviteStatus: "waiting", claimUrl: location.href,
+      code: token };
+    adoptError = null; adoptState = "consent";
+    adoptNoteText = ""; appKeyEnv = null;
+    appKeyOpened = null; appKeyItems = null;
+    (async () => {
+      const poll = async () => {
+        try {
+          const rec = await relay("/api/agent-invite/" + id +
+            "/preview", { method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ claim }) });
+          if (!adoptReq || !adoptReq.agentInvite) return;
+          const s = rec.summary || {};
+          const author = roleName(s.author, "your agent");
+          const sponsor = roleName(s.sponsor, "you");
+          const operator = roleName(s.operator, "agent runtime");
+          adoptReq = { ...adoptReq, pending: false,
+            inviteStatus: rec.status, summary: s,
+            expires: rec.expires,
+            approveUrl: rec.approveUrl || null,
+            prompt: "Claim this Hyperpass agent invite: " +
+              adoptReq.claimUrl + "\nCode: " + token +
+              "\nIt asks to publish as " + author +
+              ", authorized by " + sponsor + ", operated by " +
+              operator + ". Claim with your destination keys " +
+              "only; do not change author, sponsor, operator, " +
+              "scope, expiry, or context. Then tell the human " +
+              "to review the pending approval." };
+          showStep();
+          if (rec.status === "waiting")
+            setTimeout(poll, 3000);
+        } catch (e) {
+          if (!adoptReq || !adoptReq.agentInvite) return;
+          adoptReq = null;
+          adoptError = "This agent invite could not be read. " +
+            "Create a new invite in the app.";
+          showStep();
+        }
+      };
+      await poll();
+    })();
+    showStep();
+    return;
+  }
   if (location.hash.startsWith("#app-key-handoff=")) {
     const id = location.hash.slice("#app-key-handoff=".length);
     adoptReq = { pending: true };
@@ -10322,6 +10474,7 @@ function adoptFromHash() {
             sourceLabel: rec.sourceLabel || "",
             actingFor: rec.actingFor || undefined,
             initiation: rec.initiation || undefined,
+            context: rec.context || undefined,
             purpose: rec.purpose || "", requestId: rec.requestId,
             expires: rec.expires, sdkId: "handoff",
             handoffId: id,

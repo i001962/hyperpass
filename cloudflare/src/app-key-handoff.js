@@ -76,6 +76,25 @@ function normalizeActingFor(value, resolved = false) {
       ? { label: operatorLabel, ...(resolved
           ? { app: operatorApp } : {}) } : null };
 }
+export function normalizeInviteContext(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value) ||
+      (value.destination != null &&
+        (typeof value.destination !== "object" ||
+         Array.isArray(value.destination)))) return false;
+  const out = {
+    label: clean(value.label || value.title, 128) || null,
+    detail: clean(value.detail || value.summary, 280) || null,
+    destination: value.destination ? {
+      label: clean(value.destination.label ||
+        value.destination.name, 128) || null,
+      id: clean(value.destination.id, 128) || null,
+    } : null,
+  };
+  if (out.destination && !out.destination.label &&
+      !out.destination.id) out.destination = null;
+  return out.label || out.detail || out.destination ? out : null;
+}
 function actingForMatchesRequest(metaRoles, reqRoles) {
   if (!reqRoles) return true;
   if (!metaRoles || metaRoles.mode !== reqRoles.mode) return false;
@@ -154,6 +173,9 @@ export function validateHandoffRequest(body, now = Date.now()) {
   const initiation = normalizeInitiation(body.initiation);
   if (initiation === false) return { error: "bad initiation" };
   if (initiation) req.initiation = initiation;
+  const context = normalizeInviteContext(body.context);
+  if (context === false) return { error: "bad context" };
+  if (context) req.context = context;
   if (body.kind === "setup") {
     req.mode = body.mode === undefined ? "release" : body.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
@@ -286,6 +308,16 @@ function validateMeta(meta, rec, statusResult = false) {
     out.initiation = initiation;
   } else if (rec && rec.initiation) {
     return { error: "result meta initiation required" };
+  }
+  if (meta.context !== undefined && meta.context !== null) {
+    const context = normalizeInviteContext(meta.context);
+    if (context === false ||
+        (rec && JSON.stringify(context) !==
+          JSON.stringify(rec.context || null)))
+      return { error: "result meta context mismatch" };
+    out.context = context;
+  } else if (rec && rec.context) {
+    return { error: "result meta context required" };
   }
   if (rec && rec.kind === "setup") {
     const s = meta.setup;

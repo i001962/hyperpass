@@ -401,12 +401,40 @@
     if (actingFor.author.fid && actingFor.sponsor.fid &&
         actingFor.author.fid === actingFor.sponsor.fid)
       fail("bad_grant", "agent author and sponsor must differ");
+    // Opaque destination context: display labels the caller
+    // already knows (for example a named destination), bound
+    // into the invite/request digests so it cannot be swapped
+    // after the human creates the invite. Hyperpass never
+    // interprets it.
+    let context = null;
+    if (req.context !== undefined && req.context !== null) {
+      const c = req.context;
+      if (typeof c !== "object" || Array.isArray(c) ||
+          (c.destination != null &&
+            (typeof c.destination !== "object" ||
+             Array.isArray(c.destination))))
+        fail("bad_grant", "exact request context invalid");
+      context = {
+        label: cleanExactText(c.label || c.title, 128) || null,
+        detail: cleanExactText(c.detail || c.summary, 280) || null,
+        destination: c.destination ? {
+          label: cleanExactText(c.destination.label ||
+            c.destination.name, 128) || null,
+          id: cleanExactText(c.destination.id, 128) || null,
+        } : null,
+      };
+      if (context.destination && !context.destination.label &&
+          !context.destination.id) context.destination = null;
+      if (!context.label && !context.detail &&
+          !context.destination) context = null;
+    }
     return { kind, mode, app, item,
       label: cleanExactText(req.label, 128) || item,
       purpose: cleanExactText(req.purpose, 200),
       sourceLabel: cleanExactText(req.sourceLabel, 80),
       displayName: cleanExactText(req.displayName, 32),
       scopes, until,
+      ...(context ? { context } : {}),
       actingFor: { mode: "agent",
         author: actingFor.author, sponsor: actingFor.sponsor,
         operator: { label: actingFor.operator.label } } };
@@ -481,6 +509,7 @@
       ...(terms.displayName
         ? { displayName: terms.displayName } : {}),
       scopes: terms.scopes.slice(), until: terms.until,
+      ...(terms.context ? { context: terms.context } : {}),
       actingFor: terms.actingFor,
       requestId: destination.requestId,
       publicKey: destination.publicKey,
