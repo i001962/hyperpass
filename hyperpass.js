@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "9e0fc69e5b95af443ca7d0e114803d06f811760745c11cbc33d19f2994a8eccb";
+  let authHash = "b6f5e27d2dca7f31ac8c57b020370f0d2877ecf9bfae508ebbb4b3b57a2384bc";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1075,6 +1075,26 @@
       actingFor = { mode, author, sponsor,
         operator: operatorLabel ? { label: operatorLabel } : null };
     }
+    let initiation = null;
+    if (opts.initiation !== undefined && opts.initiation !== null) {
+      if (!scoped || !actingFor || actingFor.mode !== "agent")
+        throw new Error(kind +
+          "AppKey: initiation needs an agent scoped request");
+      const i = opts.initiation;
+      if (!i || typeof i !== "object" || Array.isArray(i) ||
+          !["agent", "human"].includes(i.initiatedBy) ||
+          !/^[0-9a-f]{64}$/.test(String(i.requestDigest || "")) ||
+          (i.initiatedBy === "human" &&
+            (!/^[A-Za-z0-9_-]{8,128}$/.test(String(i.inviteId || "")) ||
+             !/^[0-9a-f]{64}$/.test(String(i.inviteDigest || "")))) ||
+          (i.initiatedBy === "agent" &&
+            (i.inviteId != null || i.inviteDigest != null)))
+        throw new Error(kind + "AppKey: initiation invalid");
+      initiation = { initiatedBy: i.initiatedBy,
+        inviteId: i.inviteId || null,
+        inviteDigest: i.inviteDigest || null,
+        requestDigest: i.requestDigest };
+    }
     if (scoped && Number(opts.until) >
         Math.floor(Date.now() / 1000) + 30 * 86400)
       throw new Error(kind +
@@ -1113,6 +1133,7 @@
       targetName: anchored ? opts.targetName : undefined,
       sequence: anchored ? Number(opts.sequence) : undefined,
       actingFor: scoped ? actingFor || undefined : undefined,
+      initiation: scoped ? initiation || undefined : undefined,
     }));
     let bin = ""; for (const b of bytes) bin += String.fromCharCode(b);
     const payload = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_")
@@ -1664,6 +1685,24 @@
     // two-minute pointer record when one was signed.
     async anchorRenewAppKey(opts) {
       return appKeyRequest("anchor-renew", opts);
+    },
+    // Exact human-agent initiation: a human invite package and
+    // an agent-created request converge on the same flat scoped
+    // request shape. Claim adds only destination keys, request
+    // id, and request expiry; digests bind every grant term.
+    // Pass the resulting request fields to delegate/setup/anchor.
+    async createAgentInvite(terms, opts) {
+      return (await loadConsent()).createAgentInvite(terms, opts);
+    },
+    async claimAgentInvite(invite, destination, opts) {
+      return (await loadConsent()).claimAgentInvite(
+        invite, destination, opts);
+    },
+    async createAgentRequest(request, opts) {
+      return (await loadConsent()).createAgentRequest(request, opts);
+    },
+    async verifyExactRequest(request, opts) {
+      return (await loadConsent()).verifyExactRequest(request, opts);
     },
     async verifyAnchorRecord(name, record, opts) {
       return (await loadAnchor()).verifyAnchorRecord(name, record, opts);

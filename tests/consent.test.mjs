@@ -532,6 +532,25 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
   catch (e) { neither = e.code === "bad_grant"; }
   check("actingFor neither author nor sponsor unlocked refused",
     neither);
+  let sponsorNameOnly = false;
+  try { Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310, name: "Peel" },
+      sponsor: { name: "Kevin" },
+      operator: { label: "sandbox" } },
+    { fid: 4294967460, name: "Lola Petticrew Fan Club",
+      app: "example-app" }); }
+  catch (e) { sponsorNameOnly = e.code === "bad_grant" &&
+    /wrong account/.test(e.message); }
+  check("actingFor sponsor name-only cannot adopt approving account",
+    sponsorNameOnly);
+  let namesOnly = false;
+  try { Consent.resolveActingFor({ mode: "agent",
+      author: { name: "Peel" }, sponsor: { name: "Kevin" } },
+    { fid: 4294967460, name: "Lola Petticrew Fan Club",
+      app: "example-app" }); }
+  catch (e) { namesOnly = e.code === "bad_grant"; }
+  check("actingFor existing account needs author or sponsor FID",
+    namesOnly);
   const core = { signers: [], consents: [], receipts: [] };
   const d = await Consent.createDelegation(core, {
     issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
@@ -565,6 +584,102 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
     agg.counts.distinctAuthorFids === 1);
 }
 
+
+// Human invite and agent request converge on one exact request.
+{
+  const recipient = new Uint8Array(65); recipient[0] = 4;
+  recipient.fill(7, 1);
+  const target = new Uint8Array(32).fill(9);
+  const termInput = { kind: "setup", mode: "anchor",
+    app: "example-app", item: "main-key", label: "Main key",
+    purpose: "Publish for you", sourceLabel: "Runtime",
+    scopes: ["publish"], until: now + 7 * 86400,
+    actingFor: { mode: "agent",
+      author: { fid: "4294967310", name: "Agent" },
+      sponsor: { fid: "4163", name: "Human" },
+      operator: { label: "Runtime" } } };
+  const dest = { requestId: "exact-request-1",
+    publicKey: Consent.b64u(recipient),
+    targetPub: Consent.b64u(target), sequence: 3,
+    expires: (now + 300) * 1000 };
+  const invite = await Consent.createAgentInvite(termInput,
+    { inviteId: "inv_test123456", now });
+  const claimed = await Consent.claimAgentInvite(invite, dest,
+    { now });
+  const agent = await Consent.createAgentRequest(
+    { ...termInput, ...dest }, { now });
+  const strip = r => ({ ...r, initiation: undefined });
+  check("human invite claim and agent request converge",
+    JSON.stringify(strip(claimed)) === JSON.stringify(strip(agent)) &&
+    claimed.initiation.initiatedBy === "human" &&
+    agent.initiation.initiatedBy === "agent" &&
+    claimed.initiation.inviteId === "inv_test123456" &&
+    claimed.initiation.requestDigest !==
+      agent.initiation.requestDigest);
+  check("exact claimed request verifies",
+    (await Consent.verifyExactRequest(claimed, { now }))
+      .requestDigest === claimed.initiation.requestDigest);
+  const altered = [
+    ["destination app", { ...claimed, app: "other-app" }],
+    ["destination key", { ...claimed,
+      publicKey: Consent.b64u(new Uint8Array(65).fill(4)) }],
+    ["target key", { ...claimed,
+      targetPub: Consent.b64u(new Uint8Array(32).fill(8)) }],
+    ["scope", { ...claimed, scopes: ["publish", "admin"] }],
+    ["grant expiry", { ...claimed, until: claimed.until + 86400 }],
+    ["request expiry", { ...claimed,
+      expires: claimed.expires + 60000 }],
+    ["sponsor", { ...claimed, actingFor: { ...claimed.actingFor,
+      sponsor: { fid: "999", name: "Human" } } }],
+    ["author", { ...claimed, actingFor: { ...claimed.actingFor,
+      author: { fid: "999", name: "Agent" } } }],
+    ["operator", { ...claimed, actingFor: { ...claimed.actingFor,
+      operator: { label: "Other runtime" } } }],
+  ];
+  for (const [name, bad] of altered) {
+    let refused = false;
+    try { await Consent.verifyExactRequest(bad, { now }); }
+    catch (e) { refused = e.code === "bad_proof"; }
+    check("exact request altered " + name + " refused", refused);
+  }
+  let inviteAltered = false;
+  try {
+    await Consent.claimAgentInvite({ ...invite,
+      terms: { ...invite.terms, scopes: ["admin"] } }, dest,
+      { now });
+  } catch (e) { inviteAltered = e.code === "bad_proof"; }
+  check("human invite altered scope refused at claim",
+    inviteAltered);
+  let sponsorFidRequired = false;
+  try {
+    await Consent.createAgentInvite({ ...termInput,
+      actingFor: { ...termInput.actingFor,
+        sponsor: { name: "Human" } } }, { now });
+  } catch (e) { sponsorFidRequired = e.code === "bad_grant"; }
+  check("human invite requires sponsor FID", sponsorFidRequired);
+  const core = { signers: [], consents: [], receipts: [] };
+  const d = await Consent.createDelegation(core, {
+    issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
+    app: claimed.app, item: claimed.item, fid: 4163,
+    scopes: claimed.scopes, until: claimed.until, now,
+    sourceLabel: claimed.sourceLabel,
+    actingFor: Consent.resolveActingFor(claimed.actingFor,
+      { fid: 4163, name: "Human", app: claimed.app }),
+    initiation: claimed.initiation });
+  const grant = Consent.buildDelegateGrant({ fid: 4163,
+    app: claimed.app, item: claimed.item, signer: d.signer,
+    consent: d.consent, receipt: d.receipt, ucan: d.ucan,
+    seed: d.seed, grantedBy: "owner" });
+  const live = await Consent.verifyDelegateGrant(grant,
+    { can: "publish", at: now + 10, core,
+      initiatedBy: "human", inviteId: "inv_test123456",
+      requestDigest: claimed.initiation.requestDigest });
+  check("initiation carried grant/core/UCAN verifier",
+    live.initiation.requestDigest ===
+      claimed.initiation.requestDigest &&
+    core.signers[0].initiation.inviteId === "inv_test123456" &&
+    core.consents[0].initiation.initiatedBy === "human");
+}
 
 console.log(failures ? failures + " FAILURES" : "ALL PASS");
 process.exit(failures ? 1 : 0);

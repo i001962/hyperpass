@@ -68,6 +68,20 @@ check("delegate actingFor author/sponsor/operator parses",
   agentDelegate.req.actingFor.author.fid === "4294967310" &&
   agentDelegate.req.actingFor.sponsor.name === "Human" &&
   agentDelegate.req.actingFor.operator.label === "Runtime");
+const exactDelegate = parseAppKeyFragment(frag({ v: 1,
+  kind: "delegate", app: "example-app", item: "thing", requestId,
+  publicKey: b64urlEncode(recipientPub), scopes: ["publish"],
+  until: Math.floor(Date.now() / 1000) + 3600,
+  actingFor: { mode: "agent",
+    author: { fid: 4294967310, name: "Agent" },
+    sponsor: { fid: 4163, name: "Human" },
+    operator: { label: "Runtime" } },
+  initiation: { initiatedBy: "human", inviteId: "inv_test123456",
+    inviteDigest: "a".repeat(64), requestDigest: "b".repeat(64) },
+  expires: Date.now() + 300000, sdkId: "hp-appkey-exact" }));
+check("exact initiation parses on agent delegate",
+  exactDelegate.req.initiation.initiatedBy === "human" &&
+  exactDelegate.req.initiation.inviteId === "inv_test123456");
 check("actingFor on release refused", !!parseAppKeyFragment(
   frag({ ...release, actingFor: { mode: "self" } })).error);
 check("agent actingFor without author refused",

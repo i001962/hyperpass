@@ -101,7 +101,7 @@ test("previous signer can rotate; custody mismatch cannot", async () => {
 });
 
 import { validateHandoffRequest, validateHandoffResult,
-  HANDOFF_MAX_MS, HANDOFF_SETUP_MAX_MS }
+  verifyHandoffInitiation, HANDOFF_MAX_MS, HANDOFF_SETUP_MAX_MS }
   from "../src/app-key-handoff.js";
 
 const pub65 = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 9)])
@@ -364,4 +364,66 @@ test("actingFor relay request/meta bound, mismatch refused", () => {
           verified: true } } } } }, req).error, /actingFor/);
   assert.match(validateHandoffRequest({ ...handoffReq,
     actingFor }).error, /scoped/);
+});
+
+
+test("human invite claim relay exact request + meta bound", async () => {
+  const Consent = require("../../consent.js");
+  const now = Math.floor(Date.now() / 1000);
+  const invite = await Consent.createAgentInvite({
+    kind: "setup", mode: "anchor", app: "example-app",
+    item: "signer", label: "Example signer",
+    purpose: "Publish for you", sourceLabel: "Runtime",
+    scopes: ["publish"], until: now + 7 * 86400,
+    actingFor: { mode: "agent",
+      author: { fid: "4294967310", name: "Agent" },
+      sponsor: { fid: "4163", name: "Human" },
+      operator: { label: "Runtime" } } },
+    { inviteId: "inv_relay12345", now });
+  const claimed = await Consent.claimAgentInvite(invite, {
+    requestId: "req-exact-1234", publicKey: pub65,
+    targetPub: Buffer.alloc(32, 9).toString("base64url"),
+    sequence: 2, expires: Date.now() + 300000 }, { now });
+  const { req, error } = validateHandoffRequest(claimed);
+  assert.equal(error, undefined);
+  assert.deepEqual(req.initiation, claimed.initiation);
+  assert.equal((await verifyHandoffInitiation(req)).error, undefined);
+  const altered = validateHandoffRequest(
+    { ...claimed, scopes: ["publish", "admin"] }).req;
+  assert.match((await verifyHandoffInitiation(altered)).error,
+    /changed/);
+  const meta = { v: 1, fid: "4163", displayName: "Human",
+    profile: null, app: "example-app", item: "signer",
+    label: "Example signer", sourceLabel: "Runtime",
+    itemId: "itm_abcdefgh12345678",
+    signerId: "sgn_abcdefgh12345678",
+    signerDid: "did:key:z" + "1".repeat(40),
+    signerPub: Buffer.alloc(32, 9).toString("base64url"),
+    resource: "hyperpass://fid/4163/app/example-app/item/signer",
+    grantedBy: "owner", scopes: ["publish"], until: claimed.until,
+    actingFor: { mode: "agent",
+      author: { fid: "4294967310", name: "Agent",
+        verified: false },
+      sponsor: { fid: "4163", name: "Human", verified: true },
+      operator: { label: "Runtime", app: "example-app" } },
+    initiation: claimed.initiation,
+    setup: { mode: "anchor", createdAccount: false,
+      createdItem: false, existingItem: true },
+    anchor: { name: "k51" + "a".repeat(50),
+      targetName: "k51" + "b".repeat(50),
+      value: "/ipns/k51" + "b".repeat(50), sequence: 2,
+      validity: new Date(claimed.until * 1000).toISOString(),
+      validityUntil: claimed.until, record: "abcDEF123_-" },
+    proof: { consentId: "con_abcdefgh12345678",
+      receiptHash: "a".repeat(64) } };
+  const out = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abcDEF123_-",
+      meta } }, req);
+  assert.equal(out.status, "done");
+  assert.deepEqual(out.result.meta.initiation, claimed.initiation);
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, initiation: { ...meta.initiation,
+        initiatedBy: "agent", inviteId: null,
+        inviteDigest: null } } } }, req).error, /initiation/);
 });

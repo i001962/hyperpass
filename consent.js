@@ -271,26 +271,42 @@
       return { mode: "self", author: account, sponsor: account,
         operator };
     }
-    const authorIsAccount = !!forceAuthor ||
-      !!(req.author.fid && account.fid &&
-        req.author.fid === account.fid) ||
-      (!req.author.fid && req.sponsor && req.sponsor.fid &&
-        account.fid && req.sponsor.fid !== account.fid);
+    const authorFidIsAccount = !!(req.author.fid && account.fid &&
+      req.author.fid === account.fid);
     const sponsorIsAccount = !!(req.sponsor && req.sponsor.fid &&
       account.fid && req.sponsor.fid === account.fid);
-    if (req.author.fid && req.sponsor && req.sponsor.fid &&
-        account.fid && !authorIsAccount && !sponsorIsAccount)
+    // A newly created setup account can be the author only when
+    // the request did not claim a different author FID. A name-only
+    // sponsor never adopts the approving account: when the author
+    // FID names someone else, the sponsor FID must prove that the
+    // approving account is the sponsor. Otherwise an unrelated
+    // account (and its sealed main name) would be mislabeled as
+    // both the claimed sponsor and the author's.
+    if (forceAuthor && req.author.fid && account.fid &&
+        !authorFidIsAccount)
+      fail("bad_grant",
+        "the new account is not the claimed author; unlock or " +
+        "create the author account, or unlock the sponsor account");
+    const authorIsAccount = authorFidIsAccount ||
+      (!!forceAuthor && !req.author.fid) ||
+      (!req.author.fid && req.sponsor && req.sponsor.fid &&
+        account.fid && req.sponsor.fid !== account.fid);
+    if (account.fid && !authorIsAccount && !sponsorIsAccount)
+      fail("bad_grant",
+        "wrong account for this agent grant: unlock the author " +
+        "account or the sponsor account named by FID");
+    if (!account.fid && !forceAuthor)
       fail("bad_grant",
         "unlock the author or sponsor account for this agent grant");
     const author = authorIsAccount
       ? { ...account, name: req.author.name || account.name }
       : { fid: req.author.fid, name: req.author.name,
           verified: false };
-    const sponsor = sponsorIsAccount || !req.sponsor ||
-        (!req.sponsor.fid && !authorIsAccount)
+    const sponsor = sponsorIsAccount
       ? { ...account,
           name: (req.sponsor && req.sponsor.name) || account.name }
-      : { fid: req.sponsor.fid, name: req.sponsor.name,
+      : { fid: req.sponsor && req.sponsor.fid,
+          name: req.sponsor && req.sponsor.name,
           verified: false };
     if (author.fid && sponsor.fid && author.fid === sponsor.fid)
       fail("bad_grant", "agent author and sponsor must differ");
@@ -303,13 +319,277 @@
       sponsor_fid: actingFor.sponsor && actingFor.sponsor.fid || null };
   }
 
+
+  // ---- exact agent request / human invite binding ----
+  // Two initiation paths converge on one exact scoped request:
+  // an agent/app creates it directly, or a human creates an
+  // invite package and the agent/operator claims it by adding
+  // only destination keys + request id/expiry. Digests bind the
+  // grant terms (destination app/item, scopes, expiry, sponsor
+  // claim, author, operator) and then the exact destination.
+  // A digest is tamper evidence, not authority: the human still
+  // approves in Hyperpass, and sponsor proof still comes only
+  // from unlocking the sponsor FID account (or author approval).
+  const cleanExactText = (v, max) => typeof v === "string"
+    ? v.replace(/[<>"']/g, "").trim().slice(0, max) : "";
+  const exactB64u = v => {
+    if (v instanceof Uint8Array) return b64u(v);
+    if (typeof v !== "string") return null;
+    const t = v.replace(/=+$/, "");
+    if (!/^[A-Za-z0-9_-]+$/.test(t)) return null;
+    try { return b64u(unb64u(t)); } catch (e) { return null; }
+  };
+  function normalizeInitiation(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "object" || Array.isArray(value))
+      fail("bad_grant", "initiation must be an object");
+    const initiatedBy = value.initiatedBy;
+    if (!["agent", "human"].includes(initiatedBy))
+      fail("bad_grant", "initiation initiatedBy must be agent or human");
+    const inviteId = value.inviteId == null ? null
+      : String(value.inviteId);
+    const inviteDigest = value.inviteDigest == null ? null
+      : String(value.inviteDigest).toLowerCase();
+    const requestDigest = String(value.requestDigest || "")
+      .toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(requestDigest))
+      fail("bad_grant", "initiation requestDigest invalid");
+    if (initiatedBy === "human") {
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(inviteId || "") ||
+          !/^[0-9a-f]{64}$/.test(inviteDigest || ""))
+        fail("bad_grant", "human initiation needs invite id + digest");
+    } else if (inviteId !== null || inviteDigest !== null) {
+      fail("bad_grant", "agent initiation cannot carry an invite");
+    }
+    return { initiatedBy, inviteId, inviteDigest, requestDigest };
+  }
+  function exactGrantTerms(req) {
+    if (!req || typeof req !== "object" || Array.isArray(req))
+      fail("bad_grant", "exact request must be an object");
+    const kind = String(req.kind || "");
+    const mode = kind === "setup"
+      ? String(req.mode || "release") : null;
+    const scoped = kind === "delegate" || kind === "anchor" ||
+      kind === "anchor-renew" || (kind === "setup" &&
+        ["delegate", "anchor", "anchor-renew"].includes(mode));
+    if (!scoped)
+      fail("bad_grant", "exact agent request needs a scoped kind");
+    const app = String(req.app || ""), item = String(req.item || "");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(app) ||
+        !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(item))
+      fail("bad_grant", "exact request app/item invalid");
+    const scopes = Array.isArray(req.scopes) ? req.scopes.slice() : [];
+    if (!scopes.length || scopes.length > 16 ||
+        scopes.some(x => typeof x !== "string" || !x ||
+          x.length > 64 || /[<>"']/.test(x)) ||
+        new Set(scopes).size !== scopes.length)
+      fail("bad_scope", "exact request scopes invalid");
+    let until = Number(req.until);
+    if (!Number.isFinite(until) || until <= 0)
+      fail("bad_scope", "exact request until invalid");
+    if (until < 1e12) until *= 1000;
+    until = Math.floor(until / 1000);
+    const actingFor = normalizeActingFor(req.actingFor);
+    if (!actingFor || actingFor.mode !== "agent" ||
+        !actingFor.author || !actingFor.sponsor ||
+        !actingFor.operator || !actingFor.operator.label)
+      fail("bad_grant",
+        "exact agent request needs author, sponsor, operator");
+    if (!actingFor.author.fid && !actingFor.sponsor.fid)
+      fail("bad_grant",
+        "exact agent request needs author or sponsor FID");
+    if (actingFor.author.fid && actingFor.sponsor.fid &&
+        actingFor.author.fid === actingFor.sponsor.fid)
+      fail("bad_grant", "agent author and sponsor must differ");
+    return { kind, mode, app, item,
+      label: cleanExactText(req.label, 128) || item,
+      purpose: cleanExactText(req.purpose, 200),
+      sourceLabel: cleanExactText(req.sourceLabel, 80),
+      displayName: cleanExactText(req.displayName, 32),
+      scopes, until,
+      actingFor: { mode: "agent",
+        author: actingFor.author, sponsor: actingFor.sponsor,
+        operator: { label: actingFor.operator.label } } };
+  }
+  function exactDestination(req, terms) {
+    const requestId = String(req.requestId || "");
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId))
+      fail("bad_grant", "exact request requestId invalid");
+    const publicKey = exactB64u(req.publicKey);
+    if (!publicKey || unb64u(publicKey).length !== 65 ||
+        unb64u(publicKey)[0] !== 0x04)
+      fail("bad_grant", "exact request recipient key invalid");
+    const anchored = terms.kind === "anchor" ||
+      terms.kind === "anchor-renew" || (terms.kind === "setup" &&
+        ["anchor", "anchor-renew"].includes(terms.mode));
+    let targetPub = null, targetName = null, sequence = null;
+    if (anchored) {
+      targetPub = req.targetPub == null ? null
+        : exactB64u(req.targetPub);
+      if (req.targetPub != null &&
+          (!targetPub || unb64u(targetPub).length !== 32))
+        fail("bad_grant", "exact request target key invalid");
+      targetName = req.targetName == null ? null
+        : String(req.targetName);
+      if (targetName !== null &&
+          !/^k51[0-9a-z]{20,100}$/.test(targetName))
+        fail("bad_grant", "exact request target name invalid");
+      if (!targetPub && !targetName)
+        fail("bad_grant", "exact anchor request needs a target");
+      sequence = Number(req.sequence);
+      if (!Number.isSafeInteger(sequence) || sequence < 1)
+        fail("bad_grant", "exact anchor request sequence invalid");
+    } else if (req.targetPub != null || req.targetName != null ||
+        req.sequence != null) {
+      fail("bad_grant", "target fields need an anchor request");
+    }
+    let expires = Number(req.expires);
+    if (!Number.isFinite(expires) || expires <= 0)
+      fail("bad_grant", "exact request expires invalid");
+    if (expires < 1e12) expires *= 1000;
+    expires = Math.floor(expires);
+    return { destination: { requestId, publicKey, targetPub,
+      targetName, sequence }, expires };
+  }
+  function assertExactTiming(terms, expires, now) {
+    const at = now || Math.floor(Date.now() / 1000);
+    if (terms.until <= at || terms.until > at + MAX_DELEGATE_SECONDS)
+      fail("bad_scope", "exact request until out of range");
+    const cap = terms.kind === "setup" ? 30 * 60000 : 10 * 60000;
+    if (expires <= at * 1000 || expires > at * 1000 + cap)
+      fail("bad_grant", "exact request expiry out of range");
+  }
+  const digestStruct = async value =>
+    hex(await sha256(enc.encode(jcs(value))));
+  async function inviteDigestFor(inviteId, terms) {
+    return digestStruct({ v: 1, type: "hyperpass-agent-invite",
+      inviteId, initiatedBy: "human", terms });
+  }
+  async function requestDigestFor(initiation, terms, destination,
+      expires) {
+    return digestStruct({ v: 1, type: "hyperpass-exact-request",
+      initiatedBy: initiation.initiatedBy,
+      inviteId: initiation.inviteId,
+      inviteDigest: initiation.inviteDigest,
+      terms, destination, expires });
+  }
+  function flatExactRequest(terms, destination, expires, initiation) {
+    return { kind: terms.kind,
+      ...(terms.mode ? { mode: terms.mode } : {}),
+      app: terms.app, item: terms.item, label: terms.label,
+      purpose: terms.purpose, sourceLabel: terms.sourceLabel,
+      ...(terms.displayName
+        ? { displayName: terms.displayName } : {}),
+      scopes: terms.scopes.slice(), until: terms.until,
+      actingFor: terms.actingFor,
+      requestId: destination.requestId,
+      publicKey: destination.publicKey,
+      ...(destination.targetPub
+        ? { targetPub: destination.targetPub } : {}),
+      ...(destination.targetName
+        ? { targetName: destination.targetName } : {}),
+      ...(destination.sequence
+        ? { sequence: destination.sequence } : {}),
+      expires, initiation };
+  }
+  async function createAgentInvite(input, opts = {}) {
+    const terms = exactGrantTerms(input);
+    if (!terms.actingFor.sponsor.fid)
+      fail("bad_grant", "human invite needs sponsor FID");
+    const at = opts.now || Math.floor(Date.now() / 1000);
+    if (terms.until <= at || terms.until > at + MAX_DELEGATE_SECONDS)
+      fail("bad_scope", "invite until out of range");
+    const inviteId = String(opts.inviteId || ("inv_" + b64u(
+      globalThis.crypto.getRandomValues(new Uint8Array(12)))));
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(inviteId))
+      fail("bad_grant", "invite id invalid");
+    const digest = await inviteDigestFor(inviteId, terms);
+    return { v: 1, type: "hyperpass-agent-invite", inviteId,
+      initiatedBy: "human", terms, digest };
+  }
+  async function verifyAgentInvite(invite, opts = {}) {
+    if (!invite || invite.v !== 1 ||
+        invite.type !== "hyperpass-agent-invite" ||
+        invite.initiatedBy !== "human")
+      fail("bad_grant", "not a human agent invite");
+    const terms = exactGrantTerms(invite.terms);
+    if (!terms.actingFor.sponsor.fid)
+      fail("bad_grant", "human invite needs sponsor FID");
+    const inviteId = String(invite.inviteId || "");
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(inviteId))
+      fail("bad_grant", "invite id invalid");
+    const digest = await inviteDigestFor(inviteId, terms);
+    if (String(invite.digest || "").toLowerCase() !== digest)
+      fail("bad_proof", "invite terms were changed");
+    const at = opts.now || Math.floor(Date.now() / 1000);
+    if (!opts.allowExpired &&
+        (terms.until <= at ||
+          terms.until > at + MAX_DELEGATE_SECONDS))
+      fail("bad_scope", "invite until out of range");
+    return { v: 1, type: "hyperpass-agent-invite", inviteId,
+      initiatedBy: "human", terms, digest };
+  }
+  async function claimAgentInvite(invite, destinationInput,
+      opts = {}) {
+    const checked = await verifyAgentInvite(invite, opts);
+    const { destination, expires } =
+      exactDestination(destinationInput || {}, checked.terms);
+    assertExactTiming(checked.terms, expires, opts.now);
+    const initiation = { initiatedBy: "human",
+      inviteId: checked.inviteId, inviteDigest: checked.digest,
+      requestDigest: null };
+    initiation.requestDigest = await requestDigestFor(
+      initiation, checked.terms, destination, expires);
+    return flatExactRequest(checked.terms, destination, expires,
+      initiation);
+  }
+  async function createAgentRequest(input, opts = {}) {
+    const terms = exactGrantTerms(input);
+    const { destination, expires } = exactDestination(input, terms);
+    assertExactTiming(terms, expires, opts.now);
+    const initiation = { initiatedBy: "agent", inviteId: null,
+      inviteDigest: null, requestDigest: null };
+    initiation.requestDigest = await requestDigestFor(
+      initiation, terms, destination, expires);
+    return flatExactRequest(terms, destination, expires, initiation);
+  }
+  async function verifyExactRequest(req, opts = {}) {
+    if (!req || req.initiation === undefined ||
+        req.initiation === null) return null;
+    const initiation = normalizeInitiation(req.initiation);
+    const terms = exactGrantTerms(req);
+    const { destination, expires } = exactDestination(req, terms);
+    if (initiation.initiatedBy === "human") {
+      if (!terms.actingFor.sponsor.fid)
+        fail("bad_grant", "human invite needs sponsor FID");
+      const wantInvite = await inviteDigestFor(
+        initiation.inviteId, terms);
+      if (wantInvite !== initiation.inviteDigest)
+        fail("bad_proof", "invite terms were changed");
+    }
+    const want = await requestDigestFor(initiation, terms,
+      destination, expires);
+    if (want !== initiation.requestDigest)
+      fail("bad_proof", "exact request was changed");
+    if (!opts.allowExpired) assertExactTiming(terms, expires,
+      opts.now);
+    return initiation;
+  }
+  function initiationFacts(initiation) {
+    const init = initiation ? normalizeInitiation(initiation) : null;
+    if (!init) return {};
+    return { initiated_by: init.initiatedBy,
+      invite_id: init.inviteId,
+      request_digest: init.requestDigest };
+  }
+
   // ---- scoped signer delegation ----
   // Creates a fresh Ed25519 signer, records it in core.signers,
   // grants a scoped consent carrying the UCAN, appends a receipt.
   // Returns the seed once: seal it as the app's item / release it
   // sealed to the app. Core never stores the seed.
   async function createDelegation(core, { issuerPrivPkcs8, issuerPub,
-      app, item, itemId, scopes, until, resource, fid, now, label, sourceLabel, actingFor }) {
+      app, item, itemId, scopes, until, resource, fid, now, label, sourceLabel, actingFor, initiation }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(s => typeof s !== "string" || !s || s.length > 64))
@@ -326,14 +606,17 @@
     const roles = actingFor ? normalizeActingFor(actingFor) : null;
     const ucan = await issueUcan({ issuerPrivPkcs8, issuerPub,
       audienceDid: did, capabilities, exp: until, iat: at,
-      facts: { app, item: item || null, ...actingForFacts(roles) } });
+      facts: { app, item: item || null, ...actingForFacts(roles),
+        ...initiationFacts(initiation) } });
+    const init = initiation ? normalizeInitiation(initiation) : null;
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       label: sourceLabel || label || app, source_label: sourceLabel || null,
       kind: "ed25519", app,
       public_key: b64u(pub), did, scope: scopes.slice(),
       resource: withUri, created: at, expires: until, revoked: false,
-      ...(roles ? { acting_for: roles } : {}) };
+      ...(roles ? { acting_for: roles } : {}),
+      ...(init ? { initiation: init } : {}) };
     core.signers = (core.signers || []).concat(signer);
     const consent = { id: "con_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
@@ -341,7 +624,8 @@
       scopes: scopes.slice(), signer_id: signer.id,
       resource: withUri, ucan, granted_by: "owner",
       granted_at: at, until, revoked: false,
-      ...(roles ? { acting_for: roles } : {}) };
+      ...(roles ? { acting_for: roles } : {}),
+      ...(init ? { initiation: init } : {}) };
     core.consents = (core.consents || []).concat(consent);
     const receipt = await appendReceipt(core, { kind: "grant", app,
       signer_id: signer.id, consent_id: consent.id, scopes,
@@ -359,7 +643,7 @@
   // renew/revoke can re-sign superseding records.
   async function createAnchorDelegation(core, { issuerPrivPkcs8,
       issuerPub, app, item, itemId, scopes, until, resource, fid,
-      now, label, sourceLabel, delegatePub, anchor, actingFor }) {
+      now, label, sourceLabel, delegatePub, anchor, actingFor, initiation }) {
     const at = now || Math.floor(Date.now() / 1000);
     if (!Array.isArray(scopes) || !scopes.length ||
         scopes.some(x => typeof x !== "string" || !x || x.length > 64))
@@ -393,7 +677,7 @@
       audienceDid: did, capabilities, exp: until, iat: at,
       facts: { app, item: item || null, anchor: anchor.name,
         anchor_target: anchor.targetName,
-        ...actingForFacts(roles) } });
+        ...actingForFacts(roles), ...initiationFacts(initiation) } });
     const signer = { id: "sgn_" + b64u(
         globalThis.crypto.getRandomValues(new Uint8Array(12))),
       label: sourceLabel || label || app, source_label: sourceLabel || null,
@@ -401,6 +685,7 @@
       public_key: b64u(delegatePub), did, scope: scopes.slice(),
       resource: withUri, created: at, expires: until,
       revoked: false, ...(roles ? { acting_for: roles } : {}),
+      ...(initiation ? { initiation: normalizeInitiation(initiation) } : {}),
       anchor: { name: anchor.name, target_name: anchor.targetName,
         sequence: anchor.sequence,
         validity_until: anchor.validityUntil,
@@ -428,7 +713,8 @@
       scopes: scopes.slice(), signer_id: signer.id,
       resource: withUri, ucan, granted_by: "owner",
       granted_at: at, until, revoked: false,
-      ...(roles ? { acting_for: roles } : {}) };
+      ...(roles ? { acting_for: roles } : {}),
+      ...(initiation ? { initiation: normalizeInitiation(initiation) } : {}) };
     core.consents = (core.consents || []).concat(consent);
     const receipt = await appendReceipt(core, { kind: "grant", app,
       signer_id: signer.id, consent_id: consent.id, scopes,
@@ -927,7 +1213,7 @@
   // the sealed handoff itself, not an offline custody signature.
   function buildDelegateGrant({ fid, app, item, signer, consent,
       receipt, ucan, seed, grantedBy, typedData, signature, anchor,
-      actingFor }) {
+      actingFor, initiation }) {
     const pub = ed25519FromDidKey(signer.did);
     return { v: 1, kind: "hyperpass-delegate-grant",
       fid: fid == null ? null : String(fid), app, item,
@@ -937,6 +1223,10 @@
       sourceLabel: signer.source_label || null,
       actingFor: normalizeActingFor(actingFor ||
         signer.acting_for || (consent && consent.acting_for)) || null,
+      initiation: initiation || signer.initiation ||
+        (consent && consent.initiation)
+        ? normalizeInitiation(initiation || signer.initiation ||
+            consent.initiation) : null,
       until: signer.expires, resource: signer.resource,
       ucan: ucan || null,
       ...(seed ? { seed: b64u(seed) } : {}),
@@ -975,6 +1265,18 @@
     if (opts.sponsorFid != null && (!actingFor || !actingFor.sponsor ||
         String(actingFor.sponsor.fid) !== String(opts.sponsorFid)))
       fail("bad_grant", "grant sponsor mismatch");
+    const initiation = grant.initiation
+      ? normalizeInitiation(grant.initiation) : null;
+    if (opts.initiatedBy && (!initiation ||
+        initiation.initiatedBy !== opts.initiatedBy))
+      fail("bad_grant", "grant initiation mismatch");
+    if (opts.inviteId != null && (!initiation ||
+        initiation.inviteId !== String(opts.inviteId)))
+      fail("bad_grant", "grant invite mismatch");
+    if (opts.requestDigest != null && (!initiation ||
+        initiation.requestDigest !==
+          String(opts.requestDigest).toLowerCase()))
+      fail("bad_grant", "grant request digest mismatch");
     const resource = opts.resource || grant.resource;
     if (!resource || grant.resource !== resource)
       fail("bad_grant", "grant resource mismatch");
@@ -996,6 +1298,9 @@
       if (signer.acting_for && jcs(normalizeActingFor(
             signer.acting_for)) !== jcs(actingFor))
         fail("bad_grant", "core acting-for does not match grant");
+      if (signer.initiation && jcs(normalizeInitiation(
+            signer.initiation)) !== jcs(initiation))
+        fail("bad_grant", "core initiation does not match grant");
     }
     // Anchor grants: the pointer target must be this delegate
     // key, and an expired anchor stops honoring even inside
@@ -1365,6 +1670,7 @@
           fid: grant.fid == null ? null : String(grant.fid),
           signerId: grant.signerId, signerDid: grant.signerDid,
           signerPub: grant.signerPub, actingFor: live.actingFor || null,
+          initiation: live.initiation || null,
           authorFid: live.actingFor && live.actingFor.author
             ? live.actingFor.author.fid : null,
           sponsorFid: live.actingFor && live.actingFor.sponsor
@@ -1462,7 +1768,9 @@
     eip712ConsentGrant, recordExternalGrant, CONSENT_DOMAIN,
     eip712DelegatedKeyAttestation, buildDelegatedKeyProof,
     verifyDelegatedKeyProof, recordDelegatedKeyProof,
-    normalizeActingFor, resolveActingFor,
+    normalizeActingFor, resolveActingFor, normalizeInitiation,
+    exactGrantTerms, createAgentInvite, verifyAgentInvite,
+    claimAgentInvite, createAgentRequest, verifyExactRequest,
     buildDelegateGrant, verifyDelegateGrant,
     signDelegateAction, verifyDelegateAction, openDelegateResult,
     publicDelegateGrant, buildContributorSource,

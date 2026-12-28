@@ -20,15 +20,22 @@ actingFor: {
   The operator is the app/device/runtime that acts.
 - Agent mode requires an author name or FID. Author and sponsor
   FIDs must differ when both are known.
-- If both author and sponsor FIDs are supplied, the unlocked
-  account must be one of them. Hyperpass refuses a grant where
-  neither claimed party is the approving account.
+- The unlocked account must be proven as one party by FID:
+  either the author FID matches it, or the sponsor FID matches
+  it. A sponsor name with no FID never adopts the approving
+  account. So an author FID naming someone else requires a
+  sponsor FID equal to the approving account; otherwise consent
+  stops at a wrong-account state and offers choosing/unlocking
+  the sponsor or author account. The one exception is a newly
+  created setup account becoming a name-only author.
 - A party is `verified: true` in the resolved result only when
   its FID is the unlocked approving account. The other party's
   name/FID remains a request claim (`verified: false`) unless
-  the app verifies it another way. In anchor mode the signed
-  main name separately proves control of the author main key;
-  it does not prove a display name.
+  the app verifies it another way. In anchor mode the sealed
+  main name is labeled by the account whose sealed keys hold
+  it. Sponsor approval does not prove that main name belongs
+  to the claimed author, and consent never labels the selected
+  account's main name as the author's on a mismatch.
 - `operator.label` defaults to `sourceLabel`, then the app
   namespace. It is display/routing data, not authority.
 
@@ -67,3 +74,5 @@ Human → agent is the shipped slice. Human → agent → sub-agent
 needs a parent-grant proof with attenuation (child scopes and
 expiry no wider than parent) and cascade removal. Do not treat
 a caller-supplied parent label as that proof.
+
+Human invite / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Both paths converge on the same scoped request; digests bind destination, scopes, expiry, sponsor claim, author, and operator.

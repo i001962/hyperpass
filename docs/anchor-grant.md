@@ -217,3 +217,5 @@ The anchor alone is not authorization.
 record adapter (`cloudflare/src/ipns-record.js`).
 
 Author/sponsor/operator roles: see [acting-for.md](acting-for.md). Scoped requests may carry `actingFor:{mode:"self"|"agent",author,sponsor,operator}`; resolved roles return in meta and the grant.
+
+Human invite / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Both paths converge on the same scoped request; digests bind destination, scopes, expiry, sponsor claim, author, and operator.

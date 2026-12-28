@@ -6,7 +6,8 @@ import { validPairingPub } from "./pairing-key.js";
 import { custodySigOk } from "./custody-sig.js";
 import { DEVICE_SCOPES, appKeyRecordError,
   authorizeAppKeyWrite } from "./app-key-write.js";
-import { validateHandoffRequest, validateHandoffResult }
+import { validateHandoffRequest, validateHandoffResult,
+  verifyHandoffInitiation }
   from "./app-key-handoff.js";
 import { verifyIpnsRecord, pushToRouting, decodeRecordBase64 }
   from "./ipns-record.js";
@@ -585,6 +586,8 @@ export default {
         const body = await readJson(request);
         const { req, error } = validateHandoffRequest(body);
         if (error) return json(400, { error });
+        const exact = await verifyHandoffInitiation(req);
+        if (exact.error) return json(400, { error: exact.error });
         const ip = request.headers.get("cf-connecting-ip") ||
           String(request.headers.get("x-forwarded-for") || "")
             .split(",")[0].trim() || "unknown";
@@ -637,6 +640,7 @@ export default {
             app: rec.app, item: rec.item, label: rec.label,
             sourceLabel: rec.sourceLabel || "",
             actingFor: rec.actingFor || null,
+            initiation: rec.initiation || null,
             purpose: rec.purpose, requestId: rec.requestId,
             publicKey: rec.publicKey, expires: rec.expires });
         }

@@ -26,6 +26,9 @@
 // payload creates random opaque item bytes inside Hyperpass.
 // The hyperpass namespace is forbidden: custody/backup items
 // can never be released through a handoff.
+import "../../consent.js";
+const Consent = globalThis.Consent;
+
 export const HANDOFF_MAX_MS = 10 * 60 * 1000;
 // Setup can include creating an ID, profile, and backup in the
 // sheet, so its pairing window is longer. Release/delegate are
@@ -91,6 +94,22 @@ function actingForMatchesRequest(metaRoles, reqRoles) {
   return !wantOp || gotOp === wantOp;
 }
 
+function normalizeInitiation(value) {
+  if (value === undefined || value === null) return null;
+  try { return Consent.normalizeInitiation(value); }
+  catch { return false; }
+}
+export async function verifyHandoffInitiation(req, now = Date.now()) {
+  if (!req || !req.initiation) return { req };
+  try {
+    await Consent.verifyExactRequest(req,
+      { now: Math.floor(now / 1000) });
+    return { req };
+  } catch (e) {
+    return { error: "exact request was changed" };
+  }
+}
+
 export function validateHandoffRequest(body, now = Date.now()) {
   if (!body || !["release", "setup", "delegate", "anchor",
         "anchor-renew"]
@@ -117,8 +136,11 @@ export function validateHandoffRequest(body, now = Date.now()) {
     return { error: "bad expiry" };
   if (expires < 1e12) expires *= 1000;
   if (expires <= now) return { error: "request already expired" };
-  expires = Math.min(expires, now + (body.kind === "setup"
-    ? HANDOFF_SETUP_MAX_MS : HANDOFF_MAX_MS));
+  const expiryCap = now + (body.kind === "setup"
+    ? HANDOFF_SETUP_MAX_MS : HANDOFF_MAX_MS);
+  if (body.initiation && expires > expiryCap)
+    return { error: "exact request expiry out of range" };
+  expires = Math.min(expires, expiryCap);
   const req = { kind: body.kind, app: body.app, item: body.item,
     label: clean(body.label, 128) || body.item,
     sourceLabel: clean(body.sourceLabel, 80),
@@ -129,6 +151,9 @@ export function validateHandoffRequest(body, now = Date.now()) {
   const actingFor = normalizeActingFor(body.actingFor);
   if (actingFor === false) return { error: "bad actingFor" };
   if (actingFor) req.actingFor = actingFor;
+  const initiation = normalizeInitiation(body.initiation);
+  if (initiation === false) return { error: "bad initiation" };
+  if (initiation) req.initiation = initiation;
   if (body.kind === "setup") {
     req.mode = body.mode === undefined ? "release" : body.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
@@ -180,6 +205,9 @@ export function validateHandoffRequest(body, now = Date.now()) {
       ["delegate", "anchor", "anchor-renew"].includes(req.mode));
   if (req.actingFor && !scoped)
     return { error: "actingFor needs a scoped request" };
+  if (req.initiation && (!scoped || !req.actingFor ||
+      req.actingFor.mode !== "agent"))
+    return { error: "initiation needs an agent scoped request" };
   return { req };
 }
 
@@ -247,6 +275,17 @@ function validateMeta(meta, rec, statusResult = false) {
     out.actingFor = roles;
   } else if (rec && rec.actingFor) {
     return { error: "result meta actingFor required" };
+  }
+  if (meta.initiation !== undefined && meta.initiation !== null) {
+    const initiation = normalizeInitiation(meta.initiation);
+    if (initiation === false)
+      return { error: "bad result meta initiation" };
+    if (rec && JSON.stringify(initiation) !==
+        JSON.stringify(rec.initiation || null))
+      return { error: "result meta initiation mismatch" };
+    out.initiation = initiation;
+  } else if (rec && rec.initiation) {
+    return { error: "result meta initiation required" };
   }
   if (rec && rec.kind === "setup") {
     const s = meta.setup;

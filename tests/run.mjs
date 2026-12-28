@@ -4474,6 +4474,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // Anchor variant, existing sealed main item: approve signs one
   // pointer record, grant opens with anchor + no seed, Settings
   // renew/revoke re-sign superseding records to the adapter.
+  await pA.evaluate(() => {
+    localStorage.setItem("hp-accounts", JSON.stringify([
+      { fid: 4294967472, custody: "0x" + "11".repeat(20),
+        credentialId: "AAAA", name: "Human Sponsor" }]));
+  });
   const anchorHost = await pA.evaluate(async () => {
     const kp = await crypto.subtle.generateKey(
       { name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -4487,7 +4492,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const delPub = await Anchor.pubFromSeed(new Uint8Array(32).fill(9));
     window.__anchorTargetPub = Anchor.b64u(delPub);
     window.__appKey = "pending";
-    Hyperpass.anchorAppKey({ app: "example-app", item: "main-key",
+    const invite = await Hyperpass.createAgentInvite({
+      kind: "anchor", app: "example-app", item: "main-key",
       label: "Main key", sourceLabel: "Test device",
       actingFor: { mode: "agent",
         author: { fid: 4294967310, name: "Agent Author" },
@@ -4495,9 +4501,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         operator: { label: "Test device" } },
       scopes: ["publish"],
       until: Math.floor(Date.now() / 1000) + 30 * 86400,
-      targetPub: window.__anchorTargetPub, sequence: 7,
+      purpose: "Publish for you" },
+      { inviteId: "inv_harness12345" });
+    const exact = await Hyperpass.claimAgentInvite(invite, {
       requestId: "harness-anchor-1", publicKey,
-      expires: Date.now() + 300000, purpose: "Publish for you" })
+      targetPub: window.__anchorTargetPub, sequence: 7,
+      expires: Date.now() + 300000 });
+    window.__exactInitiation = exact.initiation;
+    Hyperpass.anchorAppKey(exact)
       .then(r => { window.__appKey = "resolved";
         window.__appKeyResult = r; })
       .catch(e => { window.__appKey = "rejected:" + e.message; });
@@ -4516,6 +4527,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     /authorized by Human Sponsor/.test(
       document.getElementById("authIntro").textContent) &&
     /will not publish as Human Sponsor/.test(
+      document.getElementById("authIntro").textContent) &&
+    /Started from a human invite/.test(
+      document.getElementById("authIntro").textContent) &&
+    /Exact request/.test(
       document.getElementById("authIntro").textContent) &&
     !/pointer|main name|replaceable key/i.test(
       document.getElementById("adoptBody").textContent),
@@ -4574,6 +4589,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     return { meta: r.meta, seed: grant.seed || null,
       anchor: grant.anchor, liveUntil: checked.grant.until,
       sourceLabel: grant.sourceLabel, actingFor: grant.actingFor,
+      initiation: grant.initiation,
       status: status.state,
       aggOk: agg.ok,
       recTarget: checked.record.targetName,
@@ -4592,6 +4608,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     anchorProof.meta.actingFor.sponsor.fid === "4294967472" &&
     anchorProof.meta.actingFor.sponsor.verified === true &&
     anchorProof.actingFor.operator.label === "Test device" &&
+    anchorProof.meta.initiation.initiatedBy === "human" &&
+    anchorProof.meta.initiation.inviteId ===
+      "inv_harness12345" &&
+    anchorProof.initiation.requestDigest ===
+      anchorProof.meta.initiation.requestDigest &&
     anchorProof.status === "expiring" && anchorProof.aggOk &&
     anchorProof.meta.until <
       Math.floor(Date.now() / 1000) + 8 * 86400 &&
@@ -4888,6 +4909,68 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
     "anchor-identity-chain.png") });
+  // Kevin cold bug: author Peel by FID, sponsor Kevin name-only,
+  // selected Lola. Lola's main name must not become Peel's, and
+  // no Allow/Extend/Renew/Remove may act from the wrong account.
+  const mismatchState = await frameF.evaluate(() => {
+    const custody = "0x" + "11".repeat(20);
+    localStorage.setItem("hp-accounts", JSON.stringify([
+      { fid: 4294967460, custody, credentialId: "AAAA",
+        name: "Lola Petticrew Fan Club" }]));
+    session = { fid: 4294967460, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    adoptReq.actingFor = { mode: "agent",
+      author: { fid: 4294967310, name: "Peel" },
+      sponsor: { name: "Kevin" },
+      operator: { label: "sandbox" } };
+    showStep(); renderAdopt();
+    return {
+      headline: document.getElementById("authHeadline").textContent,
+      intro: document.getElementById("authIntro").textContent,
+      body: document.getElementById("adoptBody").textContent,
+      panel: document.getElementById("anchorIdentity").textContent,
+      primary: document.getElementById("adoptPrimary").textContent,
+      buttons: [...document.querySelectorAll("button")]
+        .filter(b => b.offsetParent !== null)
+        .map(b => b.textContent.trim()),
+      text: document.getElementById("stepAdopt").innerText };
+  });
+  check("actingFor mismatch stops at wrong-account state",
+    /Wrong account for Peel access/.test(mismatchState.headline) &&
+    /sponsor name alone does not prove/.test(mismatchState.intro) &&
+    /Lola Petticrew Fan Club · FID 4294967460/.test(
+      mismatchState.intro) &&
+    /(Choose|Unlock) sponsor or author account/.test(
+      mismatchState.primary) &&
+    !/extend or remove|Extend access or Remove access/.test(
+      mismatchState.intro + mismatchState.body),
+    JSON.stringify(mismatchState));
+  check("mismatch never labels selected main as author main",
+    /Main name in this account/.test(mismatchState.panel) &&
+    /Existing access on selected account/.test(
+      mismatchState.panel) &&
+    !/Author main name|This is Peel's main name|Already allowed/.test(
+      mismatchState.panel),
+    JSON.stringify(mismatchState.panel));
+  check("mismatch hides allow extend renew remove permissions",
+    !mismatchState.buttons.some(t =>
+      /^(Allow|Extend access|Renew 7 days|Remove access)$/.test(t)) &&
+    !/Permissions|Access ends/.test(mismatchState.text),
+    JSON.stringify(mismatchState.buttons));
+  await pA.waitForTimeout(500);
+  await pA.screenshot({ path: path.join(shotDirA,
+    "acting-for-mismatch.png") });
+  await frameF.evaluate(() => {
+    const custody = "0x" + "11".repeat(20);
+    localStorage.removeItem("hp-accounts");
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    delete adoptReq.actingFor;
+    showStep(); renderAdopt();
+  });
+  await frameF.waitForFunction(() =>
+    document.getElementById("adoptPrimary").textContent ===
+      "Extend access", null, { timeout: 15000 });
   // Locked renew (Kevin: create-new appeared while extending):
   // account + app + permission + requested end, Unlock primary,
   // Wrong account collapsed, no Create visible anywhere.

@@ -77,6 +77,25 @@ export function normalizeActingFor(value) {
     operator: operatorLabel ? { label: operatorLabel } : null };
 }
 
+export function normalizeInitiation(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return false;
+  const initiatedBy = value.initiatedBy;
+  if (!["agent", "human"].includes(initiatedBy)) return false;
+  const inviteId = value.inviteId == null ? null
+    : String(value.inviteId);
+  const inviteDigest = value.inviteDigest == null ? null
+    : String(value.inviteDigest).toLowerCase();
+  const requestDigest = String(value.requestDigest || "")
+    .toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(requestDigest)) return false;
+  if (initiatedBy === "human") {
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(inviteId || "") ||
+        !/^[0-9a-f]{64}$/.test(inviteDigest || "")) return false;
+  } else if (inviteId !== null || inviteDigest !== null) return false;
+  return { initiatedBy, inviteId, inviteDigest, requestDigest };
+}
+
 export function parseAppKeyFragment(hash) {
   if (!hash || !hash.startsWith("#app-key=")) return { error: "none" };
   let j;
@@ -110,6 +129,10 @@ export function parseAppKeyFragment(hash) {
   if (actingFor === false)
     return { error: "This request has bad author details. Try again." };
   if (actingFor) req.actingFor = actingFor;
+  const initiation = normalizeInitiation(j.initiation);
+  if (initiation === false)
+    return { error: "This request has bad initiation details. Try again." };
+  if (initiation) req.initiation = initiation;
   if (j.kind === "setup") {
     req.mode = j.mode === undefined ? "release" : j.mode;
     if (!["release", "delegate", "anchor", "anchor-renew"].includes(req.mode))
@@ -184,6 +207,9 @@ export function parseAppKeyFragment(hash) {
       ["delegate", "anchor", "anchor-renew"].includes(req.mode));
   if (req.actingFor && !scoped)
     return { error: "Author details need a scoped permission request." };
+  if (req.initiation && (!scoped || !req.actingFor ||
+      req.actingFor.mode !== "agent"))
+    return { error: "Initiation details need an agent permission request." };
   return { req };
 }
 
