@@ -1210,6 +1210,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await p2.waitForTimeout(400);
   const landing = await p2.evaluate(() => ({
     headline: document.getElementById("headline").textContent.trim(),
+    intro: document.getElementById("sub").textContent,
+    permissions: document.getElementById("permissions").textContent,
     brand: document.querySelector(".brand").textContent.trim(),
     tryText: document.getElementById("tryDemo").textContent.trim(),
     tryHref: document.getElementById("tryDemo").closest("a").getAttribute("href"),
@@ -1221,9 +1223,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .filter(id => document.getElementById(id)),
     og: document.querySelector('meta[property="og:description"]').content }));
   check("root landing: sdk-demo primary, /auth secondary, no account UI",
-    landing.headline === "Sign into Hypersnap" &&
+    landing.headline === "One profile across Hypersnap apps" &&
+    landing.intro.includes("Hyperpass") && landing.intro.includes("passkey") &&
+    landing.permissions.includes("publish posts") &&
     landing.brand === "Powered by Hyperpass" &&
-    landing.tryText === "Try Sign into Hypersnap" &&
+    landing.tryText === "Try signing in" &&
     landing.tryHref === "/sdk-demo" && landing.tryPrimary &&
     landing.manageText === "Manage your Hypersnap ID" &&
     landing.manageHref === "/auth" && landing.manageSecondary &&
