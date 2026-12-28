@@ -1,15 +1,11 @@
 {
-  "name": "tests",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "hyperpass-tests",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node ../scripts/make-manifest.mjs --check && node --test release.test.mjs pako.test.mjs",
+    "test:browser": "node run.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "dependencies": {
-    "playwright-core": "^1.66.1"
+  "devDependencies": {
+    "playwright-core": "1.66.1"
   }
 }

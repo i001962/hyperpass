@@ -1,13 +1,15 @@
-# Hyperpass test harness
+# Test Hyperpass
 
-Real pages in headless Chromium, virtual passkey authenticator, mocked
-relay and node. No network, no real FID, 4-bit proof of work.
+From the repository root with Node 24, run `npm --prefix tests test` for release consistency, signed-manifest interoperability and Pako. This requires no install.
 
-Run from this directory:
+For the real Chromium harness use a test-only install.
 
-    npm i
-    npx playwright-core install chromium-headless-shell
-    node run.mjs
+```sh
+npm install --prefix tests --ignore-scripts
+tests/node_modules/.bin/playwright-core install chromium-headless-shell
+npm --prefix tests run test:browser
+```
 
-Covers FTUE doors, account creation, registration submit, storage sanity.
-Next: connect consent, silent post exactly once, revoke, switch, stranded UA.
+The harness uses virtual passkeys and a mocked relay and node. It creates no live FIDs. Run the Worker suites with `npm ci --prefix cloudflare`, `npm --prefix cloudflare test` and `npm --prefix cloudflare run build`.
+
+See [release checks](../docs/releases.md) for refreshing pins and signing.
