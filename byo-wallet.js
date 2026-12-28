@@ -457,7 +457,12 @@
       "box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:90vh;overflow:auto";
     overlay.appendChild(card);
     document.body.appendChild(overlay);
-    const esc = e => { if (e.key === "Escape") api.close(); };
+    const esc = e => {
+      if (e.key !== "Escape") return;
+      const cancel = card.querySelector("#hp-byo-cancel");
+      if (cancel) cancel.click();
+      else api.close();
+    };
     document.addEventListener("keydown", esc);
     const api = {
       card, overlay,
@@ -1439,7 +1444,7 @@
         progress("Saved " + field + "…", field, value);
       }
       checkActive();
-      const profile = { ...active.profile, ...Object.fromEntries(changes) };
+      const profile = { ...active.profile, ...opts.saved, ...Object.fromEntries(changes) };
       const updated = { ...active, profile, name: profile.display,
         displayName: profile.display, pfp: profile.pfp || null };
       writeSession(app, updated);

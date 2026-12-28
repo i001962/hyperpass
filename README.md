@@ -23,7 +23,7 @@ Offer [Edit profile](docs/connect.md#let-people-edit-their-public-profile) from 
 Use the script from the release you deploy. The hosted demo can advance independently of this branch. If the hashes differ, use the matching build or serve your reviewed copy. Keep the integrity attribute.
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-QEp7oEKiJUfMPyrQlv3N06Zp+h5a8KMRUskAGXdifFyR7Osi/7jH2/HYj9iU8o2W" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-UzuEbrzB0+7iGmxwVOCKlgTiJUhZuhXG5j2jh3yFH43ZPSYS79XCWPd0Hq8xomiu" crossorigin="anonymous"></script>
 <span id="hyperpass"></span>
 <script>
   Hyperpass.button({

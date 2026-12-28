@@ -536,6 +536,40 @@ async function readyAppKeyFrame(page) {
 }
 
 
+// The passkey shortcut opens the provider-owned editor for the active ID.
+{
+  const context = await isolatedContext();
+  const p = await context.newPage();
+  await p.goto(base + "/sdk-demo");
+  const complete = await p.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      uploadAvatar: async () => "https://images.example/test.jpg" });
+    localStorage.setItem("hyperpass-session", JSON.stringify({ origin: location.origin,
+      at: Date.now(), identity: { app: "crop", fid: "4294967999" } }));
+    Hyperpass.node = async () => ({ messages: [[2, "Name"], [1, "https://images.example/test.jpg"]]
+      .map(([type, value]) => ({ data: { userDataBody: { type, value } } })) });
+    const read = await Hyperpass.profile();
+    await Hyperpass.editProfile({ app: "crop" });
+    return read;
+  });
+  check("public profile recognizes numeric name and photo fields", complete.complete && !complete.missing.length);
+  const frame = p.frameLocator('iframe[src*="editFid="]');
+  await frame.locator("#settingsBio").waitFor({ state: "attached", timeout: 10000 });
+  check("passkey shortcut opens profile fields and optional picker", await frame.locator("#settingsPhoto")
+    .evaluate(el => !el.hidden && document.getElementById("settingsNameEditor").style.display !== "none" &&
+      document.getElementById("settingsPfpEditor").style.display !== "none"));
+  await frame.locator("#settingsPhoto").evaluate(el => el.click());
+  await p.locator('[aria-label="Choose photo"]').waitFor({ timeout: 5000 });
+  await p.locator('[aria-label="Choose photo"] button').last().click();
+  check("passkey editor refuses a different FID", await frame.locator("#settingsBio").evaluate(async () => {
+    session = { fid: 123 };
+    await saveProfileSettings();
+    return document.getElementById("settingsProfileNote").textContent.includes("Account changed");
+  }));
+  await context.close();
+}
+
+
 const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });

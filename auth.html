@@ -4283,10 +4283,13 @@ function checkPfpImage(url) {
     img.src = url;
   });
 }
+const editFid = new URLSearchParams(location.hash.slice(1)).get("editFid");
 async function saveProfileSettings() {
   const note = $("settingsProfileNote"), btn = $("settingsProfileSave");
   const fail = msg => { note.textContent = msg; log("profile settings: " + msg); };
   if (!session || !session.fid) return fail("Unlock your account first, then save your profile.");
+  if (editFid && String(session.fid) !== editFid)
+    return fail("Account changed. Reopen Edit profile for the active ID.");
   const name = $("settingsDisplayName").value.trim();
   const pfp = $("settingsPfpUrl").value.trim();
   const url = $("settingsProfileUrlInput").value.trim();
@@ -6724,7 +6727,8 @@ let pfpEditorOpen = false, nameEditorOpen = false, urlEditorOpen = false;
 // settings shows the card, no input, no Save.
 function syncProfileSave() {
   const save = $("settingsProfileSave");
-  const host = nameEditorOpen ? $("settingsNameEditor")
+  const host = editFid && pfpEditorOpen ? $("settingsPfpEditor")
+    : nameEditorOpen ? $("settingsNameEditor")
     : pfpEditorOpen ? $("settingsPfpEditor")
     : urlEditorOpen ? $("settingsUrlEditor") : null;
   if (host) { host.appendChild(save); save.style.display = ""; }
@@ -6764,7 +6768,8 @@ $("settingsProfileUrlLink").onclick = e => {
 $("settingsUrlCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { url: "" };
   $("settingsProfileUrlInput").value = loaded.url || "";
-  profileSettingsDirty = $("settingsDisplayName").value.trim() !==
+  profileSettingsDirty = $("settingsBio").value.trim() !== (loaded.bio || "") ||
+    $("settingsDisplayName").value.trim() !==
     (loaded.display || "") ||
     $("settingsPfpUrl").value.trim() !== (loaded.pfp || "");
   updateProfilePreview();
@@ -6782,7 +6787,8 @@ $("settingsNameCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { display: "" };
   $("settingsDisplayName").value = loaded.display || "";
   $("settingsBio").value = loaded.bio || "";
-  profileSettingsDirty = $("settingsPfpUrl").value.trim() !==
+  profileSettingsDirty = $("settingsProfileUrlInput").value.trim() !== (loaded.url || "") ||
+    $("settingsPfpUrl").value.trim() !==
     (loaded.pfp || "");
   updateProfilePreview();
   setNameEditor(false);
@@ -6807,7 +6813,8 @@ $("settingsAvatarBtn").onclick = () => setPfpEditor(!pfpEditorOpen);
 $("settingsPfpCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { pfp: "" };
   $("settingsPfpUrl").value = loaded.pfp || "";
-  profileSettingsDirty = $("settingsDisplayName").value.trim() !==
+  profileSettingsDirty = $("settingsProfileUrlInput").value.trim() !== (loaded.url || "") || $("settingsBio").value.trim() !== (loaded.bio || "") ||
+    $("settingsDisplayName").value.trim() !==
     (loaded.display || "");
   updateProfilePreview();
   setPfpEditor(false);
@@ -6828,6 +6835,11 @@ $("settingsProfileSave").onclick = async () => {
 };
 if (location.hash.includes("view=profile")) {
   showPanel("stepKeys");
+  if (editFid) {
+    setUrlEditor(true);
+    setPfpEditor(true);
+    setNameEditor(true);
+  }
   setTimeout(() => { $("profileSettings").scrollIntoView(); }, 300);
 }
 function showPanel(id) {

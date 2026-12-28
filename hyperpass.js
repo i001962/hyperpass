@@ -11,7 +11,7 @@
   // Deployment preflight checks the fetched page. Browser navigation is
   // a separate request and still requires a trusted signer origin.
   // A signed manifest supplements the SDK pin. It cannot replace it.
-  let authHash = "3d079fd17fadcd3a7124f29a01b37138e6f9ccc9d383833f2ab0f47886c740ec";
+  let authHash = "8015b0179200aededd1bea0be3e9274f863875e71558dfb28f80a36b3760084d";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -938,6 +938,7 @@
         <p role="status">Your app’s image host will receive the cropped photo when you upload. Saving your profile is a separate step.</p>
         <button disabled>Upload photo</button><button>Cancel</button>`);
       const [file, zoom] = panel.querySelectorAll("input");
+      file.parentElement.querySelector("canvas").style.display = "none";
       const [send, cancel] = panel.querySelectorAll("button");
       const canvas = panel.querySelector("canvas"), note = panel.querySelector("p");
       let image;
@@ -965,6 +966,7 @@
           image = next;
           zoom.value = "1";
           draw();
+          canvas.style.display = "block";
           canvas.hidden = zoom.parentElement.hidden = send.disabled = false;
           note.textContent = "Upload this crop to the app’s image host? It may stay public even if you cancel the profile edit.";
         } catch (e) { note.textContent = e.message; }
@@ -991,7 +993,7 @@
   async function walletProfile(opts, sess) {
     const sdk = window.Hyperpass;
     const current = () => {
-      const active = sdk.session(sess.app);
+      const active = sdk.session();
       return active?.byo && String(active.fid) === String(sess.fid) &&
         active.signerPub === sess.signerPub;
     };
@@ -1045,7 +1047,7 @@
         const byo = await loadByo();
         if (!current()) throw Error("Account changed. Reopen your profile.");
         const updated = await byo.saveWalletProfile({ app: sess.app, fid: sess.fid,
-          walletConnect: opts.walletConnect, current }, byoCfg(), changes,
+          walletConnect: opts.walletConnect, current, saved }, byoCfg(), changes,
           (msg, key, value) => {
             note.textContent = msg;
             if (key) saved[key] = value;
@@ -1703,7 +1705,8 @@
       const theme = btoa(JSON.stringify(hostTheme())).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
       const sections = (opts && opts.sections) || ui.sections;
       const secs = (sections ? "&sections=" + sections.join(",") : "") +
-        (opts && opts.view === "profile" ? "&view=profile" : "");
+        (opts && opts.view === "profile" ? "&view=profile" : "") +
+        (opts.editFid ? "&editFid=" + encodeURIComponent(opts.editFid) : "");
       const placement = opaqueContext() ? "popup"
         : ((opts && opts.placement) || ui.placement);
       if (placement === "modal" || placement === "drawer") {
@@ -1761,11 +1764,12 @@
       return { ...result, missing, complete: !missing.length };
     },
     async editProfile(opts = {}) {
-      const sess = window.Hyperpass.session(opts.app);
+      const sess = window.Hyperpass.session();
       if (!sess || (opts.app && sess.app && opts.app !== sess.app))
         throw Error("Sign in to this app before editing.");
       if (sess.byo) return walletProfile(opts, sess);
-      return window.Hyperpass.settings({ placement: "modal", ...opts, app: sess.app });
+      return window.Hyperpass.settings({ placement: "modal", ...opts,
+        app: sess.app, editFid: sess.fid });
     },
     async settings(opts) {
       opts = opts || {};
