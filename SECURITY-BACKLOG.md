@@ -1,79 +1,63 @@
 # Hyperpass security backlog
 
-From Dec 16, 2026 review discussion. Ordered by risk reduction per effort.
+Reviewed 28 December 2026 against [main at e96c8b4](https://github.com/i001962/hyperpass/commit/e96c8b41f01c2659ea184ecd345381fa3bd79886), including [PR #9](https://github.com/i001962/hyperpass/pull/9). **Experimental and unaudited. Keep funds and production secrets out.**
 
-## Now
-1. DONE v1510 Dec 16, hardened v2026.12.21-1415: Signer iframe vault. Current storage: app signer private key is a non-extractable CryptoKey in Hyperpass-origin IndexedDB; app-origin localStorage holds public metadata plus a sealed leaf v3 signer reference, never a raw seed. App sends sign requests via postMessage, receives results only. Deletes app-XSS key exfiltration; XSS becomes temporary misuse while page is open, bounded by scope.
-DONE v1100 Dec 17: 2. Context binding in the vault: sign only for the granted app origin and scopes, validate message shape per scope.
-DONE v1400 Dec 17: 3. Shorter default app-signer TTL once silent signing no longer needs long-lived keys in app storage.
-DONE v1100 Dec 17: 4. SRI hashes for the SDK script tag, published per release, documented for app devs and in the agent prompt.
-DONE v1100 Dec 17: 5. Bundle generation stamp on export; recovery rotation forces fresh export. (v1/v2 mismatch lesson, Dec 16.)
+This tracks repository behavior. Deployment, operator configuration and independent review require separate evidence. The original item numbers are stable. See the [December 16–26 notes](https://github.com/i001962/hyperpass/blob/e96c8b41f01c2659ea184ecd345381fa3bd79886/SECURITY-BACKLOG.md) for historical versions and decisions.
 
-## Next
-DONE v2026.12.20-0905: 6. Non-extractable WebCrypto vault key: ECDH private key is a non-extractable CryptoKey in IndexedDB (exportKey rejects); legacy extractable JWK in localStorage re-imports non-extractable on first use (same keypair, sealed leaves keep opening) and the JWK is deleted. No IndexedDB = memory-only key, silent signing fails closed to consent. Same release: sealed signer leaves bind app+origin in AES-GCM AAD (vault:v2), origin proven by host SDK postMessage hello (event.origin), unknown origin rejects instead of bypassing; legacy leaves open only for their named origin and re-seal v2 on next connect. Passphrase floor raised: PBKDF2-HMAC-SHA256 210k -> 600k, minimum 12 -> 16 chars for new passphrases; KDF params versioned in bundle (passphraseKdf), legacy bundles unlock at 210k and re-seal at 600k on unlock.
-DONE Dec 18: 7. SDK verifies signer page SHA-256 against hash pinned in SDK release before opening popup/iframe/account. SRI pins SDK, SDK pins signer page. Self-hosters set configure({authHash}). Signed manifest/transparency log remains item 11.
-DONE v1100 Dec 17: 8. Rate and anomaly limits in the signer vault; cut off signature spam from a hijacked page.
-DONE v1400 Dec 17: 9. Least-privilege device signer scopes; today device signers are broad.
-DONE v1100 Dec 17: 10. Signer metadata labels (app, device, browser) so Settings revocation is legible.
+## Before a production release
 
-## Later, parked
-11. Reproducible builds, signed release manifest, transparency log. Manifest verification built Dec 18, off by default on dev channel: SDK configure({manifestKey}) enforces Ed25519-signed /.well-known/hyperpass-manifest.json, scripts/make-manifest.mjs signs with HYPERPASS_RELEASE_KEY held offline. Turn on at first public release. Transparency log still open.
-12. Relay federation: auth relay / relay host naming, signed host roster, gossip hash-checking of served signer code, byte-identical signer code across hosts, differentiation on service only.
-13. Host economics: apps pay hosts per connect/submit in SNAP, users never pay; hosts likely Hypersnap validators. Free/self-host path always exists.
-14. Cross-domain bundle handoff (QR/popup sealed transfer) and related-origin passkey lane for cooperating hosts.
-15. Existing-FID delegation flow.
-16. External security review before promoting to production users.
+| ID | Status | Work remaining | Evidence needed to close |
+| --- | --- | --- | --- |
+| 11 | Partial | Roll out signed releases. Format 2 covers file names and digests, including the offline download. The checked-in manifest is unsigned. SDK verification via `manifestKey` and the `deploy:verified` command are opt-in. | Independently verify a signed release, publish trusted key and rotation procedures, and demonstrate rollback handling. Track reproducible full builds and a transparency log separately from the reproducible offline reader. |
+| 16 | Open | Obtain independent review of the signer, both relay implementations, recovery, handoff and delegated authorization. | Record the reviewed commit, scope, findings and remediation retests. Repository CI and earlier review notes do not establish external audit coverage. |
+| 17 | Partial | A downloaded account file plus its matching secret works offline. Automatic encrypted redundancy and recovery after operator loss without a prior export remain open. | Rehearse operator loss, recovery on a clean device and migration to another client. Test account and app-key backups separately. |
+| 20 | Partial | The SDK has iframe and popup fallbacks. Permanent releases from embeds require a separate review window. A blocked window can prevent completion. | Exercise real iOS Safari, Android, in-app webviews, partitioned storage, blocked popups, cancellation and expiry. Verify no unintended release or duplicate action. |
+| 31 | Partial | Verify current authorization at the relying service. The standalone verifier requires a trusted resolver and atomic consumer. Browser signer checks allow a five-minute fresh-grant grace period and can reuse cached state on read failure. | Test a real durable registry with concurrent submissions, revocation during acceptance, expired grants and outages. Deny consequential actions when authority cannot be confirmed. Test anchor and wallet proofs on their separate paths. |
+| 32 | Open | Reconcile Python and Cloudflare relay behavior. The Python relay retains legacy pairing routes and inline script allowances. The Worker and current client use receiver-first device passes and the Worker build hashes inline scripts. | Document supported endpoints per backend, retire unused Python pairing routes or justify their retention, and test equivalent script and framing policies before claiming parity. |
 
-## Standing facts
-- Custody key never leaves signer origin; app signer authority is scoped and expiring, cannot mint/revoke signers or move custody. The app holds only a sealed signer-reference leaf, not signer key material.
-- Ability to invoke a signer through the vault is permission within scope until expiry or revocation. No second check exists today.
-- SRI pins SDK code in the app page; SDK pins signer page hash (item 7 done). Items 11, 12 close release signing and federation gossip.
+See [release procedures](docs/releases.md), [offline recovery](recovery/README.md), [gateway obligations](verifier/README.md), [Worker configuration](cloudflare/README.md) and the [Python relay](relay.py).
 
-## Added from external audit, Dec 16 2026
-17. Bundle redundancy: encrypted bundle copies beyond one relay (user devices, second relay, content-addressed storage). Relay loss plus no export currently locks out passkey-sealed bundle.
-DONE v1320 Dec 17: 18. PoW on low-end mobile: benchmark 22-bit hashcash in in-app browsers, move mining to a worker with progress, consider difficulty UX if phones stall.
-19. Node read resilience: caching, backoff, multi-node fallback if public REST nodes rate-limit or close CORS.
-20. Popup/storage-partitioning fallback paths for sandboxed embeds where popups or postMessage fail.
-DONE v1100 Dec 17, superseded storage format v2026.12.21-1415: 21. Sealed-leaf vault for silent signing under storage partitioning. Historical v2 leaves encrypted the scoped app signer seed to the vault keypair; current v3 leaves carry only a signer reference, and the signer private key is a non-extractable CryptoKey in Hyperpass-origin IndexedDB. App stores sealed reference ciphertext plus public metadata only; vault iframe resolves the reference and signs. Removes popup flash on a sandboxed-embed post (v1520 fallback) without returning seed to app storage. Embed post lands with v1520 but double-posted; double-post root causes: legacy device-signer path v1000 and pendingCast leak fixed v1310. Silent posting confirmed working by Kevin Dec 17 after v1350 sealed-path gate fixes; double post gone.
-22. Pairing-signer request abuse controls: rate limit per IP and per pubkey, pending cap. Patch DONE Dec 18 Dec 18 (10/5min per hashed IP, 3/5min per pubkey, 429 + retryAfterSeconds, unit tests in cloudflare/test/ratelimit.test.mjs), deployed, live 429 verified. Requester proof-of-possession signature still open; making it required would break already-shipped requesting apps, so it needs a versioned rollout.
-23. Pfp proxy exit (Dec 18): GET /api/pfp?fid= on the Hyperpass Worker is a temporary bridge, not identity. Added only because sandboxed extension frames cannot load pfp images (data-only CSP, fetch limited to declared origins, pfp hosts send no CORS). Hyperpass stays id, authenticate, authorize. Exit condition: delete the endpoint when either the Hypersnap node serves a pfp image proxy beside its REST API, or the host platform proxies declared-origin images for extensions generically. Until then: no new non-identity endpoints without the same justification (blocked embed, generic, small), and split to its own Worker/subdomain before external apps depend on it or image traffic shows in metrics, so proxy abuse surface and bandwidth stay off the signer origin.
-24. DONE v2026.12.26-1505: legacy bridge pair removed (Kevin: no backward compat). auth.html accepts hyperpass:review/result only; generic-core invariant test guards reintroduction.
+## Operational follow-up
 
-25. DONE v2026.12.20-0919: Bundle plaintext lifetime. Custody key + root entropy zeroed on lock/switch/pagehide and after a 5-minute TTL from unlock; custody actions re-confirm with passkey. Plaintext bundle buffers and PRF output zeroed after seal/parse; seed-phrase export auto-clears after 2 minutes. Custody plaintext never in web storage (harness-checked). Signer-seed plaintext remainder closed v2026.12.21-1415 (item 29).
-26. DONE v2026.12.20-0919: Recovery verification UX. Fresh recovery code gets a type-it-back check; Settings, Custody and recovery, gets Check your recovery works (code or passphrase). Opens the sealed bundle in place, compares custody address, zeroes plaintext, stamps recoveryVerifiedAt/gen in the bundle record, completed state shows as a status line. New code generation clears the stamp. Also navigator.storage.persist() requested after account connect, denial silent.
-27. DECIDED Dec 20, 2026: Passphrase KDF stays PBKDF2-HMAC-SHA256 600k, 16+ chars; Argon2id deferred. Numbers and revisit triggers in docs/passphrase-kdf-decision.md. KDF params versioned, legacy bundles keep unlocking either way.
-28. DONE v2026.12.20-0919: Chooser panel state-driven redesign. Sign-in intent: Continue as <name> primary account row (avatar/initials, FID small), other accounts selectable rows, Pick existing passkey / Recover account / Create a new ID / other-device as quiet rows, Create never primary. Create intent leads with Create, one existing-account line. Names/avatars from profile reads cached in hp-profiles, fallback initials. Duplicate signed-in lines removed.
+| ID | Status | Next step |
+| --- | --- | --- |
+| 19 | Partial | Configurable node lists and fallback exist. Document retry budgets for outages, rate limits and CORS failures. Test read recovery without resubmitting an accepted write. |
+| 22 | Partial | Worker pairing requests have per-IP and per-public-key limits of 10 and 3 per five minutes respectively. Verify pending-request limits and plan versioned requester proof of possession. Validation of a pairing public key alone does not establish possession. |
+| 23 | Partial | [Avatar delivery](cloudflare/src/services/avatars.js) is excluded from the core Worker. The hosted adapter defaults off with an empty `AVATAR_HOSTS`, limits raster images to 2 MiB and refuses redirects. Verify actual host configuration and embedded clients. Move traffic off the signer origin or retire the bridge once the node or host platform can proxy images. |
+| 33 | Open | Document release-key compromise, signer-origin incidents, user notification, emergency revocation and restoration procedures. Rehearse them with test identities. |
 
-29. DONE v2026.12.21-1415: Signer storage hardening. Device/app signer
-private keys are non-extractable Ed25519 CryptoKeys in IndexedDB with
-pub/scopes/expiry metadata; plaintext localStorage seeds and the
-session-cache seed are imported once and deleted, sealed signer leaves
-v3 carry a signer reference only (legacy v2 leaves migrate on open and
-re-seal v3), revoke deletes local signer records. Unsupported/missing IndexedDB
-fails closed to memory-only + reissue on consent, never plaintext.
-CSP script-src drops 'unsafe-inline' for build-computed SHA-256 hashes
-of inline scripts; style attributes remain style-src-attr
-'unsafe-inline'; frame-ancestors https: http: is deliberate for SDK modal embeds.
-Pairing custody transfer deleted Dec 21: unified receiver-first
-device pass uses /api/pairing-signer/, ephemeral ECDH SAS typed match,
-sender-chosen scopes/duration, custody KEY_ADD only. Relay stores
-public keys and decision metadata, never custody/entropy/sealed
-account payload. Old pair-request/pair-seal/pair endpoints removed.
+The [hosted entry point](cloudflare/src/hosted.js) composes avatars, X attribution and IPNS publishing in the **same Worker**. The [core entry point](cloudflare/src/index.js) excludes those routes. Module separation alone provides no independent deployment or origin isolation. Keep X attribution out of authentication decisions.
 
-30. DONE v2026.12.21-2335, narrow WebAuthn Signal API slice:
-`signalCurrentUserDetails` only. Passkey creation stores the generated
-opaque user handle locally by credential ID; assertions capture
-`response.userHandle` for older credentials. After FID/profile are
-known, Hyperpass feature-detects the API and fire-and-forgets a
-profile/FID picker-label hint with a 1.5s timeout; failures never
-block sign-in or profile save, and no UI promises the provider acted
-(providers may ignore hints). The handle map is browser-local only:
-not in the encrypted backup, backup file, or relay upload. New
-passkeys no longer use the `hyperpass-new-account` placeholder.
-Removal signals remain parked. Do not call the all-accepted-credentials
-hint until Hyperpass has a complete, trustworthy credential inventory
-for the user handle; an incomplete list can hide/delete valid
-passkeys, and iOS cross-account deletion behavior must be disproven
-with throwaway multi-account tests. Do not call the unknown-credential
-hint except for a credential definitively proven unknown (never on
-relay 404, missing PRF, wrong account, or transient failure).
+## Implemented controls and limits
+
+| IDs | Repository behavior |
+| --- | --- |
+| 1, 2, 6, 21, 29 | The standard web vault uses non-extractable signing keys in signer-origin IndexedDB. App storage holds public metadata and a sealed v3 reference. The vault checks origin, scope and message shape. Legacy data is migrated. Missing persistent storage can require fresh consent. A compromised app page can still request permitted actions. Wallet signers and exported delegate keys have different storage boundaries. |
+| 3, 8, 9, 10 | New standard consent starts at seven days. The vault uses a best-effort local counter of 30 attempts per minute. Device signers have an explicit scope set. Settings shows signer labels for review and revocation. Disconnecting ends a session while remembered grants can remain active. |
+| 4, 7 | The [README](README.md) includes SDK Subresource Integrity. The SDK preflights the signer page against a pinned hash. Navigation is a separate request. Users still trust the origin delivering executable code. See item 11. |
+| 5, 26 | Recovery generation changes invalidate the local check and prompt a new export. Setup and Settings can test the actual saved account file without importing it. Starting a download does not establish a usable backup. An old export may still open with its old secret. |
+| 15 | Existing identities can connect through wallet custody or a scoped guest device pass. This does not transfer custody or automatically migrate a passkey to another domain. |
+| 18, 28 | Proof of work runs in a worker with progress feedback. The account chooser distinguishes sign-in and creation. Include low-end phones and embedded browsers in item 20. |
+| 24 | The client uses the Hyperpass review/result bridge. The old application-specific bridge is removed. This is separate from the Python pairing routes in item 32. |
+| 25 | The signer clears custody buffers on switch, page hide and a five-minute timer. Custody export is top-level only and hides after 30 seconds or earlier on visibility or account changes. The offline reader requires a second unlock for key display. JavaScript cannot guarantee complete memory erasure or recall an exported copy. |
+| 27 | The [backup password decision](docs/passphrase-kdf-decision.md) retains versioned PBKDF2-HMAC-SHA256 settings at 600,000 iterations for new password seals with legacy unlock support. Argon2id remains deferred. |
+| 30 | The client uses `signalCurrentUserDetails` as a best-effort picker-label hint. Keep removal signals disabled until a complete, trustworthy credential inventory and multi-account device tests exist. Never infer that a credential is unknown from a relay error, missing PRF or account mismatch. |
+
+### Recovery and authorization boundaries
+
+- Keep the encrypted account file and its code or backup password separately. A code alone cannot reconstruct a missing file. Compare the recovered public address with an independent record.
+- Export the Pako app-key bundle separately. A passkey alone cannot open the offline account reader. Rehearse both recovery paths before retiring a provider.
+- Prefer scoped delegation. A permanent app-key release gives the recipient a copy that cannot be recalled. The [confirmation page](confirm-export.html) shows the destination and selected key before approval.
+- Treat `Hyperpass.session()` as cached display state. Use independent server authentication and enforce current grants, expiry and replay protection at the receiving service.
+
+## Deferred design work
+
+- **12 — Relay federation.** Define trusted host discovery, independent release verification and consistency checks across hosts.
+- **13 — Host economics.** Preserve free self-hosting and an operator-independent exit. Payment design is outside the security release criteria.
+- **14 — Cross-domain handoff.** Investigate cooperating hosts, sealed transfer and related-origin passkeys. Device passes and offline exports do not automatically migrate relying-party credentials.
+
+## Verification and maintenance
+
+The [integration checks](https://github.com/i001962/hyperpass/actions/runs/52348186585) and [offline browser matrix](https://github.com/i001962/hyperpass/actions/runs/52348186624) passed on PR #9 at `d5ace55`. They cover the Chromium harness, Worker tests, Python image, browser export compatibility and offline recovery in Chromium, Firefox and WebKit. These results apply to that revision and do not certify a live deployment or physical device.
+
+Follow the [test guide](tests/README.md). Update this file when a control, default or deployment boundary changes. Keep existing IDs, add new IDs for new work, and link evidence when closing an item.
