@@ -1,7 +1,8 @@
 // Generic human -> agent invite relay.
 //
-// The human/app supplies defaults once (author, sponsor,
-// operator, scope, expiry, opaque destination context). The
+// The human/app supplies defaults once (author identity,
+// operator, scope, expiry, opaque destination context;
+// sponsor is optional context, never proof). The
 // relay stores the exact invite terms and returns a claim
 // link/code/prompt. The agent claims with destination keys
 // only; the relay constructs and verifies the exact request
@@ -126,18 +127,25 @@ export async function claimRelayInvite(rec, body,
 export function invitePrompt({ claimUrl, code, summary,
     expires }) {
   const author = summary.author.name || "the author";
-  const sponsor = summary.sponsor.name || "the sponsor";
+  const sponsor = summary.sponsor &&
+    (summary.sponsor.name || summary.sponsor.fid)
+    ? summary.sponsor.name || ("FID " + summary.sponsor.fid)
+    : null;
   const operator = summary.operator.label || "the operator";
   const where = summary.context && summary.context.destination &&
     summary.context.destination.label;
   return "Claim this Hyperpass agent invite" +
     (where ? " for " + where : "") + ": " + claimUrl +
     "\nCode: " + code +
-    "\nIt asks to publish as " + author + ", authorized by " +
-    sponsor + ", operated by " + operator + ", until " +
+    "\nIt asks to publish as " + author + ", operated by " +
+    operator + ", until " +
     new Date(summary.until * 1000).toISOString() +
+    ". A human will choose and authenticate the sponsor " +
+    "account" + (sponsor
+      ? " (requested sponsor context: " + sponsor +
+        ", not proof)" : "") +
     ". Claim it with your destination keys only; do not change " +
-    "the author, sponsor, operator, scope, expiry, or context. " +
+    "the author, operator, scope, expiry, or context. " +
     "Then poll the returned receipt and tell the human to review " +
     "the pending approval. Invite claim expires " +
     new Date(expires).toISOString() + ".";

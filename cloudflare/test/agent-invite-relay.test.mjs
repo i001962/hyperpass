@@ -35,6 +35,9 @@ test("invite relay defaults summary prompt and claim exact", async () => {
     claimUrl: "https://example.test/auth#agent-invite=x.y",
     code: "x.y", summary, expires: made.expires });
   assert.match(prompt, /publish as Agent/);
+  assert.match(prompt, /choose and authenticate the sponsor/);
+  assert.match(prompt, /requested sponsor context: Human, not proof/);
+  assert.doesNotMatch(prompt, /authorized by Human/);
   assert.match(prompt, /destination keys only/);
   assert.doesNotMatch(prompt, /\{.*terms/);
 
@@ -74,11 +77,16 @@ test("claim cannot alter terms or context", async () => {
     /changed/);
 });
 
-test("invite needs sponsor FID and bounded context", async () => {
+test("sponsor optional context and bounded context", async () => {
   const noSponsor = structuredClone(body);
-  delete noSponsor.terms.actingFor.sponsor.fid;
-  assert.match((await createRelayInvite(noSponsor, now)).error,
-    /sponsor FID/);
+  delete noSponsor.terms.actingFor.sponsor;
+  const made = await createRelayInvite(noSponsor, now);
+  assert.equal(made.error, undefined);
+  assert.equal(inviteSummary(made.invite).sponsor, null);
+  assert.doesNotMatch(invitePrompt({
+    claimUrl: "https://example.test/auth#agent-invite=x.y",
+    code: "x.y", summary: inviteSummary(made.invite),
+    expires: made.expires }), /authorized by/);
   assert.match((await createRelayInvite(
     { ...body, context: { destination: "x" } }, now)).error,
     /context/);

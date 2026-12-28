@@ -13,7 +13,7 @@
   // page the SDK opens. A host serving tampered signer code fails
   // verification and the popup never opens. Self-hosters set their
   // own via configure({ authHash }); null disables for local dev.
-  let authHash = "bba0f7f175eb0ada01b0ce3a5ebce45df80379340c08e789e4c1a550574f483f";
+  let authHash = "79e37993423a1ede2d28f087536a3aa0a94fd2b8470de731bfd6331a50988ab9";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -1673,7 +1673,8 @@
     //     ["publish"], until: epochSeconds, requestId,
     //     actingFor: { mode: "agent",
     //       author: { fid: agentFid, name: "Agent name" },
-    //       sponsor: { fid: humanFid, name: "Human name" },
+    //       // sponsor omitted: human chooses/authenticates it;
+    //       // optional sponsor context is never proof.
     //       operator: { label: "This device" } },
     //     publicKey, expires, purpose });
     async delegateAppKey(opts) {
@@ -1711,10 +1712,14 @@
     async anchorRenewAppKey(opts) {
       return appKeyRequest("anchor-renew", opts);
     },
-    // Exact human-agent initiation: a human invite package and
-    // an agent-created request converge on the same flat scoped
-    // request shape. Claim adds only destination keys, request
-    // id, and request expiry; digests bind every grant term.
+    // Exact agent/human initiation: an agent-created request
+    // (author identity, operator, scopes, expiry, opaque
+    // destination) and a human invite package converge on the
+    // same flat scoped request shape. Sponsor is optional
+    // context only; the human chooses/authenticates the sponsor
+    // and sponsor display is derived from that account. Claim
+    // adds only destination keys, request id, and request
+    // expiry; digests bind every grant term.
     // Pass the resulting request fields to delegate/setup/anchor.
     async createAgentInvite(terms, opts) {
       return (await loadConsent()).createAgentInvite(terms, opts);
@@ -1737,8 +1742,7 @@
     // approval. No JSON paste in either direction.
     //   const invite = await Hyperpass.createAgentInviteLink({
     //     app, item, context: { destination: { label, id } },
-    //     actingFor: { mode: "agent", author, sponsor,
-    //       operator } });
+    //     actingFor: { mode: "agent", author, operator } });
     //   // invite.claimUrl / invite.code / invite.prompt
     //   // poll invite.status() until claimed, then open
     //   // status.approveUrl for passkey approval.

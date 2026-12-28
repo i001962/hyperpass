@@ -362,6 +362,26 @@ test("actingFor relay request/meta bound, mismatch refused", () => {
       meta: { ...meta, actingFor: { ...meta.actingFor,
         author: { fid: "4163", name: "Human",
           verified: true } } } } }, req).error, /actingFor/);
+  const changed = validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, fid: "4294967472", displayName: "GIJOE",
+        resource: "hyperpass://fid/4294967472/app/example-app/item/signer",
+        actingFor: { ...meta.actingFor,
+          sponsor: { fid: "4294967472", name: "GIJOE",
+            verified: true },
+          requestedSponsor: { fid: "4163", name: "Human",
+            verified: false },
+          sponsorChanged: true } } } }, req);
+  assert.equal(changed.status, "done");
+  assert.equal(changed.result.meta.actingFor.sponsor.name,
+    "GIJOE");
+  assert.equal(
+    changed.result.meta.actingFor.requestedSponsor.fid, "4163");
+  assert.match(validateHandoffResult(
+    { result: { publicKey: pub65, ciphertext: "abc",
+      meta: { ...meta, actingFor: { ...meta.actingFor,
+        sponsor: { fid: "4294967472", name: "GIJOE",
+          verified: true } } } } }, req).error, /actingFor/);
   assert.match(validateHandoffRequest({ ...handoffReq,
     actingFor }).error, /scoped/);
 });

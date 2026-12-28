@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-hGEIVwnuiYPHfEjtvscBg1mR+mUYwp6Pn63qG9e6sqM6zaw79y0jR4ky6yrBeJ4C" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-HYDmtNOll1YSy8C7edR6tBL5alg6HtoMNsQrZ7CLh5tfWydnckbuIdXJuHZ1/6t6" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -569,6 +569,29 @@ Proof of concept, unaudited. Custody keys stay with the user, export as a standa
 ```
 
 
+### Agent access prompt
+
+For an agent that needs scoped access for an author identity,
+give it [skills/hyperpass-agent/SKILL.md](skills/hyperpass-agent/SKILL.md)
+or this prompt:
+
+```text
+Request Hyperpass agent access with createAgentRequest. Supply
+author identity (FID when known), operator label, narrow scopes,
+expiry, opaque destination app/item/context, and destination
+keys. Omit sponsor: names are claims, not proof. A human will
+choose and authenticate the sponsor account in Hyperpass;
+sponsor display/FID are derived from that authentication. If
+you include optional sponsor context and the human authenticates
+another account, consent requires sponsor-change confirmation
+and the result preserves requestedSponsor/sponsorChanged. Verify
+author, verified sponsor, scopes, expiry, destination, and
+initiation digest before honoring the grant.
+```
+
+Human invite link/code/prompt is optional context for the same
+exact request; see [docs/agent-invite.md](docs/agent-invite.md).
+
 ## Subresource Integrity
 
 Pin the SDK script with SRI so a compromised host cannot slip tampered
@@ -576,7 +599,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-hGEIVwnuiYPHfEjtvscBg1mR+mUYwp6Pn63qG9e6sqM6zaw79y0jR4ky6yrBeJ4C" crossorigin="anonymous"></script>
+            integrity="sha384-HYDmtNOll1YSy8C7edR6tBL5alg6HtoMNsQrZ7CLh5tfWydnckbuIdXJuHZ1/6t6" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

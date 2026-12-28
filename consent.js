@@ -216,10 +216,14 @@
   // work/name it is), sponsor (the human who authorizes it), and
   // operator (app/device/runtime that acts). `self` collapses
   // author+sponsor to the approving account. `agent` keeps them
-  // distinct. Request names/FIDs are claims; resolveActingFor
-  // marks a party verified only when its FID is the unlocked
-  // approving account. A claimed sponsor label beside a verified
-  // author account is display provenance, never proof.
+  // distinct. Request names/FIDs are claims. The user chooses
+  // the sponsor by authenticating: unless the unlocked account
+  // is the author, it becomes the verified sponsor, even when
+  // the request named another sponsor. That requested sponsor
+  // is preserved as provenance (requestedSponsor/sponsorChanged),
+  // never silently relabeled as the authenticated account. A
+  // claimed sponsor beside a verified author account remains
+  // display provenance, never proof.
   const cleanRoleText = (v, max) => typeof v === "string"
     ? v.replace(/[<>\"']/g, "").trim().slice(0, max) || null : null;
   function normalizeActingFor(value) {
@@ -245,11 +249,15 @@
             ? {} : { verified }) } : null;
     };
     const author = party(value.author), sponsor = party(value.sponsor);
+    const requestedSponsor = party(value.requestedSponsor);
     if (mode === "agent" && !author)
       fail("bad_grant", "agent actingFor needs an author");
     const operatorLabel = cleanRoleText(
       value.operator && (value.operator.label || value.operator.name), 80);
     return { mode, author, sponsor,
+      ...(requestedSponsor ? { requestedSponsor } : {}),
+      ...(value.sponsorChanged === true
+        ? { sponsorChanged: true } : {}),
       operator: operatorLabel ? { label: operatorLabel } : null };
   }
   function resolveActingFor(value, { fid, name, app, sourceLabel,
@@ -271,52 +279,54 @@
       return { mode: "self", author: account, sponsor: account,
         operator };
     }
-    const authorFidIsAccount = !!(req.author.fid && account.fid &&
+    if (!account.fid)
+      fail("bad_grant",
+        "choose a sponsor account and unlock it, or unlock " +
+        "the author account");
+    const authorFidIsAccount = !!(req.author.fid &&
       req.author.fid === account.fid);
-    const sponsorIsAccount = !!(req.sponsor && req.sponsor.fid &&
-      account.fid && req.sponsor.fid === account.fid);
-    // A newly created setup account can be the author only when
-    // the request did not claim a different author FID. A name-only
-    // sponsor never adopts the approving account: when the author
-    // FID names someone else, the sponsor FID must prove that the
-    // approving account is the sponsor. Otherwise an unrelated
-    // account (and its sealed main name) would be mislabeled as
-    // both the claimed sponsor and the author's.
-    if (forceAuthor && req.author.fid && account.fid &&
-        !authorFidIsAccount)
-      fail("bad_grant",
-        "the new account is not the claimed author; unlock or " +
-        "create the author account, or unlock the sponsor account");
+    // A newly created setup account is the author only when the
+    // request did not claim a different author FID. Otherwise
+    // the authenticated account sponsors the claimed author:
+    // the agent asks, the user decides which passkey/FID and
+    // display name sponsor it. The author and any sealed main
+    // name keep their own identity; neither is relabeled.
     const authorIsAccount = authorFidIsAccount ||
-      (!!forceAuthor && !req.author.fid) ||
-      (!req.author.fid && req.sponsor && req.sponsor.fid &&
-        account.fid && req.sponsor.fid !== account.fid);
-    if (account.fid && !authorIsAccount && !sponsorIsAccount)
-      fail("bad_grant",
-        "wrong account for this agent grant: unlock the author " +
-        "account or the sponsor account named by FID");
-    if (!account.fid && !forceAuthor)
-      fail("bad_grant",
-        "unlock the author or sponsor account for this agent grant");
+      (!!forceAuthor && !req.author.fid);
     const author = authorIsAccount
-      ? { ...account, name: req.author.name || account.name }
+      ? { ...account, name: account.name || req.author.name }
       : { fid: req.author.fid, name: req.author.name,
           verified: false };
-    const sponsor = sponsorIsAccount
-      ? { ...account,
-          name: (req.sponsor && req.sponsor.name) || account.name }
-      : { fid: req.sponsor && req.sponsor.fid,
-          name: req.sponsor && req.sponsor.name,
-          verified: false };
-    if (author.fid && sponsor.fid && author.fid === sponsor.fid)
-      fail("bad_grant", "agent author and sponsor must differ");
-    return { mode: "agent", author, sponsor, operator };
+    if (authorIsAccount) {
+      const sponsor = { fid: req.sponsor && req.sponsor.fid,
+        name: req.sponsor && req.sponsor.name, verified: false };
+      if (sponsor.fid && sponsor.fid === author.fid)
+        fail("bad_grant", "agent author and sponsor must differ");
+      return { mode: "agent", author, sponsor,
+        ...(req.requestedSponsor
+          ? { requestedSponsor: req.requestedSponsor } : {}),
+        ...(req.sponsorChanged ? { sponsorChanged: true } : {}),
+        operator };
+    }
+    const requestedSponsor = req.requestedSponsor || req.sponsor;
+    const sponsorChanged = !!requestedSponsor &&
+      requestedSponsor.fid !== account.fid;
+    return { mode: "agent", author,
+      sponsor: { ...account },
+      ...(sponsorChanged
+        ? { requestedSponsor: { ...requestedSponsor,
+              verified: false },
+            sponsorChanged: true } : {}),
+      operator };
   }
   function actingForFacts(actingFor) {
     if (!actingFor) return {};
     return { acting_for: actingFor.mode,
       author_fid: actingFor.author && actingFor.author.fid || null,
-      sponsor_fid: actingFor.sponsor && actingFor.sponsor.fid || null };
+      sponsor_fid: actingFor.sponsor && actingFor.sponsor.fid || null,
+      requested_sponsor_fid: actingFor.requestedSponsor &&
+        actingFor.requestedSponsor.fid || null,
+      sponsor_changed: actingFor.sponsorChanged === true };
   }
 
 
@@ -325,11 +335,11 @@
   // an agent/app creates it directly, or a human creates an
   // invite package and the agent/operator claims it by adding
   // only destination keys + request id/expiry. Digests bind the
-  // grant terms (destination app/item, scopes, expiry, sponsor
-  // claim, author, operator) and then the exact destination.
-  // A digest is tamper evidence, not authority: the human still
-  // approves in Hyperpass, and sponsor proof still comes only
-  // from unlocking the sponsor FID account (or author approval).
+  // grant terms (destination app/item, scopes, expiry, author
+  // identity, operator, optional sponsor context) and then the
+  // exact destination. A digest is tamper evidence, not
+  // authority: names are claims, and sponsor identity/display
+  // come only from the account the human authenticates.
   const cleanExactText = (v, max) => typeof v === "string"
     ? v.replace(/[<>"']/g, "").trim().slice(0, max) : "";
   const exactB64u = v => {
@@ -391,14 +401,12 @@
     until = Math.floor(until / 1000);
     const actingFor = normalizeActingFor(req.actingFor);
     if (!actingFor || actingFor.mode !== "agent" ||
-        !actingFor.author || !actingFor.sponsor ||
+        !actingFor.author ||
         !actingFor.operator || !actingFor.operator.label)
       fail("bad_grant",
-        "exact agent request needs author, sponsor, operator");
-    if (!actingFor.author.fid && !actingFor.sponsor.fid)
-      fail("bad_grant",
-        "exact agent request needs author or sponsor FID");
-    if (actingFor.author.fid && actingFor.sponsor.fid &&
+        "exact agent request needs author and operator");
+    if (actingFor.author.fid && actingFor.sponsor &&
+        actingFor.sponsor.fid &&
         actingFor.author.fid === actingFor.sponsor.fid)
       fail("bad_grant", "agent author and sponsor must differ");
     // Opaque destination context: display labels the caller
@@ -523,8 +531,6 @@
   }
   async function createAgentInvite(input, opts = {}) {
     const terms = exactGrantTerms(input);
-    if (!terms.actingFor.sponsor.fid)
-      fail("bad_grant", "human invite needs sponsor FID");
     const at = opts.now || Math.floor(Date.now() / 1000);
     if (terms.until <= at || terms.until > at + MAX_DELEGATE_SECONDS)
       fail("bad_scope", "invite until out of range");
@@ -542,8 +548,6 @@
         invite.initiatedBy !== "human")
       fail("bad_grant", "not a human agent invite");
     const terms = exactGrantTerms(invite.terms);
-    if (!terms.actingFor.sponsor.fid)
-      fail("bad_grant", "human invite needs sponsor FID");
     const inviteId = String(invite.inviteId || "");
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(inviteId))
       fail("bad_grant", "invite id invalid");
@@ -589,8 +593,6 @@
     const terms = exactGrantTerms(req);
     const { destination, expires } = exactDestination(req, terms);
     if (initiation.initiatedBy === "human") {
-      if (!terms.actingFor.sponsor.fid)
-        fail("bad_grant", "human invite needs sponsor FID");
       const wantInvite = await inviteDigestFor(
         initiation.inviteId, terms);
       if (wantInvite !== initiation.inviteDigest)

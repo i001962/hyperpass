@@ -4723,16 +4723,18 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.getElementById("authHeadline").textContent) &&
     /Example App on Test device is asking/.test(
       document.getElementById("authIntro").textContent) &&
-    /Publish as agent/.test(
-      document.getElementById("authIntro").textContent) &&
-    /authorized by Human Sponsor/.test(
-      document.getElementById("authIntro").textContent) &&
-    /will not publish as Human Sponsor/.test(
-      document.getElementById("authIntro").textContent) &&
+    /Author: Agent Author · FID 4294967310/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /Requested sponsor context: Human Sponsor · FID 4294967472 \(not proof\)/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /Selected: Human Sponsor · FID 4294967472/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /account you unlock becomes the sponsor/.test(
+      document.getElementById("adoptBody").textContent) &&
     /Started from a human invite/.test(
-      document.getElementById("authIntro").textContent) &&
+      document.getElementById("adoptBody").textContent) &&
     /Exact request/.test(
-      document.getElementById("authIntro").textContent) &&
+      document.getElementById("adoptBody").textContent) &&
     !/pointer|main name|replaceable key/i.test(
       document.getElementById("adoptBody").textContent),
     null, { timeout: 15000 });
@@ -5110,63 +5112,130 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
     "anchor-identity-chain.png") });
-  // Kevin cold bug: author Peel by FID, sponsor Kevin name-only,
-  // selected Lola. Lola's main name must not become Peel's, and
-  // no Allow/Extend/Renew/Remove may act from the wrong account.
-  const mismatchState = await frameF.evaluate(() => {
+  // Kevin critique: author Peel 4294967310, requested sponsor
+  // Kevin 4163, selected GIJOE 4294967472. No pre-auth hard
+  // block: user chooses sponsor by authenticating. Requested
+  // sponsor is context, not proof; author/main never relabel.
+  const preAuthState = await frameF.evaluate(() => {
     const custody = "0x" + "11".repeat(20);
     localStorage.setItem("hp-accounts", JSON.stringify([
-      { fid: 4294967460, custody, credentialId: "AAAA",
-        name: "Lola Petticrew Fan Club" }]));
-    session = { fid: 4294967460, custody,
-      custodyPriv: new Uint8Array(32).fill(7) };
+      { fid: 4294967472, custody, credentialId: "AAAA",
+        name: "GIJOE" },
+      { fid: 4294967460, custody: "0x" + "22".repeat(20),
+        credentialId: "BBBB", name: "Lola" }]));
+    localStorage.setItem("hs-auth-v1", JSON.stringify(
+      { custody, credentialId: "AAAA", fid: 4294967472 }));
+    localStorage.setItem("hp-profiles", JSON.stringify(
+      { "4294967472": { display: "GIJOE" } }));
+    session = null;
+    adoptReq.selectedCustody = custody;
     adoptReq.actingFor = { mode: "agent",
       author: { fid: 4294967310, name: "Peel" },
-      sponsor: { name: "Kevin" },
+      sponsor: { fid: 4163, name: "Kevin" },
       operator: { label: "sandbox" } };
     showStep(); renderAdopt();
     return {
       headline: document.getElementById("authHeadline").textContent,
-      intro: document.getElementById("authIntro").textContent,
       body: document.getElementById("adoptBody").textContent,
-      panel: document.getElementById("anchorIdentity").textContent,
       primary: document.getElementById("adoptPrimary").textContent,
       buttons: [...document.querySelectorAll("button")]
         .filter(b => b.offsetParent !== null)
-        .map(b => b.textContent.trim()),
-      text: document.getElementById("stepAdopt").innerText };
+        .map(b => b.textContent.trim()) };
   });
-  check("actingFor mismatch stops at wrong-account state",
-    /Wrong account for Peel access/.test(mismatchState.headline) &&
-    /sponsor name alone does not prove/.test(mismatchState.intro) &&
-    /Lola Petticrew Fan Club · FID 4294967460/.test(
-      mismatchState.intro) &&
-    /(Choose|Unlock) sponsor or author account/.test(
-      mismatchState.primary) &&
-    !/extend or remove|Extend access or Remove access/.test(
-      mismatchState.intro + mismatchState.body),
-    JSON.stringify(mismatchState));
-  check("mismatch never labels selected main as author main",
-    /Main name in this account/.test(mismatchState.panel) &&
-    /Existing access on selected account/.test(
-      mismatchState.panel) &&
-    !/Author main name|This is Peel's main name|Already allowed/.test(
-      mismatchState.panel),
-    JSON.stringify(mismatchState.panel));
-  check("mismatch hides allow extend renew remove permissions",
-    !mismatchState.buttons.some(t =>
-      /^(Allow|Extend access|Renew 7 days|Remove access)$/.test(t)) &&
-    !/Permissions|Access ends/.test(mismatchState.text),
-    JSON.stringify(mismatchState.buttons));
+  check("sponsor mismatch not blocked before authentication",
+    !/Wrong account/.test(preAuthState.headline) &&
+    /Renew Peel publishing access/.test(preAuthState.headline) &&
+    /Author: Peel · FID 4294967310/.test(preAuthState.body) &&
+    /Requested sponsor context: Kevin · FID 4163 \(not proof\)/
+      .test(preAuthState.body) &&
+    /Operator: sandbox/.test(preAuthState.body) &&
+    /Selected: GIJOE · FID 4294967472/.test(preAuthState.body) &&
+    preAuthState.primary === "Unlock GIJOE as sponsor" &&
+    preAuthState.buttons.includes(
+      "Choose a different sponsor account"),
+    JSON.stringify(preAuthState));
+  const sponsorState = await frameF.evaluate(() => {
+    const custody = "0x" + "11".repeat(20);
+    session = { fid: 4294967472, custody,
+      custodyPriv: new Uint8Array(32).fill(7) };
+    showStep(); renderAdopt();
+    const buttons = [...document.querySelectorAll("button")]
+      .filter(b => b.offsetParent !== null);
+    const renew = buttons.find(b =>
+      b.textContent.trim() === "Renew 7 days");
+    const remove = buttons.find(b =>
+      b.textContent.trim() === "Remove access");
+    return {
+      headline: document.getElementById("authHeadline").textContent,
+      body: document.getElementById("adoptBody").textContent,
+      panel: document.getElementById("anchorIdentity").textContent,
+      confirm: document.getElementById("sponsorChangeConfirm")
+        ?.textContent || "",
+      primary: document.getElementById("adoptPrimary").textContent,
+      primaryDisabled:
+        document.getElementById("adoptPrimary").disabled,
+      renewDisabled: renew ? renew.disabled : null,
+      removeDisabled: remove ? remove.disabled : null,
+      roles: actingForDisplay() };
+  });
+  check("authenticated GIJOE becomes sponsor after confirmation",
+    /Author: Peel · FID 4294967310/.test(sponsorState.body) &&
+    /Sponsor: GIJOE · FID 4294967472/.test(sponsorState.body) &&
+    /Operator: sandbox/.test(sponsorState.body) &&
+    /Confirm sponsor/.test(sponsorState.confirm) &&
+    /named Kevin · FID 4163/.test(sponsorState.confirm) &&
+    /Names in a request are not proof/.test(sponsorState.confirm) &&
+    /authenticated as GIJOE · FID 4294967472/
+      .test(sponsorState.confirm) &&
+    sponsorState.primary === "Extend access" &&
+    sponsorState.primaryDisabled &&
+    sponsorState.renewDisabled === true &&
+    sponsorState.removeDisabled === false &&
+    sponsorState.roles.sponsor.fid === "4294967472" &&
+    sponsorState.roles.sponsor.verified === true &&
+    sponsorState.roles.requestedSponsor.fid === "4163" &&
+    sponsorState.roles.sponsorChanged === true,
+    JSON.stringify(sponsorState));
+  check("sponsor main name never relabeled as author main",
+    /Main name in this account/.test(sponsorState.panel) &&
+    /Author: Peel · FID 4294967310 · Sponsor: GIJOE/.test(
+      sponsorState.panel) &&
+    /Requested sponsor: Kevin · FID 4163/.test(
+      sponsorState.panel) &&
+    !/Author main name|This is Peel's main name/.test(sponsorState.panel),
+    JSON.stringify(sponsorState.panel));
+  await frameF.evaluate(() =>
+    document.getElementById("sponsorChangeConfirm")
+      .scrollIntoView({ block: "center" }));
   await pA.waitForTimeout(500);
   await pA.screenshot({ path: path.join(shotDirA,
-    "acting-for-mismatch.png") });
+    "acting-for-sponsor-change.png") });
+  const confirmedState = await frameF.evaluate(() => {
+    document.getElementById("confirmSponsorChange").click();
+    return {
+      primaryDisabled:
+        document.getElementById("adoptPrimary").disabled,
+      confirmGone: !document.getElementById(
+        "sponsorChangeConfirm"),
+      metaRoles: appKeyResultMeta({}).actingFor };
+  });
+  check("sponsor confirmation enables Allow and binds result roles",
+    !confirmedState.primaryDisabled &&
+    confirmedState.confirmGone &&
+    confirmedState.metaRoles.author.fid === "4294967310" &&
+    confirmedState.metaRoles.sponsor.fid === "4294967472" &&
+    confirmedState.metaRoles.sponsor.verified === true &&
+    confirmedState.metaRoles.requestedSponsor.fid === "4163" &&
+    confirmedState.metaRoles.sponsorChanged === true &&
+    confirmedState.metaRoles.operator.label === "sandbox",
+    JSON.stringify(confirmedState));
   await frameF.evaluate(() => {
     const custody = "0x" + "11".repeat(20);
     localStorage.removeItem("hp-accounts");
     session = { fid: 4294967472, custody,
       custodyPriv: new Uint8Array(32).fill(7) };
     delete adoptReq.actingFor;
+    delete adoptReq.sponsorChangeConfirmedFor;
     showStep(); renderAdopt();
   });
   await frameF.waitForFunction(() =>
@@ -5845,7 +5914,6 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         id: "dest-1" }, detail: "Agent posts go here." },
       actingFor: { mode: "agent",
         author: { fid: "4294967310", name: "Agent" },
-        sponsor: { fid: "4163", name: "Human" },
         operator: { label: "sandbox" } } });
     return { id: made.id, receipt: made.receipt,
       claimUrl: made.claimUrl, code: made.code,
@@ -5857,7 +5925,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     invite.summary.scopes.join() === "publish" &&
     invite.summary.context.destination.label ===
       "Example destination" &&
+    invite.summary.sponsor === null &&
     /publish as Agent/.test(invite.prompt) &&
+    /choose and authenticate the sponsor/.test(invite.prompt) &&
+    !/authorized by/.test(invite.prompt) &&
     !/\{/.test(invite.prompt) &&
     /#agent-invite=/.test(invite.claimUrl),
     JSON.stringify(invite));
@@ -5900,13 +5971,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     inviteStatus.status === "claimed" &&
     inviteStatus.approval === "pending-approval" &&
     inviteStatus.summary.author.name === "Agent" &&
-    inviteStatus.summary.sponsor.name === "Human" &&
+    inviteStatus.summary.sponsor === null &&
     inviteStatus.summary.operator.label === "sandbox",
     JSON.stringify({ claimed, inviteStatus }));
   await pI.waitForFunction(() =>
     /Review agent access/.test(
       document.getElementById("authHeadline").textContent) &&
     /Pending approval: publish as Agent/.test(
+      document.getElementById("adoptBody").textContent) &&
+    /choose and authenticate the sponsor/.test(
       document.getElementById("adoptBody").textContent) &&
     document.getElementById("adoptPrimary").textContent ===
       "Review approval",

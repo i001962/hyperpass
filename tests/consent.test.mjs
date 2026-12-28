@@ -525,32 +525,51 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
     createdAgent.author.fid === "4294967310" &&
     createdAgent.author.verified === true &&
     createdAgent.sponsor.verified === false);
-  let neither = false;
-  try { Consent.resolveActingFor({ mode: "agent",
-      author: { fid: 4294967310 }, sponsor: { fid: 4163 } },
-    { fid: 999, app: "example-app" }); }
-  catch (e) { neither = e.code === "bad_grant"; }
-  check("actingFor neither author nor sponsor unlocked refused",
-    neither);
-  let sponsorNameOnly = false;
-  try { Consent.resolveActingFor({ mode: "agent",
+  const chosenSponsor = Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310, name: "Peel" },
+      sponsor: { fid: 4163, name: "Kevin" },
+      operator: { label: "sandbox" } },
+    { fid: 4294967472, name: "GIJOE", app: "example-app" });
+  check("actingFor authenticated account becomes chosen sponsor",
+    chosenSponsor.author.fid === "4294967310" &&
+    chosenSponsor.author.name === "Peel" &&
+    chosenSponsor.author.verified === false &&
+    chosenSponsor.sponsor.fid === "4294967472" &&
+    chosenSponsor.sponsor.name === "GIJOE" &&
+    chosenSponsor.sponsor.verified === true &&
+    chosenSponsor.requestedSponsor.fid === "4163" &&
+    chosenSponsor.requestedSponsor.name === "Kevin" &&
+    chosenSponsor.sponsorChanged === true &&
+    chosenSponsor.operator.label === "sandbox");
+  const nameOnlySponsor = Consent.resolveActingFor({ mode: "agent",
       author: { fid: 4294967310, name: "Peel" },
       sponsor: { name: "Kevin" },
       operator: { label: "sandbox" } },
     { fid: 4294967460, name: "Lola Petticrew Fan Club",
-      app: "example-app" }); }
-  catch (e) { sponsorNameOnly = e.code === "bad_grant" &&
-    /wrong account/.test(e.message); }
-  check("actingFor sponsor name-only cannot adopt approving account",
-    sponsorNameOnly);
-  let namesOnly = false;
-  try { Consent.resolveActingFor({ mode: "agent",
+      app: "example-app" });
+  check("actingFor name-only sponsor resolves to authenticated account",
+    nameOnlySponsor.sponsor.fid === "4294967460" &&
+    nameOnlySponsor.sponsor.name ===
+      "Lola Petticrew Fan Club" &&
+    nameOnlySponsor.requestedSponsor.name === "Kevin" &&
+    nameOnlySponsor.sponsorChanged === true);
+  const namesOnly = Consent.resolveActingFor({ mode: "agent",
       author: { name: "Peel" }, sponsor: { name: "Kevin" } },
     { fid: 4294967460, name: "Lola Petticrew Fan Club",
-      app: "example-app" }); }
-  catch (e) { namesOnly = e.code === "bad_grant"; }
-  check("actingFor existing account needs author or sponsor FID",
-    namesOnly);
+      app: "example-app" });
+  check("actingFor names-only author stays claim, account sponsors",
+    namesOnly.author.name === "Peel" &&
+    namesOnly.author.fid === null &&
+    namesOnly.author.verified === false &&
+    namesOnly.sponsor.fid === "4294967460");
+  let noAccount = false;
+  try { Consent.resolveActingFor({ mode: "agent",
+      author: { fid: 4294967310 }, sponsor: { fid: 4163 } },
+    { app: "example-app" }); }
+  catch (e) { noAccount = e.code === "bad_grant" &&
+    /choose a sponsor account/.test(e.message); }
+  check("actingFor no authenticated account cannot sponsor",
+    noAccount);
   const core = { signers: [], consents: [], receipts: [] };
   const d = await Consent.createDelegation(core, {
     issuerPrivPkcs8: adminPriv, issuerPub: adminPub,
@@ -650,13 +669,18 @@ check("wc pairing uri roundtrip", wc.topic === "a".repeat(64) &&
   } catch (e) { inviteAltered = e.code === "bad_proof"; }
   check("human invite altered scope refused at claim",
     inviteAltered);
-  let sponsorFidRequired = false;
-  try {
-    await Consent.createAgentInvite({ ...termInput,
-      actingFor: { ...termInput.actingFor,
-        sponsor: { name: "Human" } } }, { now });
-  } catch (e) { sponsorFidRequired = e.code === "bad_grant"; }
-  check("human invite requires sponsor FID", sponsorFidRequired);
+  const noSponsorTerms = { ...termInput,
+    actingFor: { mode: "agent", author: termInput.actingFor.author,
+      operator: termInput.actingFor.operator } };
+  const noSponsorInvite = await Consent.createAgentInvite(
+    noSponsorTerms, { inviteId: "inv_nosponsor1", now });
+  const noSponsorAgent = await Consent.createAgentRequest(
+    { ...noSponsorTerms, ...dest }, { now });
+  check("sponsor optional context in invite and agent request",
+    noSponsorInvite.terms.actingFor.sponsor === null &&
+    noSponsorAgent.actingFor.sponsor === null &&
+    !!(await Consent.verifyExactRequest(noSponsorAgent,
+      { now })));
   const core = { signers: [], consents: [], receipts: [] };
   const d = await Consent.createDelegation(core, {
     issuerPrivPkcs8: adminPriv, issuerPub: adminPub,

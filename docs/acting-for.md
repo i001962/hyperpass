@@ -7,7 +7,7 @@ to separately from who authorizes it and what runs it.
 actingFor: {
   mode: "agent", // or "self"
   author: { fid: "4294967310", name: "Agent name" },
-  sponsor: { fid: "4163", name: "Human name" },
+  // sponsor omitted by default; optional context only.
   operator: { label: "This device" }
 }
 ```
@@ -18,31 +18,33 @@ actingFor: {
 - `agent` is publish-as-agent. The author identity owns the
   work/name. The sponsor is the human who authorizes access.
   The operator is the app/device/runtime that acts.
-- Agent mode requires an author name or FID. Author and sponsor
-  FIDs must differ when both are known.
-- The unlocked account must be proven as one party by FID:
-  either the author FID matches it, or the sponsor FID matches
-  it. A sponsor name with no FID never adopts the approving
-  account. So an author FID naming someone else requires a
-  sponsor FID equal to the approving account; otherwise consent
-  stops at a wrong-account state and offers choosing/unlocking
-  the sponsor or author account. The one exception is a newly
-  created setup account becoming a name-only author.
-- A party is `verified: true` in the resolved result only when
-  its FID is the unlocked approving account. The other party's
-  name/FID remains a request claim (`verified: false`) unless
-  the app verifies it another way. In anchor mode the sealed
-  main name is labeled by the account whose sealed keys hold
-  it. Sponsor approval does not prove that main name belongs
-  to the claimed author, and consent never labels the selected
-  account's main name as the author's on a mismatch.
+- Agent mode requires author identity (FID when known; name is
+  a display claim) and an operator. Sponsor is optional
+  context, never required and never proof. Names do not prove
+  identity.
+- The human chooses the sponsor by authenticating an account.
+  Consent preselects a requested sponsor/author account when
+  known, otherwise offers **Choose sponsor account**. Before
+  authentication there is no wrong-account block: consent shows
+  author, requested sponsor context if any, selected sponsor,
+  and operator. Unless the authenticated account is the author,
+  it becomes the verified sponsor; sponsor FID/display are
+  derived from that account. If optional sponsor context named
+  another account, consent shows the consequence and requires
+  explicit sponsor-change confirmation before Allow/Extend/
+  Renew. Remove access remains available. The result preserves
+  `requestedSponsor` and `sponsorChanged: true`.
+- Wrong account appears only after authentication when that
+  account cannot sponsor or author the request. Author and
+  main name are never relabeled to match the sponsor account.
 - `operator.label` defaults to `sourceLabel`, then the app
   namespace. It is display/routing data, not authority.
 
 Consent copy follows the mode. Agent consent asks to publish
-**as the author**, states the sponsor authorizes it, and says
-it will not publish as the sponsor. Self consent says publish
-for me and names the author account.
+**as the author**, names author / selected-or-authenticated
+sponsor / operator before Allow, and says it will not publish
+as the sponsor. Self consent says publish for me and names the
+author account.
 
 Resolved roles are returned in result `meta.actingFor`, stored
 on the core signer/consent as `acting_for`, carried in the
@@ -58,7 +60,7 @@ await Hyperpass.verifyDelegateGrant(grant, {
   can: "publish",
   actingForMode: "agent",
   authorFid: "4294967310",
-  sponsorFid: "4163"
+  sponsorFid: "<authenticated sponsor FID>"
 });
 ```
 
@@ -75,4 +77,4 @@ needs a parent-grant proof with attenuation (child scopes and
 expiry no wider than parent) and cascade removal. Do not treat
 a caller-supplied parent label as that proof.
 
-Human invite relay / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Claim link/code/prompt, agent claims destination keys only, exact request auto-registers for pending human approval; digests bind destination context, scopes, expiry, sponsor claim, author, and operator.
+Human invite relay / agent exact-request initiation: see [agent-invite.md](agent-invite.md). Claim link/code/prompt, agent claims destination keys only, exact request auto-registers for pending human approval; digests bind destination context, scopes, expiry, author identity, operator, and optional sponsor context. Agent skill: [../skills/hyperpass-agent/SKILL.md](../skills/hyperpass-agent/SKILL.md).

@@ -64,7 +64,12 @@ function normalizeActingFor(value, resolved = false) {
       ...(resolved ? { verified: v.verified } : {}) } : null;
   };
   const author = party(value.author), sponsor = party(value.sponsor);
-  if (author === false || sponsor === false) return false;
+  const requestedSponsor = resolved
+    ? party(value.requestedSponsor) : null;
+  if (author === false || sponsor === false ||
+      requestedSponsor === false) return false;
+  if (resolved && value.sponsorChanged !== undefined &&
+      typeof value.sponsorChanged !== "boolean") return false;
   if (mode === "agent" && !author) return false;
   if (resolved && (!author || !sponsor)) return false;
   const operatorLabel = clean(value.operator &&
@@ -72,6 +77,9 @@ function normalizeActingFor(value, resolved = false) {
   const operatorApp = resolved
     ? clean(value.operator && value.operator.app, 64) || null : null;
   return { mode, author, sponsor,
+    ...(resolved && requestedSponsor ? { requestedSponsor } : {}),
+    ...(resolved && value.sponsorChanged === true
+      ? { sponsorChanged: true } : {}),
     operator: operatorLabel || operatorApp
       ? { label: operatorLabel, ...(resolved
           ? { app: operatorApp } : {}) } : null };
@@ -98,15 +106,37 @@ export function normalizeInviteContext(value) {
 function actingForMatchesRequest(metaRoles, reqRoles) {
   if (!reqRoles) return true;
   if (!metaRoles || metaRoles.mode !== reqRoles.mode) return false;
-  for (const role of ["author", "sponsor"]) {
-    const want = reqRoles[role], got = metaRoles[role];
-    if (!want) continue;
+  const partyMatches = (want, got) => {
+    if (!want) return true;
     if (!got) return false;
     if (want.fid && got.fid !== want.fid) return false;
     // A verified account may fill in its profile name; an
     // unverified claimed name must come back unchanged.
-    if (want.name && got.name !== want.name && !got.verified)
+    return !want.name || got.name === want.name || got.verified;
+  };
+  if (!partyMatches(reqRoles.author, metaRoles.author))
+    return false;
+  // The user chooses the sponsor by authenticating. A changed
+  // sponsor is valid only when the originally requested sponsor
+  // is preserved exactly as provenance and the actual sponsor
+  // is the verified authenticated account. Author never moves.
+  const sponsorMatches = partyMatches(reqRoles.sponsor,
+    metaRoles.sponsor);
+  if (!sponsorMatches) {
+    if (metaRoles.mode !== "agent" ||
+        metaRoles.sponsorChanged !== true ||
+        !metaRoles.sponsor || !metaRoles.sponsor.verified ||
+        !metaRoles.sponsor.fid ||
+        (metaRoles.author &&
+          metaRoles.author.fid === metaRoles.sponsor.fid) ||
+        !partyMatches(reqRoles.sponsor,
+          metaRoles.requestedSponsor) ||
+        !metaRoles.requestedSponsor ||
+        metaRoles.requestedSponsor.verified)
       return false;
+  } else if (metaRoles.sponsorChanged ||
+      metaRoles.requestedSponsor) {
+    return false;
   }
   const wantOp = reqRoles.operator && reqRoles.operator.label;
   const gotOp = metaRoles.operator && metaRoles.operator.label;

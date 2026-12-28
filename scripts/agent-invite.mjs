@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Generic human-agent initiation CLI. No app vocabulary: the
-// caller supplies app/item/scopes/roles and destination keys.
-// Human path: create invite -> agent claim -> human approves the
-// exact request in Hyperpass. Agent path: request -> same exact
-// request shape, initiatedBy:"agent".
+// Generic agent/human initiation CLI. No app vocabulary: the
+// caller supplies author identity, operator, scopes, expiry,
+// opaque destination app/item/context, and destination keys.
+// Sponsor is optional context only; the human chooses and
+// authenticates the sponsor in Hyperpass. Agent path: request
+// -> exact request, initiatedBy:"agent". Human path: create
+// invite -> agent claim -> same exact request shape.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
@@ -11,23 +13,25 @@ const Consent = createRequire(import.meta.url)("../consent.js");
 
 function usage() {
   console.error(`Usage:
-  node scripts/agent-invite.mjs create \\
-    --kind setup --mode anchor --app example-app --item main-key \\
-    --label "Main key" --purpose "Publish for you" \\
-    --source-label Runtime --scope publish --days 7 \\
-    --author-fid 4294967310 --author-name Agent \\
-    --sponsor-fid 4163 --sponsor-name Human \\
-    --operator Runtime > invite.json
-
-  node scripts/agent-invite.mjs claim invite.json \\
-    --request-id REQUEST_ID --public-key P256_B64URL \\
-    --target-pub ED25519_B64URL --sequence 1 \\
-    --expires-minutes 5 > request.json
-
-  node scripts/agent-invite.mjs request \\
-    [same term flags as create] \\
-    --request-id REQUEST_ID --public-key P256_B64URL \\
+  node scripts/agent-invite.mjs request \
+    --kind setup --mode anchor --app example-app --item main-key \
+    --label "Main key" --purpose "Publish as agent" \
+    --source-label sandbox --scope publish --days 7 \
+    --author-fid 4294967310 --author-name Agent \
+    --operator sandbox \
+    --destination-label "Example destination" \
+    --destination-id dest-1 \
+    --request-id REQUEST_ID --public-key P256_B64URL \
     --target-pub ED25519_B64URL --sequence 1 > request.json
+
+  node scripts/agent-invite.mjs create \
+    [same term flags as request; sponsor flags optional context] \
+    > invite.json
+
+  node scripts/agent-invite.mjs claim invite.json \
+    --request-id REQUEST_ID --public-key P256_B64URL \
+    --target-pub ED25519_B64URL --sequence 1 \
+    --expires-minutes 5 > request.json
 
   node scripts/agent-invite.mjs verify invite.json
   node scripts/agent-invite.mjs verify request.json`);
@@ -64,12 +68,20 @@ function terms(args) {
     displayName: args["display-name"] || undefined,
     scopes: args.scope.length ? args.scope : ["publish"],
     until,
+    context: args["destination-label"] || args["destination-id"] ||
+        args["context-label"] || args["context-detail"]
+      ? { label: args["context-label"] || null,
+          detail: args["context-detail"] || null,
+          destination: { label: args["destination-label"] || null,
+            id: args["destination-id"] || null } }
+      : undefined,
     actingFor: {
       mode: "agent",
       author: { fid: args["author-fid"] || null,
         name: args["author-name"] || null },
-      sponsor: { fid: args["sponsor-fid"] || null,
-        name: args["sponsor-name"] || null },
+      ...(args["sponsor-fid"] || args["sponsor-name"]
+        ? { sponsor: { fid: args["sponsor-fid"] || null,
+            name: args["sponsor-name"] || null } } : {}),
       operator: { label: args.operator || args["source-label"] || "" },
     },
   };
