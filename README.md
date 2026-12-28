@@ -69,7 +69,7 @@ Any static page, game, cast wrapper, or X Player Card can use
 Hypersnap identity with one script tag. No backend. Hosted version:
 
 ```html
-<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-cKcEsivQ47WS2olvOXvGQx4PmdQ1t2E+mnAQOlYZITYgkERxGxiybWfbwPBHBysT" crossorigin="anonymous"></script>
+<script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-phZmxUTQDmfykW3wVMMXxZ0h7BzZkDg5w1JMqyHJ+zpzQdEflVT5+b5nEOTzT8xE" crossorigin="anonymous"></script>
 ```
 
 Self-hosting is one line, everything else identical:
@@ -546,7 +546,7 @@ Copy this prompt into a coding agent to wire Hyperpass into an app:
 ```text
 Add Hyperpass sign-in to this app. Hyperpass gives users a real Hypersnap FID with a passkey, no backend, no seed phrase on day one.
 
-1. Load the SDK from the same release as this guide: <script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-cKcEsivQ47WS2olvOXvGQx4PmdQ1t2E+mnAQOlYZITYgkERxGxiybWfbwPBHBysT" crossorigin="anonymous"></script>
+1. Load the SDK from the same release as this guide: <script src="https://hyperpass.castrater.xyz/hyperpass.js" integrity="sha384-phZmxUTQDmfykW3wVMMXxZ0h7BzZkDg5w1JMqyHJ+zpzQdEflVT5+b5nEOTzT8xE" crossorigin="anonymous"></script>
 2. Add the standard sign-in button where sign-in belongs:
    <span id="hyperpass"></span>
    <script>
@@ -599,7 +599,7 @@ code into your page. Current hash (regenerate on every SDK release,
 see INTEGRITY.txt):
 
     <script src="https://hyperpass.castrater.xyz/hyperpass.js"
-            integrity="sha384-cKcEsivQ47WS2olvOXvGQx4PmdQ1t2E+mnAQOlYZITYgkERxGxiybWfbwPBHBysT" crossorigin="anonymous"></script>
+            integrity="sha384-phZmxUTQDmfykW3wVMMXxZ0h7BzZkDg5w1JMqyHJ+zpzQdEflVT5+b5nEOTzT8xE" crossorigin="anonymous"></script>
 
 Return redirect: append `&return=<https-url>` to the approve URL
 (`/auth?request=<id>&return=<url>`). After approval the browser

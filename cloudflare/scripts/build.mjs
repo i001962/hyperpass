@@ -9,7 +9,7 @@ const publicDir = path.resolve(here, "../public");
 const assets = [
   "index.html", "auth.html", "sdk-demo.html", "help.html",
   "privacy.html", "terms.html", "hyperpass.js", "byo-wallet.js",
-  "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
+  "auth-crypto.js", "account-backup.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
   "pako.js", "app-key.js", "consent.js", "anchor.js",
   "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
   "favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png",

@@ -2042,10 +2042,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primary && backupIdle.primaryClass === "" &&
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
-      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako"]) &&
+      ["settingsSaveBackup","settingsBackupFullAccess","fileCheckRun","settingsSavePako"]) &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
-    /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
+    /Backup exported|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
     JSON.stringify(backupIdle));
   await pP.locator("#settingsBackupRow").screenshot({ path:
     path.join(shotDirP, "hyperpass-settings-backup-one-file.png") });

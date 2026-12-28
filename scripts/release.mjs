@@ -5,7 +5,7 @@ const read = name => readFile(path(name), "utf8");
 const digest = (data, algo = "sha256", format = "hex") =>
   createHash(algo).update(data).digest(format);
 export const manifestPath = path(".well-known/hyperpass-manifest.json");
-const files = ["auth.html", "hyperpass.js", "auth-crypto.js", "hypersnap.js",
+const files = ["auth.html", "hyperpass.js", "auth-crypto.js", "account-backup.js", "hypersnap.js",
   "pako.js", "app-key.js", "consent.js", "anchor.js", "qrcode.min.js",
   "bip39.js", "byo-wallet.js"];
 

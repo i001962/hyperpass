@@ -281,7 +281,7 @@ and unlock there, or use your recovery code below.</p>
 </div>
 <div id="recoverCodeBox" style="display:none">
 <label class="field" for="code">Recovery code</label>
-<input id="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
+<input id="code" type="password" spellcheck="false" autocapitalize="off" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
 <button id="recover">Continue with recovery code</button>
 </div>
 <div id="recoverPasswordBox" style="display:none">
@@ -357,7 +357,7 @@ One FID for this account; tapping Register starts it.</p>
 <div id="registerUnlock" style="display:none">
 <p>Enter the recovery code you just saved. It unlocks this pending
 account once, then registration continues.</p>
-<form autocomplete="off"><input id="registerCode" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="registerCode" type="password" spellcheck="false" autocapitalize="off" placeholder="Recovery code XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="registerUnlockBtn">Unlock and register</button>
 </div>
 <div id="mineBox" style="display:none;margin-top:14px">
@@ -404,12 +404,13 @@ you: choose your own name and picture.</p>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 <p id="backupRecoverySaved" class="recoverySaved" aria-live="polite"></p>
 <div id="backupCode" style="display:none">
-<p><b>First, check your recovery code</b><br>This is your backup unlock if your passkey is unavailable. Save it separately from the backup file.</p>
+<p><b>1. Save and check your recovery code</b><br>This is your backup unlock if your passkey is unavailable. Save it separately from the backup file.</p>
 <b id="backupCodeOut"></b>
 <p>Type it back to prove you saved it right:</p>
-<form autocomplete="off"><input id="backupCodeInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="backupCodeInput" type="password" spellcheck="false" autocapitalize="off" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="backupCodeCheck">Check I saved it</button><p id="backupCodeNote"></p></div>
 <div id="backupSave" style="display:none">
+<p><b>2. Save the encrypted file</b><br>Choose a location you can reach if you lose this device. Keep the code somewhere else.</p>
 <button id="backupSaveFile">Save your backup</button>
 <p id="backupFileNote" aria-live="polite"></p>
 <details id="backupPasswordOptional"><summary style="cursor:pointer;margin:14px 0">Add a backup password (optional)</summary>
@@ -419,7 +420,7 @@ you: choose your own name and picture.</p>
 <button id="backupPassSet" class="secondary">Set backup password</button><p id="backupPassNote"></p>
 </details>
 </div>
-<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>Backup saved.</b> Keep that one encrypted file somewhere you trust.</p>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>3. Check your copy</b><br>Find the file in the location you chose. In Settings → Backup, use Check a saved backup to confirm you can open it.</p>
 <p>Keep your recovery code separately. Your passkey opens the backup normally; the recovery code or backup password is for when your passkey is unavailable.</p>
 <button id="backupFinish">Done</button></div>
 <button id="backupSkip" class="quiet">Do this later</button>
@@ -455,7 +456,7 @@ you: choose your own name and picture.</p>
 </div>
 <div id="fullRecoveryBox" style="display:none">
 <label class="field" for="fullRecoveryCode">Recovery code</label>
-<form autocomplete="off"><input id="fullRecoveryCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="fullRecoveryCode" type="password" spellcheck="false" autocapitalize="off" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="fullRecoveryGo">Unlock with recovery code</button>
 </div>
 <div id="fullPasswordBox" style="display:none">
@@ -572,6 +573,15 @@ no server record, anyone can re-check it.</p>
 <button id="settingsSaveBackup">Save your backup</button>
 <button id="settingsBackupFullAccess" style="display:none">This is my device — add full access</button>
 <p id="settingsBackupNote" aria-live="polite"></p>
+<details id="fileCheck"><summary>Check a saved backup</summary>
+<p>Choose the file you saved, then enter its recovery code or backup password. This checks your copy on this device without importing it or changing accounts.</p>
+<label for="fileCheckPick" class="field">Encrypted account backup (.json)</label>
+<input id="fileCheckPick" type="file" accept=".json,application/json">
+<label for="fileCheckSecret" class="field">Recovery code or backup password</label>
+<input id="fileCheckSecret" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+<button id="fileCheckRun" class="secondary">Check this file</button>
+<p id="fileCheckNote" role="status" aria-live="polite"></p>
+</details>
 <p><b>How you open it:</b> your passkey normally. If your passkey is unavailable, use your recovery code or backup password. You do not need all three.</p>
 <details><summary>App-key bundle (Pako)</summary>
 <p>One sealed file other apps can extend with their own keys. Your passkey opens it; add a bundle password if you want a second way in. Apps only ever get their own item, after you allow it.</p>
@@ -635,7 +645,7 @@ The backup password is never sent to Hyperpass.</p>
 <p id="passNote"></p></div>
 <div id="recovery"><p><b>Save your recovery code</b><br>Keep it somewhere you trust, separate from your backup file. It opens your encrypted backup without your passkey. Lose both and nobody can reset this account.</p><b id="codeOut"></b>
 <p>Type it back to check you saved it right:</p>
-<form autocomplete="off"><input id="codeCheckInput" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
+<form autocomplete="off"><input id="codeCheckInput" type="password" spellcheck="false" autocapitalize="off" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"></form>
 <button id="codeCheck" class="secondary">Check I saved it</button>
 <p id="codeCheckNote"></p></div>
 <p id="recoverySaved" class="recoverySaved" aria-live="polite"></p>
@@ -657,6 +667,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="qrcode.min.js"></script>
 <script src="bip39.js"></script>
 <script src="auth-crypto.js"></script>
+<script src="account-backup.js"></script>
 <script src="hypersnap.js"></script>
 <script src="pako.js"></script>
 <script src="consent.js"></script>
@@ -806,6 +817,7 @@ function armCustodyTimer() {
 document.addEventListener("submit", e => e.preventDefault());
 window.addEventListener("pagehide", () => wipeCustodyBuffers(session));
 const $ = id => document.getElementById(id);
+let fileCheckEpoch = 0;
 try { $("version").textContent = APP_VERSION; } catch (e) {}
 const log = m => { $("log").textContent += m + "\n"; };
 const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch (e) { return null; } };
@@ -3478,7 +3490,8 @@ function showStep() {
     : "Recover your account instead";
   $("recoverAccount").querySelector("p").textContent = pairingRecovery
     ? "Choose one way to open your encrypted backup."
-    : "Use this only when you cannot use a synced passkey or approve from another device. Choose one way to open your encrypted backup.";
+    : load() ? "Your encrypted backup is on this device. Use its recovery code or backup password. To use a different saved copy, choose Backup file."
+    : "On a new device, choose Backup file first. Then use the recovery code or backup password you saved separately. A code alone cannot replace a missing file.";
   $("startTitle").innerHTML = creating || choosingAny ? ""
     : sdkReq && sdkStage === "passkey"
     ? "<b>Authorize this device and browser</b>"
@@ -3824,6 +3837,7 @@ function renderAccessState() {
       ? "Signed in · Guest pass" + guestUntilText() : "Signed in"));
     signed.setAttribute("aria-label", guest ? "Signed in with guest pass" : "Signed in");
   }
+  $("fileCheck").hidden = guest;
   if ($("settingsBackupFullAccess"))
     $("settingsBackupFullAccess").style.display = guest ? "" : "none";
   if ($("settingsSaveBackup"))
@@ -3857,6 +3871,7 @@ function openFullAccess(note) {
   showPanel("stepFullAccess");
 }
 function setFullAccessMethod(method) {
+  $("fullRecoveryCode").value = $("fullBackupPassword").value = "";
   const map = { recovery: ["fullMethodRecovery", "fullRecoveryBox"],
     password: ["fullMethodPassword", "fullPasswordBox"],
     file: ["fullMethodFile", "fullFileBox"] };
@@ -4427,6 +4442,7 @@ async function refreshProfile() {
 }
 let pairingReq = null;
 function setSession(s, how) {
+  clearFileCheck();
   if (session && session !== s) wipeCustodyBuffers(session);
   session = s;
   if (s && s.custodyPriv) armCustodyTimer();
@@ -5081,6 +5097,7 @@ $("haveElsewhere").onclick = $("justUseHere").onclick = () => {
   startDevicePass();
 };
 function setRecoverMethod(method) {
+  $("code").value = $("passphrase").value = "";
   const map = { code: ["recoverMethodCode", "recoverCodeBox"],
     password: ["recoverMethodPassword", "recoverPasswordBox"],
     file: ["recoverMethodFile", "recoverFileBox"] };
@@ -5416,6 +5433,7 @@ $("passUnlock").onclick = async () => {
     await unlockWithBackupPassword($("passphrase").value);
     $("passphrase").value = "";
   } catch (e) {
+    $("passphrase").value = "";
     $("startHint").textContent = e.message;
     log("backup password unlock failed: " + e.message);
   }
@@ -5454,6 +5472,7 @@ $("recover").onclick = async () => {
     await unlockWithRecoveryCode($("code").value);
     $("code").value = "";
   } catch (e) {
+    $("code").value = "";
     $("startHint").textContent = e.message;
     log("recovery failed: " + e.message);
   }
@@ -6293,21 +6312,7 @@ async function saveEncryptedBackup(noteEl) {
   return text;
 }
 async function parseEncryptedBackupFile(text) {
-  const parsed = JSON.parse(String(text || "").trim());
-  let rec = parsed;
-  if (parsed && parsed.type === "hyperpass-encrypted-backup") {
-    if (!parsed.record || !parsed.checksum)
-      throw new Error("encrypted backup file is incomplete");
-    const checksum = A.hex(new Uint8Array(await crypto.subtle.digest(
-      "SHA-256", A.enc.encode(JSON.stringify(parsed.record)))));
-    if (checksum !== parsed.checksum)
-      throw new Error("encrypted backup file checksum does not match; file is damaged or changed");
-    rec = parsed.record;
-  }
-  if (!rec || !rec.custody || !rec.signerPub ||
-      !(rec.recoverySealed || rec.passphraseSealed || rec.prfSealed))
-    throw new Error("not an encrypted backup file");
-  return rec;
+  return AccountBackup.parse(A, text);
 }
 async function importEncryptedBackupText(text, expectedCustody) {
   let peek = null;
@@ -6317,8 +6322,6 @@ async function importEncryptedBackupText(text, expectedCustody) {
   if (expectedCustody && rec.custody !== expectedCustody)
     throw new Error("That backup file belongs to a different Hypersnap ID. Choose the file for this ID. Your guest pass is unchanged.");
   save(rec);
-  try {
-  } catch (e) {}
   if (!expectedCustody) localStorage.removeItem("hs-session");
   const note = $("importNote");
   if (note) note.textContent = "Encrypted backup imported for FID " +
@@ -6329,7 +6332,10 @@ async function importEncryptedBackupText(text, expectedCustody) {
   return rec;
 }
 $("import").onclick = async () => {
-  try { await importEncryptedBackupText($("importJson").value); }
+  try { const rec = await importEncryptedBackupText($("importJson").value);
+    $("importJson").value = "";
+    if (rec?.recoverySealed || rec?.passphraseSealed)
+      setRecoverMethod(rec.recoverySealed ? "code" : "password"); }
   catch (e) { $("importNote").textContent = "Import failed: " + e.message;
     log("import failed: " + e.message); }
 };
@@ -6339,7 +6345,9 @@ $("importFile").onchange = async () => {
   if (!file) return;
   try {
     if (file.size > 2097152) throw new Error("encrypted backup file is too large");
-    await importEncryptedBackupText(await file.text());
+    const rec = await importEncryptedBackupText(await file.text());
+    if (rec?.recoverySealed || rec?.passphraseSealed)
+      setRecoverMethod(rec.recoverySealed ? "code" : "password");
   } catch (e) { $("importNote").textContent = "Import failed: " + e.message; }
   $("importFile").value = "";
 };
@@ -6796,6 +6804,7 @@ if (location.hash.includes("view=profile")) {
   setTimeout(() => { $("profileSettings").scrollIntoView(); }, 300);
 }
 function showPanel(id) {
+  if (currentPanel === "stepKeys" && id !== "stepKeys") clearFileCheck();
   currentPanel = id;
   if (document.body.classList.contains("hp-sandbox-blocked")) {
     for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
@@ -8222,8 +8231,7 @@ $("backupSaveFile").onclick = async () => {
 // this account before it is needed. Opens the sealed bundle in
 // place, compares the derived custody address, zeroes plaintext.
 // The secret is never logged or stored; only the verified stamp.
-async function verifyRecovery(secret) {
-  const rec = load();
+async function opensRecoveryCopy(rec, secret) {
   if (!rec) throw new Error("no account on this device yet");
   const tries = [];
   if (rec.recoverySealed) tries.push(async () =>
@@ -8239,21 +8247,62 @@ async function verifyRecovery(secret) {
       plain = await t();
       const j = JSON.parse(A.dec.decode(plain));
       const priv = A.unhex(j.custodyPriv);
-      const addr = A.custodyAddress(priv);
-      priv.fill(0);
-      if (addr.toLowerCase() === rec.custody.toLowerCase()) {
-        rec.recoveryVerifiedAt = new Date().toISOString();
-        rec.recoveryVerifiedGen = rec.recoveryGen || 1;
-        save(rec);
-        if (session && session.signerSeed) uploadBundle(rec);
-        
-renderRecoveryCheck();
-        return true;
-      }
+      try {
+        if (A.custodyAddress(priv).toLowerCase() === rec.custody.toLowerCase()) return true;
+      } finally { priv.fill(0); }
     } catch (e) {} finally { if (plain) plain.fill(0); }
   }
   return false;
 }
+async function verifyRecovery(secret) {
+  const rec = load();
+  if (!rec || !await opensRecoveryCopy(rec, secret)) return false;
+  if (JSON.stringify(load()) !== JSON.stringify(rec)) return false;
+  rec.recoveryVerifiedAt = new Date().toISOString();
+  rec.recoveryVerifiedGen = rec.recoveryGen || 1;
+  save(rec);
+  renderRecoveryCheck();
+  return true;
+}
+function clearFileCheck() {
+  fileCheckEpoch++;
+  $("fileCheckSecret").value = $("fileCheckPick").value = "";
+  $("fileCheckNote").textContent = "";
+  $("fileCheckRun").disabled = false;
+}
+$("fileCheck").ontoggle = () => { if (!$("fileCheck").open) clearFileCheck(); };
+$("fileCheckPick").onchange = () => {
+  fileCheckEpoch++;
+  $("fileCheckSecret").value = $("fileCheckNote").textContent = "";
+  $("fileCheckRun").disabled = false;
+};
+window.addEventListener("pagehide", clearFileCheck);
+$("fileCheckRun").onclick = async () => {
+  const file = $("fileCheckPick").files[0], note = $("fileCheckNote");
+  const turn = ++fileCheckEpoch;
+  const secret = $("fileCheckSecret").value;
+  $("fileCheckSecret").value = "";
+  if (!file) { note.textContent = "Choose the file you saved first."; return; }
+  if (file.size > AccountBackup.maxBytes) { note.textContent = "Choose an account backup under 2 MiB."; return; }
+  if (!secret) { note.textContent = "Enter the code or backup password."; return; }
+  const active = load();
+  if (isGuestSession() || !session || active?.custody !== session.custody) {
+    note.textContent = "Unlock your own account on this device first."; return;
+  }
+  $("fileCheckRun").disabled = true;
+  note.textContent = "Checking this copy…";
+  try {
+    await AccountBackup.rehearse(A, await file.text(), active, secret, opensRecoveryCopy);
+    if (turn !== fileCheckEpoch) return;
+    if (JSON.stringify(active) !== JSON.stringify(load())) { clearFileCheck(); return; }
+    note.textContent = "This copy opens your account. Keep your file and secret in separate places.";
+    $("fileCheckPick").value = "";
+  } catch (e) {
+    if (turn === fileCheckEpoch) note.textContent = e.message;
+  } finally {
+    if (turn === fileCheckEpoch) $("fileCheckRun").disabled = false;
+  }
+};
 function renderRecoveryCheck() {
   const rec = load(), st = $("recoveryCheckStatus"), box = $("recoveryCheckBox");
   if (!st || !box) return;
@@ -8303,13 +8352,13 @@ function renderSettingsBackupRow() {
   const meta = $("settingsBackupSummaryMeta");
   if (meta) {
     meta.textContent = guest ? "No backup needed here"
-      : done ? "Saved"
+      : done ? "Exported"
       : b.fileStaleAt ? "Save updated backup" : "Save your backup";
     meta.classList.toggle("warn", !guest && !done);
   }
   if (!guest) {
     $("settingsBackupIntro").textContent = done
-      ? "Backup saved. One encrypted file for recovery. Hyperpass cannot open it."
+      ? "One encrypted file for recovery. Find your saved copy and check that it opens."
       : "You're set up. Save your backup so you can recover if you lose this device. One encrypted file contains your account recovery. Hyperpass cannot open it.";
     $("settingsSaveBackup").textContent = b.fileStaleAt
       ? "Save your updated backup" : "Save your backup";
@@ -8323,9 +8372,9 @@ function renderBackupReminder() {
     done || !rec || !rec.fid || isGuestSession() ? "none" : "block";
   const st = $("backupStatus");
   if (st && !isGuestSession()) st.textContent = done
-    ? "Backup saved" + (b.fileSavedAt
+    ? "Backup exported" + (b.fileSavedAt
         ? " " + b.fileSavedAt.slice(0, 10) : "") +
-      ". Recovery code checked."
+      ". Check the saved copy before relying on it."
     : b.fileStaleAt
       ? "Your backup changed. Save your updated backup."
       : !recoveryVerifiedNow(rec)
@@ -11025,7 +11074,7 @@ renderRecoveryCheck();
 $("newRecovery").onclick = async () => {
   if (!session) return;
   if (!(await requireCustody())) return;
-  if (!(await askConfirm("Generate a new recovery code? The old one stops working."))) return;
+  if (!(await askConfirm("Generate a new recovery code? Save a new backup afterward. Copies you already exported can still be opened with their old code."))) return;
   const code = A.recoveryCode();
   const rec = load();
   const { plain } = await bundleFromSession();

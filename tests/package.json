@@ -2,7 +2,7 @@
   "name": "hyperpass-tests",
   "private": true,
   "scripts": {
-    "test": "node ../scripts/make-manifest.mjs --check && node --test release.test.mjs pako.test.mjs",
+    "test": "node ../scripts/make-manifest.mjs --check && node --test release.test.mjs pako.test.mjs account-backup.test.mjs",
     "test:browser": "node run.mjs"
   },
   "devDependencies": {
