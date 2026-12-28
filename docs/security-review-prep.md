@@ -122,5 +122,5 @@ before the review starts; do not review a moving target.
 ## Out of scope
 
 - Hypersnap protocol/validator security (separate review).
-- Croptop templates/themes/extensions (not Hyperpass).
+- App templates, themes, and extensions (not Hyperpass).
 - Passkey provider implementation security.

@@ -1900,8 +1900,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       settingsOrder.headings.findIndex(h => h.startsWith("Backup")) &&
     !settingsOrder.headings.some(h => h.startsWith("Your s"+"ite")) &&
     settingsOrder.resealInCustody &&
-    /Passkey ready|No passkey/.test(settingsOrder.passkeyNote) &&
-    /Add another passkey|Create a passkey/.test(settingsOrder.resealText) &&
+    /Passkeys for this account|No passkey/.test(settingsOrder.passkeyNote) &&
+    /Add a passkey|Create a passkey/.test(settingsOrder.resealText) &&
     settingsOrder.chevrons.closed.every(c =>
       JSON.stringify(c) === JSON.stringify(settingsOrder.chevrons.closed[0]) &&
       c.content.includes("▸") && c.fontSize === "13px" &&
@@ -1925,6 +1925,101 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pP.waitForTimeout(220);
   await pP.screenshot({ path: path.join(shotDirP,
     "hyperpass-settings-organized.png"), fullPage: true });
+  // Passkeys: plain list, synced/added/last-used, inline rename
+  // (local label; provider rename never promised), remove confirm
+  // for a non-current passkey, current passkey removal blocked.
+  const passkeyUi = await pP.evaluate(async () => {
+    const rec = { custody: session.custody, fid: session.fid,
+      credentialId: "current-passkey-credential-1",
+      created: new Date(Date.now() - 7 * 86400000).toISOString() };
+    localStorage.setItem("hs-auth-v1", JSON.stringify(rec));
+    const extraId = "extra-passkey-credential-1";
+    const dir = JSON.parse(
+      localStorage.getItem("hp-directory-cache") || "null") ||
+      { id: "test-dir", version: 1, entries: [] };
+    dir.entries = (dir.entries || []).filter(
+      e => e.credentialId !== extraId);
+    dir.entries.push({ fid: String(rec.fid), custody: rec.custody,
+      credentialId: extraId, at: Date.now() });
+    localStorage.setItem("hp-directory-cache", JSON.stringify(dir));
+    const meta = JSON.parse(localStorage.getItem("hp-passkeys") ||
+      "{}");
+    meta[extraId] = { label: "HF", custody: rec.custody,
+      fid: String(rec.fid), addedAt: Date.now() - 86400000,
+      synced: true, backupEligible: true,
+      attachment: "platform" };
+    meta[rec.credentialId] = { ...(meta[rec.credentialId] || {}),
+      custody: rec.custody, fid: String(rec.fid),
+      lastUsedAt: Date.now(), synced: false,
+      backupEligible: false, attachment: "platform" };
+    localStorage.setItem("hp-passkeys", JSON.stringify(meta));
+    document.getElementById("settingsCustody").open = true;
+    renderPasskeyState();
+    const list = () => document.getElementById("passkeyList");
+    const cards = () => [...list().querySelectorAll(".connectedCard")];
+    const before = list().innerText;
+    const extraCard = () => cards().find(c =>
+      /HF|MacBook/.test(c.innerText));
+    // Rename the extra passkey inline.
+    [...extraCard().querySelectorAll("button")]
+      .find(b => b.textContent === "Rename").click();
+    const input = extraCard().querySelector("input");
+    input.value = "MacBook";
+    [...extraCard().querySelectorAll("button")]
+      .find(b => b.textContent === "Save name").click();
+    await new Promise(r => setTimeout(r, 300));
+    const afterRename = list().innerText;
+    const renameNote = document.getElementById("passkeyNote")
+      .textContent;
+    // Current passkey removal is blocked with a plain next step.
+    const currentCard = cards().find(c =>
+      /Opens your backup/.test(c.innerText));
+    [...currentCard.querySelectorAll("button")]
+      .find(b => b.textContent === "Remove").click();
+    const blockedNote = document.getElementById("passkeyNote")
+      .textContent;
+    const stillThere = cards().length;
+    // Remove the renamed extra passkey with confirm.
+    [...extraCard().querySelectorAll("button")]
+      .find(b => b.textContent === "Remove").click();
+    const confirmText = extraCard().innerText;
+    [...extraCard().querySelectorAll("button")]
+      .find(b => b.textContent === "Confirm remove").click();
+    const afterRemove = list().innerText;
+    const removeNote = document.getElementById("passkeyNote")
+      .textContent;
+    return { before, afterRename, renameNote, blockedNote,
+      stillThere, confirmText, afterRemove, removeNote,
+      addText: document.getElementById("reseal").textContent,
+      summary: document.querySelector(
+        "#settingsCustody > summary").textContent };
+  });
+  check("passkeys plain list synced added last used",
+    passkeyUi.summary === "Passkeys and recovery" &&
+    /HF/.test(passkeyUi.before) &&
+    /Synced passkey/.test(passkeyUi.before) &&
+    /Added /.test(passkeyUi.before) &&
+    /Last used never here yet/.test(passkeyUi.before) &&
+    /Opens your backup/.test(passkeyUi.before) &&
+    /On this device only/.test(passkeyUi.before) &&
+    passkeyUi.addText === "Add a passkey",
+    JSON.stringify(passkeyUi));
+  check("passkey rename inline, provider rename not promised",
+    /MacBook/.test(passkeyUi.afterRename) &&
+    /saved here/.test(passkeyUi.renameNote) &&
+    /cannot rename it there|only changes how Hyperpass/.test(
+      passkeyUi.renameNote),
+    JSON.stringify(passkeyUi));
+  check("passkey remove confirm, current blocked plainly",
+    /Add another passkey first/.test(passkeyUi.blockedNote) &&
+    passkeyUi.stillThere >= 2 &&
+    /stays in your provider/.test(passkeyUi.confirmText) &&
+    /cannot delete it there/.test(passkeyUi.confirmText) &&
+    !/MacBook/.test(passkeyUi.afterRemove) &&
+    /still in your provider/.test(passkeyUi.removeNote),
+    JSON.stringify(passkeyUi));
+  await pP.screenshot({ path: path.join(shotDirP,
+    "hyperpass-passkeys.png") });
   // Settings Backup is its own section with one primary action.
   const backupIdle = await pP.evaluate(() => {
     document.getElementById("settingsBackupDetails").open = true;

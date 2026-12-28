@@ -176,6 +176,13 @@ button.avatarEdit:focus-visible{outline:2px solid var(--hp-bg);outline-offset:2p
 .connectedHistoryRow{display:flex;align-items:center;gap:8px;
  padding:7px 0;border-top:1px solid var(--hp-border)}
 .connectedHistoryRow span{flex:1}
+.passkeyActions{display:flex;gap:8px;margin-top:10px}
+.passkeyActions button{width:auto;margin:0;padding:7px 14px;font-size:13px}
+.passkeyActions button.destructive{color:var(--hp-danger)}
+.passkeyRename{display:flex;gap:8px;margin-top:10px}
+.passkeyRename input{flex:1;min-width:0;margin:0}
+.passkeyRename button{width:auto;margin:0;padding:7px 14px;font-size:13px}
+.passkeyConfirm{margin-top:10px;font-size:14px;line-height:1.45}
 .connectedHistoryRow button{width:auto;margin:0;padding:5px 9px;
  font-size:12px}
 .settingsSection>details>summary{cursor:pointer;padding:2px 0}
@@ -583,8 +590,11 @@ no server record, anyone can re-check it.</p>
 <h3 class="connectedGroup">Devices &amp; sessions</h3>
 <div id="signerList">Loading devices and sessions…</div>
 </details></div>
-<div class="settingsSection"><details id="settingsCustody"><summary>Passkey and recovery</summary>
+<div class="settingsSection"><details id="settingsCustody"><summary>Passkeys and recovery</summary>
+<h3 class="connectedGroup">Passkeys</h3>
 <p id="passkeyState" aria-live="polite"></p>
+<div id="passkeyList"></div>
+<p id="passkeyNote" aria-live="polite"></p>
 <button id="reseal" class="secondary" disabled>Create a passkey on this device</button>
 <button id="showQr" class="secondary" aria-expanded="false">Add another device</button>
 <div id="addDeviceBox" style="display:none">
@@ -653,7 +663,7 @@ The backup password is never sent to Hyperpass.</p>
 <script src="anchor.js"></script>
 <script>
 "use strict";
-const APP_VERSION = "v2026.12.27-2015";
+const APP_VERSION = "v2026.12.27-2020";
 // Capability probe, not a guess from the opener: a popup that
 // escaped the preview sandbox is fully usable and gets no banner.
 // Only a popup/frame that actually cannot use this origin's
@@ -1028,6 +1038,52 @@ function passkeyUserHandle(credentialId) {
     return bytes && bytes.length && bytes.length <= 64 ? bytes : null;
   } catch (e) { return null; }
 }
+// Local passkey inventory metadata: friendly name, added date,
+// last use, synced/device-only. This browser only; never uploaded,
+// never in the encrypted backup. A passkey Hyperpass has not seen
+// used here honestly shows dates/sync as not recorded yet instead
+// of guessing from the provider.
+const PASSKEY_META = "hp-passkeys";
+function passkeyMetaAll() {
+  try { return JSON.parse(localStorage.getItem(PASSKEY_META) || "{}"); }
+  catch (e) { return {}; }
+}
+function savePasskeyMeta(credentialId, patch) {
+  if (!credentialId) return;
+  try {
+    const all = passkeyMetaAll();
+    all[credentialId] = { ...(all[credentialId] || {}), ...patch };
+    localStorage.setItem(PASSKEY_META, JSON.stringify(all));
+  } catch (e) {}
+}
+function passkeySyncFlags(authData) {
+  if (!authData || authData.length < 33) return {};
+  const flags = authData[32];
+  return { backupEligible: !!(flags & 0x08),
+    synced: !!(flags & 0x10) };
+}
+function notePasskeyAdded(cred, label, custody, fid) {
+  try {
+    const credentialId = A.b64(new Uint8Array(cred.rawId));
+    let authData = null;
+    try {
+      const raw = cred.response && cred.response.getAuthenticatorData
+        ? cred.response.getAuthenticatorData() : null;
+      if (raw) authData = new Uint8Array(raw);
+    } catch (e) {}
+    savePasskeyMeta(credentialId, {
+      label: cleanPasskeyLabelPart(label) || null,
+      custody: custody || null, fid: fid ? String(fid) : null,
+      addedAt: Date.now(),
+      attachment: cred.authenticatorAttachment || null,
+      ...passkeySyncFlags(authData) });
+  } catch (e) {}
+}
+function notePasskeyUsed(credentialId, authData, attachment) {
+  savePasskeyMeta(credentialId, { lastUsedAt: Date.now(),
+    ...(attachment ? { attachment } : {}),
+    ...passkeySyncFlags(authData) });
+}
 // Passkey picker labels: providers show user.name on some
 // surfaces and user.displayName on others, so both carry the same
 // unique label. A known FID is always in the label (display names
@@ -1097,7 +1153,7 @@ async function signalPasskeyName() {
       PublicKeyCredential.signalCurrentUserDetails;
     if (typeof signal !== "function") return;
     const profile = cachedProfile(session.fid) || {};
-    const label = passkeyLabel(session.fid,
+    const fallbackLabel = passkeyLabel(session.fid,
       profile.display || profile.username || "");
     // Rename every known credential for this account whose user
     // handle this browser captured, not just the active record:
@@ -1106,6 +1162,10 @@ async function signalPasskeyName() {
     for (const credentialId of knownCredentialIds(session.custody)) {
       const userId = passkeyUserHandle(credentialId);
       if (!userId) continue;
+      const metaEntry = passkeyMetaAll()[credentialId] || {};
+      const custom = metaEntry.renamed ? metaEntry.label : null;
+      const label = custom
+        ? passkeyLabel(session.fid, custom) : fallbackLabel;
       const key = credentialId + "|" + label;
       if (passkeyNameSignaled.has(key)) continue;
       passkeyNameSignaled.add(key);
@@ -3772,7 +3832,8 @@ function renderAccessState() {
   if ($("settingsSaveBackup"))
     $("settingsSaveBackup").style.display = guest ? "none" : "";
   if (guest) {
-    for (const id of ["showQr", "addDeviceBox", "reseal", "recoveryCheckBox",
+    for (const id of ["showQr", "addDeviceBox", "reseal", "passkeyList",
+        "passkeyNote", "recoveryCheckBox",
         "settingsRecoveryAdvanced", "exportKeys"])
       if ($(id)) $(id).style.display = "none";
     $("settingsBackupIntro").textContent =
@@ -3846,17 +3907,223 @@ function hasPasskeyForSession() {
   const known = knownAccounts().find(a => a.custody === session.custody);
   return !!(known && known.credentialId);
 }
+let passkeyRenamingId = null, passkeyRemovingId = null;
+let passkeyNoteText = "";
+function passkeyDateText(ms) {
+  return ms ? new Date(ms).toLocaleDateString(undefined,
+    { month: "short", day: "numeric", year: "numeric" }) : null;
+}
+async function signalPasskeyRename(credentialId, label) {
+  // Hint only, where supported: the provider may ignore it, so
+  // copy never promises the name changed outside Hyperpass.
+  try {
+    const signal = window.PublicKeyCredential &&
+      PublicKeyCredential.signalCurrentUserDetails;
+    const userId = passkeyUserHandle(credentialId);
+    if (typeof signal !== "function" || !userId || !session)
+      return false;
+    const shown = passkeyLabel(session.fid, label);
+    await Promise.race([
+      signal.call(PublicKeyCredential, { rpId: location.hostname,
+        userId, name: shown, displayName: shown }),
+      new Promise(resolve => setTimeout(resolve, 1500))]);
+    return true;
+  } catch (e) { return false; }
+}
+function forgetPasskeyHere(credentialId) {
+  // Local forget only. The passkey itself stays in the provider;
+  // removal signals stay parked (no complete inventory), so
+  // Hyperpass never asks the provider to delete or hide it.
+  try {
+    const all = passkeyMetaAll(); delete all[credentialId];
+    localStorage.setItem(PASSKEY_META, JSON.stringify(all));
+    const handles = JSON.parse(
+      localStorage.getItem(PASSKEY_USER_HANDLES) || "{}");
+    delete handles[credentialId];
+    localStorage.setItem(PASSKEY_USER_HANDLES,
+      JSON.stringify(handles));
+    const accounts = knownAccounts().map(a =>
+      a.credentialId === credentialId
+        ? { ...a, credentialId: null } : a);
+    localStorage.setItem("hp-accounts", JSON.stringify(accounts));
+    const dir = directoryCache();
+    if (dir && Array.isArray(dir.entries)) {
+      dir.entries = dir.entries.map(a =>
+        a.credentialId === credentialId
+          ? { ...a, credentialId: null } : a);
+      localStorage.setItem("hp-directory-cache",
+        JSON.stringify(dir));
+    }
+  } catch (e) {}
+}
+function renderPasskeyList() {
+  const box = $("passkeyList");
+  if (!box) return;
+  box.innerHTML = "";
+  const noteEl = $("passkeyNote");
+  if (noteEl) noteEl.textContent = passkeyNoteText;
+  if (!session || isGuestSession()) return;
+  const rec = load();
+  const currentId = rec && rec.custody === session.custody
+    ? rec.credentialId : null;
+  const meta = passkeyMetaAll();
+  const ids = knownCredentialIds(session.custody);
+  for (const id of Object.keys(meta))
+    if (meta[id] && meta[id].custody === session.custody &&
+        !ids.includes(id)) ids.push(id);
+  ids.sort((a, b) => Number(b === currentId) -
+    Number(a === currentId));
+  for (const credentialId of ids) {
+    const m = meta[credentialId] || {};
+    const isCurrent = credentialId === currentId;
+    const profile = cachedProfile(session.fid) || {};
+    const name = (m.label || profile.display ||
+      profile.username || "Passkey for this account")
+      .replace(/ · FID \d+$/, "");
+    const card = document.createElement("div");
+    card.className = "connectedCard";
+    const head = document.createElement("div");
+    head.className = "connectedHead";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "connectedTitle";
+    titleWrap.textContent = name;
+    const sync = m.synced === true
+      ? "Synced passkey"
+      : m.backupEligible && m.synced === false
+      ? "Not synced yet"
+      : m.synced === false ? "On this device only"
+      : "Synced or device-only: not known yet";
+    const where = m.attachment === "platform"
+      ? "This device" : m.attachment === "cross-platform"
+      ? "Security key or another device" : null;
+    const type = document.createElement("div");
+    type.className = "connectedType";
+    type.textContent = [sync, where].filter(Boolean).join(" · ");
+    titleWrap.appendChild(type);
+    head.appendChild(titleWrap);
+    if (isCurrent) {
+      const badge = document.createElement("span");
+      badge.className = "connectedStatus active";
+      badge.textContent = "Opens your backup";
+      head.appendChild(badge);
+    }
+    card.appendChild(head);
+    const addedAt = m.addedAt || (isCurrent && rec.created
+      ? Date.parse(rec.created) : null);
+    const metaLine = document.createElement("p");
+    metaLine.className = "connectedMeta";
+    metaLine.textContent =
+      "Added " + (passkeyDateText(addedAt) ||
+        "date not recorded") +
+      " · Last used " + (passkeyDateText(m.lastUsedAt) ||
+        (addedAt ? "never here yet" : "not recorded yet"));
+    card.appendChild(metaLine);
+    if (passkeyRenamingId === credentialId) {
+      const row = document.createElement("div");
+      row.className = "passkeyRename";
+      const input = document.createElement("input");
+      input.value = name; input.maxLength = 64;
+      input.setAttribute("aria-label", "Passkey name");
+      const saveBtn = document.createElement("button");
+      saveBtn.textContent = "Save name";
+      saveBtn.onclick = async () => {
+        const label = cleanPasskeyLabelPart(input.value)
+          .slice(0, 64);
+        if (!label) return;
+        savePasskeyMeta(credentialId, { label, renamed: true,
+          custody: session.custody,
+          fid: session.fid ? String(session.fid) : null });
+        passkeyRenamingId = null;
+        const hinted = await signalPasskeyRename(
+          credentialId, label);
+        passkeyNoteText = hinted
+          ? "Name saved here. Your passkey provider may still " +
+            "show the old name — Hyperpass cannot rename it there."
+          : "Name saved here. It only changes how Hyperpass " +
+            "shows this passkey.";
+        renderPasskeyState();
+      };
+      const cancelBtn = document.createElement("button");
+      cancelBtn.className = "secondary";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.onclick = () => {
+        passkeyRenamingId = null; renderPasskeyState(); };
+      row.append(input, saveBtn, cancelBtn);
+      card.appendChild(row);
+      setTimeout(() => input.focus({ preventScroll: true }), 50);
+    } else if (passkeyRemovingId === credentialId) {
+      const confirm = document.createElement("div");
+      confirm.className = "passkeyConfirm";
+      const text = document.createElement("p");
+      text.textContent = "Remove “" + name + "” from " +
+        "Hyperpass on this device? The passkey itself stays " +
+        "in your provider (for example iCloud Keychain or " +
+        "Google Password Manager) — Hyperpass cannot delete " +
+        "it there. Your other passkeys and recovery code " +
+        "still work.";
+      const actions = document.createElement("div");
+      actions.className = "passkeyActions";
+      const yes = document.createElement("button");
+      yes.className = "secondary destructive";
+      yes.textContent = "Confirm remove";
+      yes.onclick = () => {
+        forgetPasskeyHere(credentialId);
+        passkeyRemovingId = null;
+        passkeyNoteText = "Removed from Hyperpass on this " +
+          "device. The passkey itself is still in your provider.";
+        renderPasskeyState();
+      };
+      const keep = document.createElement("button");
+      keep.className = "secondary";
+      keep.textContent = "Keep it";
+      keep.onclick = () => {
+        passkeyRemovingId = null; renderPasskeyState(); };
+      actions.append(yes, keep);
+      confirm.append(text, actions);
+      card.appendChild(confirm);
+    } else {
+      const actions = document.createElement("div");
+      actions.className = "passkeyActions";
+      const rename = document.createElement("button");
+      rename.className = "secondary";
+      rename.textContent = "Rename";
+      rename.onclick = () => {
+        passkeyRenamingId = credentialId;
+        passkeyRemovingId = null; passkeyNoteText = "";
+        renderPasskeyState(); };
+      const remove = document.createElement("button");
+      remove.className = "secondary destructive";
+      remove.textContent = "Remove";
+      remove.onclick = () => {
+        if (isCurrent) {
+          passkeyNoteText = "This is the passkey that opens " +
+            "your backup here. Add another passkey first, " +
+            "then remove this one.";
+          renderPasskeyState(); return;
+        }
+        passkeyRemovingId = credentialId;
+        passkeyRenamingId = null; passkeyNoteText = "";
+        renderPasskeyState(); };
+      actions.append(rename, remove);
+      card.appendChild(actions);
+    }
+    box.appendChild(card);
+  }
+}
 function renderPasskeyState() {
   const has = hasPasskeyForSession();
   const note = $("passkeyState"), btn = $("reseal");
-  if (note) note.textContent = has
-    ? "Passkey ready for this account. You do not need to create another one."
-    : "No passkey is saved for this account on this device yet.";
+  if (note && !(session && isGuestSession()))
+    note.textContent = has
+      ? "Passkeys for this account. The one marked “Opens " +
+        "your backup” is the one Hyperpass uses here."
+      : "No passkey is saved for this account on this device yet.";
   if (btn) {
-    btn.textContent = has ? "Add another passkey"
+    btn.textContent = has ? "Add a passkey"
       : "Create a passkey on this device";
     btn.disabled = !session;
   }
+  renderPasskeyList();
   const pairBtn = $("pairPasskey"), pairContinue = $("pairContinue");
   const pairFull = $("pairFullAccessBtn"), pairSkip = $("pairSkipPasskey");
   if (pairBtn && session && isGuestSession()) {
@@ -4270,6 +4537,8 @@ async function prfOutput(credentialId) {
   const assertedCredentialId = A.b64(new Uint8Array(cred.rawId));
   rememberPasskeyUserHandle(assertedCredentialId,
     cred.response && cred.response.userHandle);
+  notePasskeyUsed(assertedCredentialId, authData,
+    cred.authenticatorAttachment);
   return { credentialId: assertedCredentialId,
            prf: out ? new Uint8Array(out) : null };
 }
@@ -4559,6 +4828,7 @@ $("create").onclick = async () => {
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     rememberPasskeyUserHandle(credentialId, passkeyUserId);
+    notePasskeyAdded(cred, null, null, null);
     const ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
     const prfEnabled = !!(ext.prf && ext.prf.enabled);
     log("passkey created, PRF enabled: " + prfEnabled + ", asking for PRF output...");
@@ -5433,6 +5703,8 @@ $("seedImportConfirm").onclick = async () => {
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     rememberPasskeyUserHandle(credentialId, passkeyUserId);
+    notePasskeyAdded(cred, importLabel, pending.custody,
+      pending.fid);
     const credExt = cred.getClientExtensionResults
       ? cred.getClientExtensionResults() : {};
     let { prf } = await prfOutput(credentialId);
@@ -6099,6 +6371,8 @@ $("reseal").onclick = async () => {
       extensions: { prf: { eval: { first: PRF_SALT } } } } });
     const credentialId = A.b64(new Uint8Array(cred.rawId));
     rememberPasskeyUserHandle(credentialId, passkeyUserId);
+    notePasskeyAdded(cred, resealLabel, session.custody,
+      session.fid);
     const { prf } = await prfOutput(credentialId);
     if (!prf) {
       log("no passkey seal; encrypted backup unchanged, recovery code still works");
