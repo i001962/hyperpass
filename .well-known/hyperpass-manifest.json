@@ -1,12 +1,12 @@
 {
   "format": 2,
   "alg": "Ed25519",
-  "version": "v2026.12.28-1208",
-  "issued": "2026-12-28T20:08:12.092Z",
+  "version": "v2026.12.28-1258",
+  "issued": "2026-12-28T20:58:18.315Z",
   "files": {
-    "auth.html": "sha256:ec6c7877a44091da0d7d138ff0e0b680155f3182ec18ffa6d16e51e26444e15d",
+    "auth.html": "sha256:3d079fd17fadcd3a7124f29a01b37138e6f9ccc9d383833f2ab0f47886c740ec",
     "confirm-export.html": "sha256:93a41629b02d95cd2396ddf7775734b71f55db2d4496f902bbaaf087b45e7bd8",
-    "hyperpass.js": "sha256:97ae3fa19ef37b51a430791beac8155f2cfbcd94d5e015214bce7f10ef4d8a9f",
+    "hyperpass.js": "sha256:c24e9bca03083ee6d5953c6b4a1292c24995f43334fb8e68cafc3115f638d89a",
     "auth-crypto.js": "sha256:d9943feb35ad9888d5b773ca6e5beaeda4274069d93777aa8b28e17c02059dea",
     "account-backup.js": "sha256:533e8b847a0496e5b7270ec72b1bb42c118fff54ded77c63c6139ac600140edf",
     "hypersnap.js": "sha256:1d7e06dc90b0fb305746a03bab4959033c064a8b7316a17cbedd276baee8f881",
@@ -16,7 +16,7 @@
     "anchor.js": "sha256:62a760238d75812149f9ce0deb139b9c81596fb1f7aedea6808c706b404d2914",
     "qrcode.min.js": "sha256:bb2365e4902f4f84852cf4025e6f6a60325a682aeafa43fb63b7fc8f098d1ef2",
     "bip39.js": "sha256:379701453ca6a72c21236907cc0177b508361182b3e4c83b12f9091228946c19",
-    "byo-wallet.js": "sha256:4d90f9588ddcec402e276454f9df7dff85dbe8919185043bd590ff9220e4c35f",
+    "byo-wallet.js": "sha256:22d85b7cea096d369ddd21b94e0bb823014ed0f8d57ee7d987515f1a109d6c8f",
     "hyperpass-recovery.download": "sha256:61937901bd8ebdfa46a14011d0673bd9c190e8cbccb28c88c1539c194cd223c9"
   }
 }

@@ -548,7 +548,11 @@
   // SignedKeyRequest, submit, verify on node. Pending intent is
   // persisted (sessionStorage) so a mobile wallet round-trip that
   // reloads the page resumes instead of minting a second signer.
-  async function grant(opts, cfg, ui) {
+  async function grant(opts, cfg, ui, ephemeral = false) {
+    let transient;
+    const persist = (app, value) => {
+      if (!ephemeral) writePending(app, value);
+    };
     const app = opts.app, node = makeNode(cfg);
     const scopes = opts.scopes && opts.scopes.length
       ? opts.scopes : DEFAULT_SCOPES;
@@ -563,7 +567,7 @@
         oldPending.signerPub);
       writePending(app, null);
     }
-    let pending = readPending(app);
+    let pending = ephemeral ? null : readPending(app);
     if (!pending || pending.app !== app ||
         JSON.stringify(pending.scopes) !== JSON.stringify(scopes) ||
         Date.now() - pending.at > 30 * 60 * 1000) {
@@ -574,12 +578,13 @@
         signerPub: hex(pair.pub), fid: null, custody: null,
         nonce: null, deadline: null, kaSig: null, skrSig: null,
         message: null, tdVersion: 2 };
-      await saveSigner({ app, fid: "pending",
+      if (ephemeral) transient = { privateKey: pair.privateKey, pub: pending.signerPub };
+      else await saveSigner({ app, fid: "pending",
         privateKey: pair.privateKey, pub: pending.signerPub,
         scopes, exp: 0, createdAt: Date.now() });
-      writePending(app, pending);
+      persist(app, pending);
     }
-    const signerRec = await loadSigner(app, "pending", pending.signerPub) ||
+    const signerRec = transient || await loadSigner(app, "pending", pending.signerPub) ||
       await loadSigner(app, pending.fid, pending.signerPub);
     if (!signerRec || !signerRec.privateKey)
       throw new Error("The signer key for this attempt is gone. " +
@@ -591,7 +596,7 @@
       ui.status("Checking your permission on the network…");
       const hit = await verifyLanded(node, pending.fid, pending.signerPub,
         scopeNums, ui.status);
-      return finishGrant(opts, cfg, pending, signerRec, hit);
+      return ephemeral ? signerRec : finishGrant(opts, cfg, pending, signerRec, hit);
     }
     // Pending bytes signed before tdVersion 2 used typed data with
     // no EIP712Domain type; MetaMask signed an empty-domain digest.
@@ -599,7 +604,7 @@
     if (pending.message && pending.tdVersion !== 2) {
       pending.step = "sign"; pending.message = null;
       pending.kaSig = pending.skrSig = null;
-      writePending(app, pending);
+      persist(app, pending);
     }
     if (pending.step === "submit" && pending.message && pending.fid) {
       ui.status("Sending your permission…");
@@ -609,14 +614,14 @@
         if (!/rate_limit/i.test(String(e.message || e))) {
           pending.step = "sign"; pending.message = null;
           pending.kaSig = pending.skrSig = null;
-          writePending(app, pending);
+          persist(app, pending);
         }
         throw plainError(e, "The network rejected the permission.");
       }
-      pending.step = "verify"; writePending(app, pending);
+      pending.step = "verify"; persist(app, pending);
       const hit = await verifyLanded(node, pending.fid, pending.signerPub,
         scopeNums, ui.status);
-      return finishGrant(opts, cfg, pending, signerRec, hit);
+      return ephemeral ? signerRec : finishGrant(opts, cfg, pending, signerRec, hit);
     }
 
     const wallet = await ui.pickWallet(pending);
@@ -637,7 +642,7 @@
       throw new Error("Your wallet did not share an account.");
     pending.wallet = { kind: wallet.kind, name: wallet.name,
       rdns: wallet.rdns || null };
-    writePending(app, pending);
+    persist(app, pending);
 
     // Account select before any signing prompt. With several
     // accounts shared, look each up and let the user pick the ID;
@@ -689,7 +694,7 @@
     const custody = chosen.address;
     const found = chosen.found || {};
     pending.custody = custody;
-    writePending(app, pending);
+    persist(app, pending);
     if (!found.fid && found.associatedFid)
       throw new Error("This wallet (" + shortAddr(custody) + ") is " +
         (found.relation === "verified" ? "a verified address" :
@@ -709,9 +714,9 @@
         "this wallet just became the custody wallet, wait a minute " +
         "and retry in case the node has not caught up.");
     pending.fid = found.fid;
-    writePending(app, pending);
+    persist(app, pending);
 
-    const existingState = await existingSignerState(app, found.fid,
+    const existingState = ephemeral ? {} : await existingSignerState(app, found.fid,
       custody, scopes, cfg);
     // forceSwitch means "let me choose the account", never "mint a
     // new signer". A chosen account with a live covering guest
@@ -723,17 +728,17 @@
       writePending(app, null);
       return existingState.covering;
     }
-    const consent = await ui.consent({ ...pending, scopes, ttl,
+    const consent = await ui.consent({ ephemeral, ...pending, scopes, ttl,
       appName: opts.appName || app, legacy: found.legacy,
       displayName: found.displayName, username: found.username,
       existingScopes: existingState.existingScopes,
-      reason: consentReason(app, found.fid, existingState,
+      reason: ephemeral ? null : consentReason(app, found.fid, existingState,
         opts.appName || app) });
     if (!consent) throw new Error("cancelled");
     ui.check();
     if (consent.days) {
       pending.ttl = consent.days * 86400;
-      writePending(app, pending);
+      persist(app, pending);
     }
 
     // Fresh nonce from the node: replayed or stale signatures fail
@@ -743,7 +748,7 @@
       const already = signers.find(x =>
         x.key === pending.signerPub.toLowerCase());
       if (already && scopeNums.every(s => already.scopes.includes(s)))
-        return finishGrant(opts, cfg, pending, signerRec, already);
+        return ephemeral ? signerRec : finishGrant(opts, cfg, pending, signerRec, already);
       if (already)
         throw new Error("This signer key is already registered with " +
           "different permissions. Close this and start again.");
@@ -756,7 +761,7 @@
       pending.nonce = Math.max(Math.floor(Date.now() / 1000),
         currentUserNonce + 1, (pending.lastSignedNonce || 0) + 1);
       pending.deadline = H().nowFc() + 86400;
-      writePending(app, pending);
+      persist(app, pending);
       const td = H().keyAddTypedData({ fid: pending.fid, signerPub,
         scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
         deadline: pending.deadline });
@@ -764,13 +769,15 @@
         ui.status("Approve in your wallet (1 of 2): add this app's " +
           "permission…");
         pending.lastSignedNonce = pending.nonce;
-        writePending(app, pending);
+        persist(app, pending);
         pending.kaSig = await signTyped(provider, custody, td.keyAdd);
         ui.status("Approve in your wallet (2 of 2): confirm the " +
           "permission request…");
+        ui.check();
         pending.skrSig = await signTyped(provider, custody,
           td.signedKeyRequest);
       } catch (e) { throw plainError(e, "Wallet signing failed."); }
+      ui.check();
       const built = await H().buildKeyAddExternal({ custody,
         signerKey: signerRec.privateKey, signerPub, fid: pending.fid,
         scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
@@ -783,7 +790,7 @@
         custody: shortAddr(custody), signerPub: pending.signerPub,
         scopes: scopeNums, ttl: pending.ttl, nonce: pending.nonce,
         deadline: pending.deadline });
-      writePending(app, pending);
+      persist(app, pending);
       ui.status("Sending your permission…");
       try {
         await submitWithRateWait(node, built.message, ui.status);
@@ -792,21 +799,21 @@
             .test(String(e.message || e))) {
           pending.step = "sign"; pending.message = null;
           pending.kaSig = pending.skrSig = null;
-          writePending(app, pending);
+          persist(app, pending);
           continue;
         }
         // Rejected bytes must not resume on retry; re-sign fresh
         // with the same signer (it was never claimed).
         pending.step = "sign"; pending.message = null;
         pending.kaSig = pending.skrSig = null;
-        writePending(app, pending);
+        persist(app, pending);
         throw plainError(e, "The network rejected the permission.");
       }
-      pending.step = "verify"; writePending(app, pending);
+      pending.step = "verify"; persist(app, pending);
       ui.status("Waiting for the network to confirm…");
       const hit = await verifyLanded(node, pending.fid, pending.signerPub,
         scopeNums, ui.status);
-      return finishGrant(opts, cfg, pending, signerRec, hit);
+      return ephemeral ? signerRec : finishGrant(opts, cfg, pending, signerRec, hit);
     }
     throw new Error("Could not add the permission. Try again.");
   }
@@ -1099,6 +1106,17 @@
       },
       consent(p) {
         return new Promise(resolve => {
+          if (p.ephemeral) {
+            sh.render(head("Edit public profile", "FID " + p.fid + " · " + shortAddr(p.custody)) +
+              "<p>Approve a separate profile-only key for this save on " +
+              escHtml(location.host) + ". The network records a one-day permission. " +
+              "Hyperpass keeps the key in memory for this save only. Your posting permission stays unchanged.</p>" +
+              btn("hp-byo-allow", "Approve with wallet", true) +
+              btn("hp-byo-cancel", "Cancel", false));
+            sh.on("#hp-byo-allow", "click", () => resolve({ days: 1 }));
+            sh.on("#hp-byo-cancel", "click", () => resolve(false));
+            return;
+          }
           let days = [1, 7, 30].includes(Math.round(p.ttl / 86400))
             ? Math.round(p.ttl / 86400) : 30;
           const already = new Set(p.existingScopes || []);
@@ -1387,7 +1405,50 @@
     return { ...out, hash: hex(built.hash), fid: sess.fid };
   }
 
-  window.HyperpassBYO = { connectWallet, revokeWalletSigner,
+  // The key for one edit never enters the app signer store or pending queue.
+  async function saveWalletProfile(opts, cfg, changes, progress) {
+    const app = opts.app, active = readSession(app);
+    const types = { display: 2, pfp: 1, bio: 3, url: 5 };
+    if (!active || !active.custody || String(active.fid) !== String(opts.fid))
+      throw new Error("Reconnect the same wallet account before editing.");
+    const checkActive = () => {
+      const now = readSession(app);
+      if (!now || now.signerPub !== active.signerPub ||
+          String(now.fid) !== String(active.fid) || now.custody !== active.custody ||
+          !opts.current()) throw new Error("Account changed. Reopen your profile.");
+    };
+    const request = { app, appName: "Edit public profile", forceRenew: true,
+      expectedCustody: active.custody, expectedFid: active.fid,
+      scopes: ["profile.update"], durationDays: 1, walletConnect: opts.walletConnect };
+    const ui = makeUi(request, cfg);
+    const node = makeNode(cfg);
+    try {
+      const signer = await grant(request, cfg, ui, true);
+      ui.check();
+      ui.close();
+      for (const [field, value] of changes) {
+        if (!Object.hasOwn(types, field)) throw new Error("Unsupported profile field.");
+        checkActive();
+        const built = await H().buildUserData({ network: node.network,
+          signerSeed: signer.privateKey, signerPub: unhex(signer.pub),
+          fid: active.fid, userDataType: types[field], value });
+        await submitWithRateWait({ submit(message) {
+          checkActive();
+          return node.submit(message);
+        } }, built.message, msg => progress(msg));
+        progress("Saved " + field + "…", field, value);
+      }
+      checkActive();
+      const profile = { ...active.profile, ...Object.fromEntries(changes) };
+      const updated = { ...active, profile, name: profile.display,
+        displayName: profile.display, pfp: profile.pfp || null };
+      writeSession(app, updated);
+      rememberWallet(updated);
+      return updated;
+    } finally { ui.close(); }
+  }
+
+  window.HyperpassBYO = { saveWalletProfile, connectWallet, revokeWalletSigner,
     renewWalletSigner, walletRequest,
     walletSession: app => readSession(app || location.hostname),
     rememberedWalletAccounts: app =>

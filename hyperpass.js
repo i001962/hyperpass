@@ -11,7 +11,7 @@
   // Deployment preflight checks the fetched page. Browser navigation is
   // a separate request and still requires a trusted signer origin.
   // A signed manifest supplements the SDK pin. It cannot replace it.
-  let authHash = "ec6c7877a44091da0d7d138ff0e0b680155f3182ec18ffa6d16e51e26444e15d";
+  let authHash = "3d079fd17fadcd3a7124f29a01b37138e6f9ccc9d383833f2ab0f47886c740ec";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -902,6 +902,161 @@
   // account panel instead showed whichever passkey account that
   // origin remembered (Publisher Demo-1) while comments signed as
   // the wallet (KMac FID 4163). One active identity, one Settings.
+  let avatarUpload = null;
+  function publicLink(value) {
+    if (!value || typeof value !== "string" || value.length > 256) return false;
+    try {
+      const u = new URL(value);
+      return u.protocol === "https:" && !u.username && !u.password;
+    } catch { return false; }
+  }
+  function profilePanel(title, markup) {
+    const root = document.createElement("div");
+    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#0008;display:grid;place-items:center;padding:12px;color-scheme:light dark";
+    const box = document.createElement("section");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-label", title);
+    box.style.cssText = "background:Canvas;color:CanvasText;padding:22px;border-radius:20px;width:min(400px,100%);max-height:90vh;overflow:auto;box-sizing:border-box;font:16px/1.45 system-ui";
+    box.innerHTML = markup;
+    for (const el of box.querySelectorAll("input,button"))
+      el.style.cssText = "display:block;box-sizing:border-box;width:100%;font:inherit;padding:9px;margin:4px 0 12px;border:1px solid #8888;border-radius:10px";
+    root.append(box);
+    document.body.append(root);
+    return root;
+  }
+
+  // Share only pixels rendered to a fresh canvas after explicit confirmation.
+  function chooseAvatar() {
+    const upload = avatarUpload;
+    return new Promise(resolve => {
+      const panel = profilePanel("Choose photo", `
+        <strong>Choose a public photo</strong>
+        <input type="file" aria-label="Photo" accept="image/jpeg,image/png,image/webp">
+        <canvas hidden width="512" height="512" style="width:100%;border-radius:50%"></canvas>
+        <label hidden>Zoom<input type="range" min="1" max="3" step=".05" value="1"></label>
+        <p role="status">Your app’s image host will receive the cropped photo when you upload. Saving your profile is a separate step.</p>
+        <button disabled>Upload photo</button><button>Cancel</button>`);
+      const [file, zoom] = panel.querySelectorAll("input");
+      const [send, cancel] = panel.querySelectorAll("button");
+      const canvas = panel.querySelector("canvas"), note = panel.querySelector("p");
+      let image;
+      const close = url => { image?.close(); panel.remove(); resolve(url); };
+      cancel.onclick = () => close(null);
+      const draw = () => {
+        const ctx = canvas.getContext("2d");
+        const size = Math.min(image.width, image.height) / Number(zoom.value);
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.drawImage(image, (image.width-size)/2, (image.height-size)/2,
+          size, size, 0, 0, 512, 512);
+      };
+      zoom.oninput = draw;
+      file.onchange = async () => {
+        send.disabled = true;
+        file.disabled = true;
+        try {
+          const f = file.files[0];
+          if (!f || !["image/png","image/jpeg","image/webp"].includes(f.type) ||
+              f.size > 10 * 1024 * 1024) throw Error("Choose a PNG, JPEG or WebP up to 10 MB.");
+          const next = await createImageBitmap(f);
+          if (!panel.isConnected) return next.close();
+          image?.close();
+          image = next;
+          zoom.value = "1";
+          draw();
+          canvas.hidden = zoom.parentElement.hidden = send.disabled = false;
+          note.textContent = "Upload this crop to the app’s image host? It may stay public even if you cancel the profile edit.";
+        } catch (e) { note.textContent = e.message; }
+        finally { file.disabled = false; }
+      };
+      send.onclick = async () => {
+        send.disabled = file.disabled = zoom.disabled = true;
+        try {
+          const blob = await new Promise(done => canvas.toBlob(done, "image/jpeg", .9));
+          if (!panel.isConnected) return;
+          if (!blob) throw Error("Could not prepare photo.");
+          const url = await upload(blob);
+          if (!publicLink(url)) throw Error("Image host must return a public HTTPS URL.");
+          close(url);
+        } catch (e) {
+          note.textContent = e.message;
+          send.disabled = file.disabled = zoom.disabled = false;
+        }
+      };
+      file.focus();
+    });
+  }
+
+  async function walletProfile(opts, sess) {
+    const sdk = window.Hyperpass;
+    const current = () => {
+      const active = sdk.session(sess.app);
+      return active?.byo && String(active.fid) === String(sess.fid) &&
+        active.signerPub === sess.signerPub;
+    };
+    const panel = profilePanel("Edit profile", `
+      <strong>Edit public profile · FID </strong>
+      <p>Changes appear across Hypersnap apps.</p>
+      <form>
+        <label>Display name<input name="display" required maxlength="32"></label>
+        <label>Bio<input name="bio" maxlength="256"></label>
+        <label>Website<input name="url" type="url" maxlength="256"></label>
+        <label>Picture URL<input name="pfp" type="url" maxlength="256" placeholder="Leave empty for initials"></label>
+        <button type="button" data-photo>Choose photo</button>
+        <p role="status">Loading profile…</p>
+        <button type="submit">Save profile</button>
+        <button type="button" data-cancel>Cancel</button>
+      </form>`);
+    panel.querySelector("strong").textContent += sess.fid;
+    const form = panel.querySelector("form"), note = form.querySelector("p");
+    const photo = form.querySelector("[data-photo]"), cancel = form.querySelector("[data-cancel]");
+    const busy = flag => { for (const el of form.elements) el.disabled = flag; };
+    busy(true);
+    cancel.disabled = false;
+    cancel.onclick = () => panel.remove();
+    photo.style.display = avatarUpload ? "block" : "none";
+    photo.onclick = async () => {
+      const link = await chooseAvatar();
+      if (link) form.elements.pfp.value = link;
+    };
+    const fields = ["display", "bio", "url", "pfp"];
+    const saved = {};
+    try {
+      const profile = await sdk.profile({ app: sess.app });
+      if (!current()) throw Error("Account changed. Reopen your profile.");
+      for (const key of fields)
+        form.elements[key].value = saved[key] = profile[key === "display" ? "displayName" : key] || "";
+      busy(false);
+      note.textContent = "Saving requires approval from your custody wallet.";
+      form.elements.display.focus();
+    } catch (e) { note.textContent = e.message; return panel; }
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const values = fields.map(k => [k, form.elements[k].value.trim()]);
+      if (!values[0][1]) { note.textContent = "Enter a display name."; return; }
+      if (values.slice(2).some(([, v]) => v && !publicLink(v))) {
+        note.textContent = "Use HTTPS links without login details."; return;
+      }
+      const changes = values.filter(([k,v]) => saved[k] !== v);
+      if (!changes.length) { panel.remove(); return; }
+      busy(true);
+      try {
+        const byo = await loadByo();
+        if (!current()) throw Error("Account changed. Reopen your profile.");
+        const updated = await byo.saveWalletProfile({ app: sess.app, fid: sess.fid,
+          walletConnect: opts.walletConnect, current }, byoCfg(), changes,
+          (msg, key, value) => {
+            note.textContent = msg;
+            if (key) saved[key] = value;
+          });
+        storeWalletIdentity(updated);
+        panel.remove();
+      } catch (err) { note.textContent = err.message; busy(false); }
+    };
+    return panel;
+  }
+
   function walletSettings(opts, sess) {
     document.querySelectorAll("#hp-wallet-settings")
       .forEach(el => el.remove());
@@ -951,7 +1106,7 @@
         "until " + esc(until) + ". This browser holds a scoped " +
         "signer only: no passkey, no encrypted backup, no custody " +
         "key.</p>" : "") +
-      "<p style=\"margin:0 0 8px;opacity:.8\">Profile, backup, " +
+      "<p style=\"margin:0 0 8px;opacity:.8\">Backup " +
         "and recovery settings need full access for this same ID. " +
         "Switch account to use a passkey instead. No passkey is " +
         "needed for this wallet guest pass.</p>" +
@@ -980,6 +1135,10 @@
         status.textContent = String(e.message || e);
         card.querySelectorAll("button").forEach(b => b.disabled = false);
       }
+    };
+    mk("hp-wallet-profile", "Edit profile").onclick = () => {
+      close();
+      window.Hyperpass.editProfile({ ...opts, app: sess.app });
     };
     mk("hp-wallet-renew", "Renew permission", true).onclick = () =>
       busy(async () => {
@@ -1225,6 +1384,8 @@
   }
   window.Hyperpass = {
     configure(opts) {
+      if (opts && "uploadAvatar" in opts)
+        avatarUpload = typeof opts.uploadAvatar === "function" ? opts.uploadAvatar : null;
       if (opts && opts.origin) origin = opts.origin.replace(/\/$/, "");
       if (opts && opts.network) network = opts.network;
       if (opts && Array.isArray(opts.hypersnapNodes) && opts.hypersnapNodes.length)
@@ -1415,6 +1576,7 @@
           if (sess.byo) {
             head.textContent += " · Guest pass";
             menu.append(head,
+              item("Edit profile", () => window.Hyperpass.editProfile({ app: opts.app, walletConnect: opts.walletConnect })),
               item("Settings", () => window.Hyperpass.settings(
                 { app: opts.app, appName: opts.appName || null,
                   scopes: opts.scopes || sess.scopes,
@@ -1451,6 +1613,7 @@
                   });
               }));
           } else menu.append(head,
+              item("Edit profile", () => window.Hyperpass.editProfile({ app: opts.app, walletConnect: opts.walletConnect })),
             item("Switch account", () => connectPrompt("switch_account")),
             item("Create my Hypersnap ID", () => connectPrompt("create_account")),
             item("Settings", () => window.Hyperpass.settings({ app: opts.app, sections: opts.sections || ui.sections })),
@@ -1554,12 +1717,17 @@
         const onMsg = e => {
           if (e.origin !== origin || !shellRef) return;
           if (e.source !== shellRef.frame.contentWindow) return;
+          if (e.data?.type === "hyperpass-photo" && avatarUpload && e.ports[0]) {
+            const port = e.ports[0];
+            chooseAvatar().then(url => { port.postMessage(url); port.close(); });
+          }
           if (e.data && e.data.type === "hyperpass-close") dismiss();
         };
         const shell = modalShell(placement, "Hyperpass", dismiss);
         shellRef = shell;
         window.__hpAccountReveal = shell.reveal;
-        shell.frame.src = origin + "/auth.html#account=1&theme=" + theme + secs;
+        shell.frame.src = origin + "/auth.html#account=1&theme=" + theme + secs +
+          (avatarUpload ? "&photo=1" : "");
         shell.overlay.onclick = e => { if (e.target === shell.overlay) dismiss(); };
         window.addEventListener("message", onMsg);
         document.body.appendChild(shell.overlay);
@@ -1582,6 +1750,23 @@
     // section; placement modal keeps it in-page. Saving updates the
     // cached session identity and fires onChange.
     //   Hyperpass.settings({ app: "my-app", placement: "modal" });
+    async profile(opts = {}) {
+      const sess = window.Hyperpass.session(opts.app);
+      const fid = opts.fid ?? sess?.fid;
+      if (!fid) throw Error("Sign in or supply a public FID.");
+      const { profile: p } = await window.Hyperpass.request({ type: "profile.read", fid });
+      const result = { fid, displayName: p.display?.trim() || null,
+        pfp: p.pfp?.trim() || null, bio: p.bio || null, url: p.url || null };
+      const missing = ["displayName", "pfp"].filter(k => !result[k]);
+      return { ...result, missing, complete: !missing.length };
+    },
+    async editProfile(opts = {}) {
+      const sess = window.Hyperpass.session(opts.app);
+      if (!sess || (opts.app && sess.app && opts.app !== sess.app))
+        throw Error("Sign in to this app before editing.");
+      if (sess.byo) return walletProfile(opts, sess);
+      return window.Hyperpass.settings({ placement: "modal", ...opts, app: sess.app });
+    },
     async settings(opts) {
       opts = opts || {};
       return window.Hyperpass.account({ ...opts, view: "profile" });
@@ -2175,7 +2360,7 @@
       if (req && req.type === "profile.read") {
         const j = await window.Hyperpass.node(
           "/v1/userDataByFid?fid=" + encodeURIComponent(req.fid));
-        const names = { USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
+        const names = { 1: "pfp", 2: "display", 3: "bio", 5: "url", 6: "username", USER_DATA_TYPE_PFP: "pfp", USER_DATA_TYPE_DISPLAY: "display",
           USER_DATA_TYPE_BIO: "bio", USER_DATA_TYPE_URL: "url",
           USER_DATA_TYPE_USERNAME: "username", USER_DATA_TYPE_LOCATION: "location",
           USER_DATA_TYPE_TWITTER: "twitter", USER_DATA_TYPE_GITHUB: "github",

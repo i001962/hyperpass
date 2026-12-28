@@ -548,6 +548,8 @@ no server record, anyone can re-check it.</p>
 <label for="settingsDisplayName">Display name</label>
 <input id="settingsDisplayName" placeholder="Display name" maxlength="32" autocomplete="off">
 <div class="row">
+<label for="settingsBio">Bio</label>
+<input id="settingsBio" maxlength="256" placeholder="Bio (optional)">
 <button id="settingsNameCancel" class="secondary">Cancel</button>
 </div>
 </div>
@@ -555,6 +557,7 @@ no server record, anyone can re-check it.</p>
 <label for="settingsPfpUrl">Profile picture URL</label>
 <input id="settingsPfpUrl" placeholder="https://example.com/picture.png" maxlength="256" autocomplete="off" inputmode="url">
 <div class="row">
+<button id="settingsPhoto" class="secondary" hidden>Choose photo</button>
 <button id="settingsPfpRemove" class="secondary">Remove picture</button>
 <button id="settingsPfpCancel" class="secondary">Cancel</button>
 </div>
@@ -4258,13 +4261,14 @@ function renderProfileSettings(profile) {
     String(profileSettingsLoaded.fid) === String(session.fid);
   if (!sameAccount || !profileSettingsDirty) {
     $("settingsDisplayName").value = profile.display || "";
+    $("settingsBio").value = profile.bio || "";
     $("settingsPfpUrl").value = profile.pfp || "";
     if (profile.url !== undefined)
       $("settingsProfileUrlInput").value = profile.url || "";
     profileSettingsDirty = false;
   }
   profileSettingsLoaded = { fid: session.fid,
-    display: profile.display || "", pfp: profile.pfp || "",
+    display: profile.display || "", pfp: profile.pfp || "", bio: profile.bio || "",
     url: profile.url !== undefined ? profile.url || ""
       : (profileSettingsLoaded && profileSettingsLoaded.url) || "" };
   updateProfilePreview();
@@ -4295,6 +4299,9 @@ async function saveProfileSettings() {
   if (urlError) return fail(urlError);
   const loaded = profileSettingsLoaded || { display: "", pfp: "", url: "" };
   const fields = [];
+  const bio = $("settingsBio").value.trim();
+  if (bio.length > 256) return fail("Bio must be 256 characters or less.");
+  if (bio !== (loaded.bio || "")) fields.push([3, bio, "bio"]);
   if (name !== loaded.display) fields.push([2, name, "display name"]);
   if (pfp !== loaded.pfp) fields.push([1, pfp, pfp ? "profile picture" : "picture removal"]);
   if (url !== (loaded.url || ""))
@@ -4355,7 +4362,7 @@ async function saveProfileSettings() {
       log("profile settings saved " + label);
       await sleep(1100);
     }
-    profileSettingsLoaded = { fid: session.fid, display: name, pfp, url };
+    profileSettingsLoaded = { fid: session.fid, display: name, pfp, url, bio };
     profileSettingsDirty = false;
     if (pfp) markProfileComplete(name, "url");
     else if (settingsInitialsChoice || profileChoice(session.fid))
@@ -4364,7 +4371,7 @@ async function saveProfileSettings() {
     settingsInitialsChoice = false;
     const cached = cachedProfile(session.fid) || {};
     rememberProfile(session.fid, { ...cached, display: name,
-      pfp: pfp || null, url: url || null });
+      pfp: pfp || null, url: url || null, bio });
     void signalPasskeyName();
     updateProfilePreview();
     note.textContent = profileDone
@@ -5127,7 +5134,7 @@ function rememberProfile(fid, profile) {
   try {
     const all = JSON.parse(localStorage.getItem("hp-profiles") || "{}");
     all[fid] = { display: profile.display || null, pfp: profile.pfp || null,
-      username: profile.username || null, url: profile.url || null };
+      username: profile.username || null, url: profile.url || null, bio: profile.bio || null };
     localStorage.setItem("hp-profiles", JSON.stringify(all));
   } catch (e) {}
 }
@@ -6704,7 +6711,7 @@ for (const id of ["displayName", "bio", "ftuePfpUrl",
                   "ftuePfpInitialsChoice", "ftuePfpUrlChoice"])
   $(id).addEventListener("input", () => {
     ftueProfileDirty = true; validateFtueProfile(); });
-for (const id of ["settingsDisplayName", "settingsPfpUrl",
+for (const id of ["settingsDisplayName", "settingsBio", "settingsPfpUrl",
                   "settingsProfileUrlInput"])
   $(id).addEventListener("input", () => {
     profileSettingsDirty = true; updateProfilePreview(); });
@@ -6774,12 +6781,28 @@ $("settingsNameBtn").onclick = () => setNameEditor(!nameEditorOpen);
 $("settingsNameCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { display: "" };
   $("settingsDisplayName").value = loaded.display || "";
+  $("settingsBio").value = loaded.bio || "";
   profileSettingsDirty = $("settingsPfpUrl").value.trim() !==
     (loaded.pfp || "");
   updateProfilePreview();
   setNameEditor(false);
   $("settingsNameBtn").focus();
 };
+if (window.parent !== window && new URLSearchParams(location.hash.slice(1)).get("photo") === "1") {
+  $("settingsPhoto").hidden = false;
+  $("settingsPhoto").onclick = () => {
+    const fid = session?.fid;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = ({ data }) => {
+      channel.port1.close();
+      if (!fid || session?.fid !== fid || !pfpEditorOpen ||
+          typeof data !== "string" || !data || validPfpUrl(data)) return;
+      $("settingsPfpUrl").value = data;
+      $("settingsPfpUrl").dispatchEvent(new Event("input"));
+    };
+    window.parent.postMessage({ type: "hyperpass-photo" }, "*", [channel.port2]);
+  };
+}
 $("settingsAvatarBtn").onclick = () => setPfpEditor(!pfpEditorOpen);
 $("settingsPfpCancel").onclick = () => {
   const loaded = profileSettingsLoaded || { pfp: "" };
@@ -6837,7 +6860,7 @@ function showPanel(id) {
       if (cached) {
         renderProfileSettings(
           { display: cached.display || "", pfp: cached.pfp || "",
-            url: cached.url || "" });
+            url: cached.url || "", bio: cached.bio || "" });
         renderXSettings(cached.twitter || "");
       }
       refreshProfile();
