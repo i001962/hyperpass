@@ -415,6 +415,14 @@ async function isolatedContext(options = {}) {
   });
   return context;
 }
+async function readyAppKeyFrame(page) {
+  const iframe = await page.waitForSelector("[data-hyperpass-overlay] iframe", { state: "attached" });
+  const frame = await iframe.contentFrame();
+  await frame.waitForURL(url => url.hash.startsWith("#app-key="), { waitUntil: "domcontentloaded" });
+  await frame.waitForFunction(() => window.Pako && window.Anchor && window.Consent &&
+    typeof showPanel === "function" && !!document.getElementById("adoptPrimary"));
+  return frame;
+}
 const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
@@ -1136,7 +1144,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
     const el = document.createElement("div"); el.id = "hp-mount";
     document.body.appendChild(el);
-    window.Hyperpass.configure({ ui: { theme: { surface: "#ffffff", fg: "#ffffff" } } });
+    window.Hyperpass.configure({ origin: location.origin, hypersnapNodes: [location.origin], ui: { theme: { surface: "#ffffff", fg: "#ffffff" } } });
     window.Hyperpass.button({ el, app: "contrast-test" });
   }, base + "/hyperpass.js");
   await p4.waitForTimeout(300);
@@ -4445,7 +4453,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameA = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameA = await readyAppKeyFrame(pA);
   await frameA.waitForFunction(() =>
     document.getElementById("stepAdopt")?.style.display === "block" &&
     /Release this app key/.test(
@@ -4490,7 +4498,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameB = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameB = await readyAppKeyFrame(pA);
   await frameB.waitForFunction(() =>
     /Save this app key/.test(
       document.getElementById("authHeadline").textContent),
@@ -4521,7 +4529,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameC = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameC = await readyAppKeyFrame(pA);
   await frameC.waitForFunction(() =>
     /Allow Example App access\?/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4634,7 +4642,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameD = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameD = await readyAppKeyFrame(pA);
   await frameD.waitForFunction(() =>
     /Set up your Thing/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4672,7 +4680,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameCold = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameCold = await readyAppKeyFrame(pA);
   await frameCold.waitForFunction(() =>
     /Set up your Main key/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4729,7 +4737,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameE = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameE = await readyAppKeyFrame(pA);
   await frameE.waitForFunction(() =>
     /Allow Example App to publish as Agent Author\?/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -5021,7 +5029,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameF = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameF = await readyAppKeyFrame(pA);
   await frameF.evaluate(async anchor => {
     const custody = "0x" + "11".repeat(20);
     const now = Math.floor(Date.now() / 1000);
@@ -5379,7 +5387,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     }, { requestId, sequence });
     await pA.waitForSelector("[data-hyperpass-overlay] iframe",
       { timeout: 15000 });
-    return pA.frames().find(f => f.url().includes("#app-key="));
+    return await readyAppKeyFrame(pA);
   };
   const seedExistingFrame = async (frame, opts) => {
     await frame.evaluate(async ({ anchor, sequence, expires,
@@ -6046,7 +6054,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pS.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameS = pS.frames().find(f => f.url().includes("#app-key="));
+  const frameS = await readyAppKeyFrame(pS);
   await frameS.waitForFunction(() =>
     document.getElementById("adoptSetupName") &&
     document.getElementById("adoptPrimary").textContent ===
