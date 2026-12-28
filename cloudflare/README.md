@@ -11,25 +11,11 @@ For the existing hosted composition use wrangler.jsonc. **Before rollout**, set 
 
 To remove publishing from an existing deployment, remove its registration and cron after moving any IPNS republishing responsibility to your own operator. Changing a Worker name creates separate storage. Export and verify account backups and app bundles before migrating. Existing passkeys remain scoped to their relying party. A new domain can require enrolling new passkeys. This configuration does not automatically copy Durable Objects or port app grants.
 
-## Hosted deployment details
+## Hosted storage
 
+BundleStore serializes encrypted bundle and directory writes. It also holds the IPNS records and index used by the optional publishing service. PairingRoom manages device passes, short-lived app handoff and invitation records, and rate-limit state. Preserve the existing class names and migrations when updating the same Worker.
 
-
-Yes, Durable Objects are the right primitive here, but only for the
-two pieces of state that need coordination:
-
-- **Bundles:** one object per credential ID. Writes are serialized by
-  the object, so signer-match and stale-version checks are atomic.
-  This is stronger than `bundles.json` plus a process lock.
-- **Pairing:** one object per pairing ID. It holds public keys and
-  the sealed payload for five minutes, deletes by alarm, and makes
-  the sealed payload single-read.
-
-Everything else is stateless Worker code. No D1, KV, or R2 is needed
-for the current feature set. Adding them now would add installer
-steps without buying capability.
-
-## The hard part: gRPC
+## Connecting to a Hypersnap node
 
 Hypersnap writes and several reads are native gRPC over cleartext
 HTTP/2 on TCP port 3383. Workers `fetch()` cannot call that directly.

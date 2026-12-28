@@ -10,10 +10,10 @@ Give people a Hypersnap identity and let them choose what apps and agents can do
 | Goal | Start here | What you control |
 | --- | --- | --- |
 | Sign in on a website | [Connect](docs/connect.md) · [Demo](https://hyperpass.castrater.xyz/sdk-demo.html) | App name, requested permissions and nodes |
-| Recover or move an account | [Backup and recovery](#keep-an-exit) | Encrypted file and separate recovery secret |
+| Recover or move an account | [Backup and recovery](#keep-an-exit) · [Offline tool](recovery/README.md) | Encrypted file and separate recovery secret |
 | Move application credentials | [App keys](docs/app-keys.md) | Which items leave the vault |
 | Authorize an agent | [Agent access](docs/agent-access.md) | Identity, destination, scope and expiry |
-| Check signed actions | [Verifier contract](docs/verifier.md) | Trust policy, revocation checks and replay storage |
+| Check signed actions | [Standalone verifier](verifier/README.md) · [Contract](docs/verifier.md) | Trust policy, revocation checks and replay storage |
 | Operate your own service | [Operator guide](docs/operate.md) · [Releases](docs/releases.md) | Domain, relay, storage and release keys |
 
 ## Connect a page
@@ -53,6 +53,21 @@ A code alone cannot reconstruct a lost file. Older files may still open with the
 The browser loads the signer from an origin you choose. That origin delivers the code handling your credentials. Encrypted server storage does not eliminate the need to trust the delivered code. Review releases, pin assets and protect the domain.
 
 The hosted relay is one operating option. Public data comes from configurable Hypersnap nodes. Application policy, content, moderation, payment decisions and storage of replay records belong to the receiving application. The protocol libraries do not require an application framework.
+
+## Take only the product you need
+
+With Node 24 and a trusted checkout, run `node scripts/package-products.mjs ./portable` from the root. The destination must be new. Append one or more product names to select a subset. No package install or provider account is needed to assemble the files.
+
+| Folder | Use | What it still needs |
+| --- | --- | --- |
+| `connect` | Browser SDK, SRI and TypeScript definitions | A trusted signer origin and Hypersnap nodes |
+| `vault` | Pako app-key library and format | Your unlock method and encrypted data |
+| `verifier` | Check delegated actions in your server | Your current grant registry and atomic replay storage |
+| `recovery` | Single-file offline account recovery | Account export and matching code or backup password |
+
+Each folder includes the license and SHA256SUMS. Check copied files with `shasum -a 256 -c SHA256SUMS` from that folder. Checksums alone cannot establish who produced a build. Verify the source before use.
+
+[Run a core relay without the hosted adapters](cloudflare/README.md) or choose individual services in the hosted entry point. The distribution script does not include a relay, application code or operator credentials.
 
 ## Contribute
 

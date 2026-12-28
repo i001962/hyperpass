@@ -7,14 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm --prefix tests test
-      - run: if test -f tests/recovery.test.mjs; then node --test tests/recovery.test.mjs; fi
       - run: npm ci --prefix cloudflare --ignore-scripts
       - run: npm --prefix cloudflare test
       - run: npm --prefix cloudflare run build
@@ -22,10 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm install --prefix tests --ignore-scripts

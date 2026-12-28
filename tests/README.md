@@ -1,6 +1,6 @@
 # Test Hyperpass
 
-From the repository root with Node 24, run `npm --prefix tests test` for release consistency, signed-manifest interoperability and Pako. This requires no install.
+From the repository root with Node 24, run `npm --prefix tests test` for release consistency, signed-manifest interoperability, Pako, recovery, product packaging, optional services and the verifier. This requires no install.
 
 For the real Chromium harness use a test-only install.
 

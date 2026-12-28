@@ -804,9 +804,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     check("Save your backup downloads one encrypted backup file",
       /^hyperpass-encrypted-backup-fid-\d+\.json$/.test(dl.suggestedFilename()),
       dl.suggestedFilename());
-    const backupPath = "/tmp/hyperpass-harness-backup.json";
-    await dl.saveAs(backupPath);
-    const wrapper = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+    const backupPath = await dl.path();
+    if (!backupPath) throw new Error("missing backup download");
+    const savedText = fs.readFileSync(backupPath, "utf8");
+    const wrapper = JSON.parse(savedText);
+    const { inspectBackup, openBackup } = await import("../recovery/backup.mjs");
+    const { createRequire } = await import("node:module");
+    const reader = createRequire(import.meta.url)("../auth-crypto.js");
+    const offlineCopy = await inspectBackup(reader, savedText);
+    const password = "lantern velvet harbor cactus";
+    const recovered = await openBackup(reader, offlineCopy, "password", password,
+      address => address);
+    check("offline reader opens a real browser export", recovered === wrapper.record.custody);
+    const rehearsal = await page.evaluate(async ({ savedText, password }) => {
+      const before = localStorage.getItem("hs-auth-v1");
+      await AccountBackup.rehearse(A, savedText, load(), password, opensRecoveryCopy);
+      return before === localStorage.getItem("hs-auth-v1");
+    }, { savedText, password });
+    check("checking a downloaded copy leaves local identity untouched", rehearsal);
     check("one file contains account recovery and saved stamp",
       wrapper.type === "hyperpass-encrypted-backup" &&
       !!wrapper.record.recoverySealed && !!wrapper.record.passphraseSealed &&
