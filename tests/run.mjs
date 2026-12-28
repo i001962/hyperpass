@@ -405,7 +405,17 @@ console.log("serving", base);
 }
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext();
+// Apply to every tab, popup, iframe and worker request in each context.
+// Later test-specific mock routes can fulfill fixtures without going online.
+async function isolatedContext(options = {}) {
+  const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+  await context.route("**/*", route => {
+    const target = new URL(route.request().url());
+    return target.origin === base ? route.continue() : route.abort("blockedbyclient");
+  });
+  return context;
+}
+const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
 // Virtual passkey authenticator with PRF.
@@ -479,7 +489,7 @@ check("FTUE two doors, passkey-help collapsed",
 // Mobile: same two doors; recover + another-device are one
 // collapsed path, and pairing is reachable from it.
 {
-  const ctxM = await browser.newContext({
+  const ctxM = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => { console.log("PAGEERROR mobile chooser", e.message); failures++; });
@@ -947,7 +957,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
       document.getElementById("authHeadline").textContent === "Choose an account"));
   await page.evaluate(() => startCreateNew());
-  const ctxS = await browser.newContext({
+  const ctxS = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
@@ -1013,7 +1023,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // demo, secondary manages the ID on /auth. No divergent account
 // UI (profile editor, signer lists) on the landing.
 {
-  const ctx2 = await browser.newContext();
+  const ctx2 = await isolatedContext();
   const p2 = await ctx2.newPage();
   p2.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await p2.goto(base + "/");
@@ -1045,7 +1055,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // 5. Stranded in-app browser: Discord UA gets the bring-your-ID panel.
 {
-  const ctx3 = await browser.newContext({ userAgent:
+  const ctx3 = await isolatedContext({ userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Discord/123" });
   const p3 = await ctx3.newPage();
   await p3.goto(base + "/auth");
@@ -1088,7 +1098,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // button overrides an unreadable fg against its surface.
 {
   const enc = o => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const ctx4 = await browser.newContext();
+  const ctx4 = await isolatedContext();
   const p4 = await ctx4.newPage();
   const probe = async theme => {
     await p4.goto(base + "/auth?probe=" + Math.random() + "#theme=" + enc(theme));
@@ -1180,7 +1190,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // 7. Default design (2026-12-18): white/system-dark, small brand,
 // caller app prominent as Continue to <app>, sentence case.
 {
-  const ctx5 = await browser.newContext({ colorScheme: "light" });
+  const ctx5 = await isolatedContext({ colorScheme: "light" });
   const p5 = await ctx5.newPage();
   await p5.goto(base + "/auth");
   await p5.waitForTimeout(500);
@@ -1237,7 +1247,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     slug.create === "Create my Hypersnap ID",
     JSON.stringify(slug));
   await ctx5.close();
-  const ctx6 = await browser.newContext({ colorScheme: "dark" });
+  const ctx6 = await isolatedContext({ colorScheme: "dark" });
   const p6 = await ctx6.newPage();
   await p6.goto(base + "/auth");
   await p6.waitForTimeout(500);
@@ -1258,7 +1268,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // SDK sign-in pill lightly shaded with stronger border on white.
 {
   const probePage = async (scheme, path, btnId) => {
-    const c = await browser.newContext({ colorScheme: scheme });
+    const c = await isolatedContext({ colorScheme: scheme });
     const pg = await c.newPage();
     await pg.goto(base + path);
     await pg.waitForTimeout(600);
@@ -1375,7 +1385,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // provider create/sign-in UI must stay open inside the frame, and the
 // connect promise must not reject consent-required.
 {
-  const ctxM = await browser.newContext();
+  const ctxM = await isolatedContext();
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pM.goto(base + "/sdk-demo");
@@ -1425,7 +1435,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // replies success without hyperpass-ready. The SDK mounts the modal
 // frame hidden; sampled frames must never show a visible overlay.
 {
-  const ctxF = await browser.newContext();
+  const ctxF = await isolatedContext();
   const pF = await ctxF.newPage();
   pF.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pF.route("**/auth.html*", route => {
@@ -1470,7 +1480,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // Hardening: non-extractable vault key, origin-bound sealed leaf,
 // passphrase KDF floor. Real auth page, lexical-scope access.
 {
-  const ctxH = await browser.newContext();
+  const ctxH = await isolatedContext();
   const pH = await ctxH.newPage();
   pH.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pH.goto(base + "/auth");
@@ -1663,7 +1673,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // Profile settings: prefill, validation, preview fallback, save
 // submits USER_DATA, XSS fixture renders as text.
 {
-  const ctxP = await browser.newContext();
+  const ctxP = await isolatedContext();
   const pP = await ctxP.newPage();
   pP.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pP.goto(base + "/auth#account=1&view=profile");
@@ -2387,7 +2397,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // Education line + Help/Privacy/Terms footer and pages.
 {
-  const ctxE = await browser.newContext();
+  const ctxE = await isolatedContext();
   const pE = await ctxE.newPage();
   pE.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   const shotDir = path.join(ROOT, "..", "your_files", "hyperpass-harness");
@@ -2492,7 +2502,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // Direct transport + incognito modal (subtraction slices 0-2).
 {
-  const ctxT = await browser.newContext();
+  const ctxT = await isolatedContext();
   const pT = await ctxT.newPage();
   pT.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pT.goto(base + "/auth");
@@ -2574,7 +2584,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
   // Incognito-like clean profile: no session/grant, comment request
   // must show a stable sign-in modal with plain reason, not vanish.
-  const ctxI = await browser.newContext();
+  const ctxI = await isolatedContext();
   const pI = await ctxI.newPage();
   pI.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pI.goto(base + "/sdk-demo.html");
@@ -2621,7 +2631,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
   // Persistent vault frame: two silent requests reuse one frame and
   // one in-memory vault keypair, the incognito consent-loop fix.
-  const ctxV = await browser.newContext();
+  const ctxV = await isolatedContext();
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pV.goto(base + "/sdk-demo.html");
@@ -3397,7 +3407,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       "profile.update"],
     pubkey: "ef".repeat(32), durationDays: 30 };
   state.pairingDecision = null;
-  const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 },
+  const ctxF = await isolatedContext({ viewport: { width: 390, height: 844 },
     isMobile: true, hasTouch: true });
   const pF = await ctxF.newPage();
   pF.on("pageerror", e => { console.log("PAGEERROR fw-pairing", e.message); failures++; });
@@ -3500,8 +3510,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.signers = []; state.signersByFid = null;
   const mobileOpts = { viewport: { width: 390, height: 844 },
     isMobile: true, hasTouch: true };
-  const ctxR = await browser.newContext(mobileOpts);
-  const ctxS = await browser.newContext(mobileOpts);
+  const ctxR = await isolatedContext(mobileOpts);
+  const ctxS = await isolatedContext(mobileOpts);
   const pR = await ctxR.newPage(), pS = await ctxS.newPage();
   pR.on("pageerror", e => { console.log("PAGEERROR receiver", e.message); failures++; });
   pS.on("pageerror", e => { console.log("PAGEERROR sender", e.message); failures++; });
@@ -3974,7 +3984,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 }
 { // Encrypted backup file: checksum wrapper, picker import,
   // tamper rejected, legacy paste still parses.
-  const ctxB = await browser.newContext();
+  const ctxB = await isolatedContext();
   const pB = await ctxB.newPage();
   pB.on("pageerror", e => { console.log("PAGEERROR backup file", e.message); failures++; });
   await pB.goto(base + "/auth", { waitUntil: "load" });
@@ -4015,7 +4025,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 { // Provider transfer: PRF absent or different routes to recovery,
   // never a dead end or wrong-account error. UV flag is enforced.
-  const ctxP = await browser.newContext({
+  const ctxP = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pP = await ctxP.newPage();
   pP.on("pageerror", e => { console.log("PAGEERROR prf", e.message); failures++; });
@@ -4086,7 +4096,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Video flow: passkey prompt fired before account select. Cold
   // select_account connect must render the account chooser first
   // with zero WebAuthn calls; passkey only after the explicit tap.
-  const ctxV = await browser.newContext({
+  const ctxV = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR video", e.message); failures++; });
@@ -4149,7 +4159,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // switch is silent: no consent, no passkey, no KEY_ADD. Then
   // hp-accounts is wiped (partitioned jar loss): app-remembered
   // identity rows still list every account.
-  const ctxM = await browser.newContext({
+  const ctxM = await isolatedContext({
     viewport: { width: 390, height: 844 } });
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => {
@@ -4297,7 +4307,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // reply carries the chosen name and no picture.
 {
   state.profileDisplay = null;
-  const ctxG = await browser.newContext({
+  const ctxG = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pG = await ctxG.newPage();
   pG.on("pageerror", e => { console.log("PAGEERROR profile-gate", e.message); failures++; });
@@ -4311,6 +4321,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pG.evaluate(() => {
     Hyperpass.configure({ origin: location.origin, authHash: null,
       ui: { placement: "modal" } });
+    Hyperpass.configure({ hypersnapNodes: [location.origin] });
     window.__gate = "pending";
     Hyperpass.connect({ app: "example-gate-test",
       appName: "Example Gate App", scopes: ["cast.publish"],
@@ -4401,14 +4412,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     gateResult && gateResult.displayName === "Typed Name" &&
     !gateResult.pfp && String(gateResult.fid) === String(state.fid) &&
     state.submits.length > submitsBeforeGate,
-    JSON.stringify(gateResult));
+    JSON.stringify({ fid: gateResult?.fid, expected: state.fid,
+      submitted: state.submits.length > submitsBeforeGate }));
   state.profileDisplay = undefined;
   await ctxG.close();
 }
 
 { // Generic app-key release/seal: consent overlay inside host
   // page/sheet, purpose supplied by app, cancel rejects plainly.
-  const ctxA = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const ctxA = await isolatedContext({ viewport: { width: 420, height: 900 } });
   const pA = await ctxA.newPage();
   pA.on("pageerror", e => { console.log("PAGEERROR app-key", e.message); failures++; });
   await pA.goto(base + "/sdk-demo.html");
@@ -5245,7 +5257,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // account + app + permission + requested end, Unlock primary,
   // Wrong account collapsed, no Create visible anywhere.
   {
-    const ctxL = await browser.newContext({
+    const ctxL = await isolatedContext({
       viewport: { width: 390, height: 844 },
       isMobile: true, hasTouch: true });
     const pL = await ctxL.newPage();
@@ -5527,7 +5539,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("native setup payload refused off relay",
     sealReq.code === 400 && /payload/.test(sealReq.body.error),
     JSON.stringify(sealReq.body));
-  const ctxN = await browser.newContext(
+  const ctxN = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pN = await ctxN.newPage();
   pN.on("pageerror", e => {
@@ -5734,7 +5746,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 { // First-seal generic: copy another sealed item, paste/create/
   // import offered; no derived existing item.
-  const ctxV = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const ctxV = await isolatedContext({ viewport: { width: 420, height: 900 } });
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR first-seal", e.message); failures++; });
   await pV.goto(base + "/auth.html");
@@ -5898,7 +5910,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Human -> agent invite relay: defaults once, copyable
   // prompt/link/code, agent claims destination keys only,
   // exact request auto-registered, human pending approval.
-  const ctxI = await browser.newContext(
+  const ctxI = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pI = await ctxI.newPage();
   pI.on("pageerror", e => {
@@ -6002,7 +6014,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Cold setup E2E, virtual passkey: no ID -> profile-first
   // create -> register -> profile -> backup skip -> open app
   // keys -> create+seal item -> approve -> result meta flags.
-  const ctxS = await browser.newContext(
+  const ctxS = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => {
