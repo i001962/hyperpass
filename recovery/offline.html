@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__DIGEST__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyperpass · Offline recovery</title>
+<style>
+*{box-sizing:border-box}body{color:#172d28;background:#f1f5f2;margin:0;font:17px/1.5 system-ui,sans-serif}
+main{max-width:36rem;margin:5vh auto;padding:clamp(1rem,5vw,2rem);background:white;border-radius:1.3rem}
+h1{line-height:1.1;letter-spacing:-.04em;font-size:2rem;margin:.5em 0}
+small{font-weight:700;color:#11604b}input:not([type=checkbox]),select,button{display:block;width:100%;font:inherit;padding:.7em;border:1px solid #849991;border-radius:.6em;margin:.35em 0 1em;background:white;color:inherit}
+button{background:#145847;color:white;cursor:pointer;font-weight:650}
+button:disabled{opacity:.55}label,summary{font-weight:600}summary{cursor:pointer}
+output{display:block;overflow-wrap:anywhere;font:1rem/1.6 monospace;background:#fff0d5;padding:1rem}
+output:empty{display:none}#status{overflow-wrap:anywhere;color:#154a40;font-weight:600}
+#status[data-error=true]{color:#9b2f10}details{border-top:1px solid #ddd;padding-top:1em}
+</style></head>
+<body><main>
+<small>HYPERPASS / OFFLINE RECOVERY</small>
+<h1>Check your backup</h1>
+<p>Open a copy on a trusted device. This check uses no network, changes no accounts and leaves your file encrypted.</p>
+<label for="file">1. Choose your encrypted account backup</label>
+<input id="file" type="file" accept=".json,application/json">
+<div id="unlock" hidden>
+<label for="method">2. Choose how to open this copy</label>
+<select id="method"><option value="code">Recovery code</option><option value="password">Backup password</option></select>
+<label for="secret" id="label">Recovery code</label>
+<input id="secret" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+<button id="check">Check this file</button></div>
+<p id="status" role="status" aria-live="polite"></p>
+<details id="exit" hidden>
+<summary>Move to another client</summary>
+<p>Only continue if you need to import the custody private key into a trusted compatible client. Anyone with a copy can control this identity. Never share it with support or paste it into a website. Stop screen sharing first.</p>
+<label><input id="confirm" type="checkbox"> I understand this copy cannot be recalled.</label>
+<p>Enter your code or password again above, then reveal the key for up to 30 seconds.</p>
+<button id="reveal" disabled>Reveal custody key</button>
+<output id="key" aria-live="off"></output></details>
+<button id="clear">Clear and close backup</button>
+</main><script>__SOURCE__</script></body></html>
