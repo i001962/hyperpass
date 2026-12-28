@@ -423,6 +423,38 @@ async function readyAppKeyFrame(page) {
     typeof showPanel === "function" && !!document.getElementById("adoptPrimary"));
   return frame;
 }
+
+// Wallet settings remains mounted during BYO renewal.
+{
+  const context = await isolatedContext({ viewport: { width: 390, height: 844 } });
+  const p = await context.newPage();
+  await p.goto(base + "/");
+  for (const asset of ["auth-crypto.js", "hypersnap.js", "byo-wallet.js"])
+    await p.addScriptTag({ url: base + "/" + asset });
+  await p.evaluate(() => {
+    const modal = document.createElement("button");
+    modal.id = "wallet-modal-fixture";
+    modal.style.cssText = "position:fixed;inset:0;width:100%;height:100%;z-index:2147483647";
+    modal.onclick = () => { window.modalClicked = true; };
+    document.body.appendChild(modal);
+    window.byoResult = window.HyperpassBYO.connectWallet(
+      { app: "stack-test", forceRenew: true }, { nodes: [location.origin] }
+    ).then(() => "unexpected success", e => e.message);
+  });
+  const cancel = p.locator("#hp-byo-cancel");
+  await cancel.waitFor({ state: "visible", timeout: 10000 });
+  check("BYO Cancel is above the wallet modal", await cancel.evaluate(button => {
+    const r = button.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button;
+  }));
+  await cancel.click({ timeout: 5000 });
+  check("BYO cancellation does not click through", await p.evaluate(async () =>
+    (await window.byoResult) === "cancelled" && !window.modalClicked && !document.querySelector("#hp-byo-cancel")));
+  await p.click("#wallet-modal-fixture", { timeout: 5000 });
+  check("Wallet modal receives clicks after BYO closes", await p.evaluate(() => window.modalClicked));
+  await context.close();
+}
+
 const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
