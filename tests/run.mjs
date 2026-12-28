@@ -455,6 +455,121 @@ async function readyAppKeyFrame(page) {
   await context.close();
 }
 
+// Exercise the wallet picker and real signer builder. Only wallet RPC and
+// node replies are fixtures. The app starts with posting permission alone.
+{
+  const context = await isolatedContext({ viewport: { width: 390, height: 844 } });
+  const p = await context.newPage();
+  await p.goto(base + "/");
+  for (const asset of ["auth-crypto.js", "hypersnap.js", "byo-wallet.js", "hyperpass.js"])
+    await p.addScriptTag({ url: base + "/" + asset });
+  const blank = await p.evaluate(async () => {
+    const fid = "4294967999", custody = "0x" + "12".repeat(20);
+    localStorage.setItem("hyperpass-byo-session:crop", JSON.stringify({
+      app: "crop", fid, custody, signerPub: "ab".repeat(32),
+      scopes: ["cast.publish"], expiresAt: Date.now() + 3600000 }));
+    Hyperpass.configure({ node: location.origin });
+    window.submitted = 0;
+    window.ethereum = { async request({ method, params }) {
+      if (method === "eth_chainId") return "0x1";
+      if (method === "eth_signTypedData_v4") {
+        const td = JSON.parse(params[1]);
+        if (td.primaryType === "KeyAdd") window.grantData = td.message;
+        return "0x" + "11".repeat(64) + "1b";
+      }
+      return [custody];
+    } };
+    window.fetch = async input => {
+      const path = new URL(input).pathname;
+      if (path === "/v1/userDataByFid") return Response.json({ messages: [] });
+      if (path === "/v1/nativeAccount") return Response.json({ fid, custodyAddress: custody });
+      if (path === "/v1/signersByFid") return Response.json({ signers:
+        window.submitted ? [window.grantData] : [] });
+      if (path === "/v1/submitMessage") { window.submitted++; return Response.json({}); }
+      throw Error("Unexpected " + path);
+    };
+    return Hyperpass.profile();
+  });
+  check("blank profile is optional", !blank.complete && blank.missing.join() === "displayName,pfp");
+  await p.evaluate(async () => { await Hyperpass.editProfile({ app: "crop" }); });
+  check("URL-only profile works without a host", !await p.locator("[data-photo]").isVisible());
+  await p.getByLabel("Display name").fill("Crop user");
+  await p.getByText("Save profile", { exact: true }).click();
+  await p.click("#hp-byo-cancel");
+  check("cancelling wallet edit keeps draft and posts nothing",
+    await p.getByLabel("Display name").inputValue() === "Crop user" &&
+    await p.evaluate(() => !window.submitted));
+  await p.getByText("Cancel", { exact: true }).click();
+  await p.evaluate(async () => {
+    Hyperpass.configure({ uploadAvatar: async blob => {
+      const image = await createImageBitmap(blob);
+      window.photoOK = blob.type === "image/jpeg" && image.width === 512 && image.height === 512;
+      image.close();
+      return "https://images.example/me.jpg";
+    } });
+    await Hyperpass.editProfile({ app: "crop" });
+  });
+  await p.click("[data-photo]");
+  const png = await p.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await p.locator('input[type="file"]').setInputFiles({ name: "test.png",
+    mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await p.getByText("Upload photo", { exact: true }).click();
+  await p.waitForFunction(() => document.querySelector('[name="pfp"]')?.value === "https://images.example/me.jpg");
+  await p.getByLabel("Display name").fill("Crop user");
+  await p.getByLabel("Bio", { exact: true }).fill("My bio");
+  await p.getByLabel("Website").fill("https://example.org");
+  await p.getByText("Save profile", { exact: true }).click();
+  await p.click("#hp-byo-w0");
+  await p.click("#hp-byo-allow");
+  await p.waitForFunction(() => !document.querySelector('[aria-label="Edit profile"]') ||
+    !document.querySelector('[name="display"]').disabled);
+  const result = await p.evaluate(async () => ({
+    ok: window.photoOK, submits: window.submitted, grant: window.grantData,
+    session: Hyperpass.session(), keys: (await HyperpassBYO._internals.listSigners()).length,
+    note: document.querySelector("form [role=status]")?.textContent }));
+  check("BYO saves four fields with a separate profile-only key", result.ok &&
+    result.submits === 5 && result.grant.scopes.join() === "11" && result.grant.ttl === 86400 &&
+    result.session.displayName === "Crop user" && result.session.pfp === "https://images.example/me.jpg" &&
+    result.session.scopes.join() === "cast.publish" && result.session.signerPub === "ab".repeat(32) &&
+    !result.keys, JSON.stringify(result));
+  await context.close();
+}
+
+
+// The passkey shortcut opens the provider-owned editor for the active ID.
+{
+  const context = await isolatedContext();
+  const p = await context.newPage();
+  await p.goto(base + "/sdk-demo");
+  const complete = await p.evaluate(async () => {
+    Hyperpass.configure({ origin: location.origin, authHash: null,
+      uploadAvatar: async () => "https://images.example/test.jpg" });
+    localStorage.setItem("hyperpass-session", JSON.stringify({ origin: location.origin,
+      at: Date.now(), identity: { app: "crop", fid: "4294967999" } }));
+    Hyperpass.node = async () => ({ messages: [[2, "Name"], [1, "https://images.example/test.jpg"]]
+      .map(([type, value]) => ({ data: { userDataBody: { type, value } } })) });
+    const read = await Hyperpass.profile();
+    await Hyperpass.editProfile({ app: "crop" });
+    return read;
+  });
+  check("public profile recognizes numeric name and photo fields", complete.complete && !complete.missing.length);
+  const frame = p.frameLocator('iframe[src*="editFid="]');
+  await frame.locator("#settingsBio").waitFor({ state: "attached", timeout: 10000 });
+  check("passkey shortcut opens profile fields and optional picker", await frame.locator("#settingsPhoto")
+    .evaluate(el => !el.hidden && document.getElementById("settingsNameEditor").style.display !== "none" &&
+      document.getElementById("settingsPfpEditor").style.display !== "none"));
+  await frame.locator("#settingsPhoto").evaluate(el => el.click());
+  await p.locator('[aria-label="Choose photo"]').waitFor({ timeout: 5000 });
+  await p.locator('[aria-label="Choose photo"] button').last().click();
+  check("passkey editor refuses a different FID", await frame.locator("#settingsBio").evaluate(async () => {
+    session = { fid: 123 };
+    await saveProfileSettings();
+    return document.getElementById("settingsProfileNote").textContent.includes("Account changed");
+  }));
+  await context.close();
+}
+
+
 const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
@@ -1095,6 +1210,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await p2.waitForTimeout(400);
   const landing = await p2.evaluate(() => ({
     headline: document.getElementById("headline").textContent.trim(),
+    intro: document.getElementById("sub").textContent,
+    permissions: document.getElementById("permissions").textContent,
     brand: document.querySelector(".brand").textContent.trim(),
     tryText: document.getElementById("tryDemo").textContent.trim(),
     tryHref: document.getElementById("tryDemo").closest("a").getAttribute("href"),
@@ -1106,9 +1223,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       .filter(id => document.getElementById(id)),
     og: document.querySelector('meta[property="og:description"]').content }));
   check("root landing: sdk-demo primary, /auth secondary, no account UI",
-    landing.headline === "Sign into Hypersnap" &&
+    landing.headline === "One profile across Hypersnap apps" &&
+    landing.intro.includes("Hyperpass") && landing.intro.includes("passkey") &&
+    landing.permissions.includes("publish posts") &&
     landing.brand === "Powered by Hyperpass" &&
-    landing.tryText === "Try Sign into Hypersnap" &&
+    landing.tryText === "Try signing in" &&
     landing.tryHref === "/sdk-demo" && landing.tryPrimary &&
     landing.manageText === "Manage your Hypersnap ID" &&
     landing.manageHref === "/auth" && landing.manageSecondary &&
@@ -1791,6 +1910,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.profileUrl = "https://example.com/me";
   const saved = await pP.evaluate(async () => {
     checkPfpImage = async () => true;
+    document.getElementById("settingsBio").value = "My public bio";
     document.getElementById("settingsDisplayName").value = "New Name";
     document.getElementById("settingsPfpUrl").value = "https://example.com/me.png";
     document.getElementById("settingsProfileUrlInput").value =
@@ -1801,11 +1921,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       msgs: window.__profileMsgs,
       cached: JSON.parse(localStorage.getItem("hp-profiles") || "{}")["4294967999"] };
   });
-  check("profile settings save submits name+picture+link USER_DATA, node readback verified",
+  check("profile settings save submits name+picture+bio+link USER_DATA, node readback verified",
     /Profile link saved and verified/.test(saved.note) &&
-    state.submits.length === submitsBefore + 3, saved.note);
+    state.submits.length === submitsBefore + 4, saved.note);
   check("profile settings updates cache + notifies host",
-    saved.cached && saved.cached.display === "New Name" &&
+    saved.cached && saved.cached.bio === "My public bio" && saved.cached.display === "New Name" &&
     saved.cached.url === "https://example.com/me" &&
     saved.msgs.length === 1 && saved.msgs[0].displayName === "New Name" &&
     saved.msgs[0].url === "https://example.com/me",
