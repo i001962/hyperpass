@@ -910,17 +910,52 @@
       return u.protocol === "https:" && !u.username && !u.password;
     } catch { return false; }
   }
+  // Same visual system as wallet Settings below: 440px card, 16px
+  // radius, 15px type, pill buttons with one blue primary. Edit
+  // profile previously used its own gray rectangular style and
+  // looked like a different product next to Settings.
   function profilePanel(title, markup) {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
     const root = document.createElement("div");
-    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#0008;display:grid;place-items:center;padding:12px;color-scheme:light dark";
+    root.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
+      "background:rgba(0,0,0,.45);display:flex;align-items:center;" +
+      "justify-content:center;padding:16px;box-sizing:border-box";
     const box = document.createElement("section");
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-modal", "true");
     box.setAttribute("aria-label", title);
-    box.style.cssText = "background:Canvas;color:CanvasText;padding:22px;border-radius:20px;width:min(400px,100%);max-height:90vh;overflow:auto;box-sizing:border-box;font:16px/1.45 system-ui";
+    box.style.cssText = "width:min(440px,100%);max-height:92dvh;" +
+      "overflow:auto;border-radius:16px;padding:24px;box-sizing:border-box;" +
+      "font:15px system-ui;line-height:1.45;background:" +
+      (dark ? "#1f1f1f" : "#fff") + ";color:" +
+      (dark ? "#f2f2f2" : "#141414");
     box.innerHTML = markup;
-    for (const el of box.querySelectorAll("input,button"))
-      el.style.cssText = "display:block;box-sizing:border-box;width:100%;font:inherit;padding:9px;margin:4px 0 12px;border:1px solid #8888;border-radius:10px";
+    for (const el of box.querySelectorAll("strong"))
+      el.style.cssText = "display:block;margin:0 0 4px;font-size:20px";
+    for (const el of box.querySelectorAll("p"))
+      el.style.cssText = "margin:0 0 12px;opacity:.8";
+    for (const el of box.querySelectorAll("label"))
+      if (!el.hidden)
+        el.style.cssText = "display:block;margin:0 0 12px;font-weight:500";
+    for (const el of box.querySelectorAll("input")) {
+      if (el.type === "range") {
+        el.style.cssText = "display:block;box-sizing:border-box;" +
+          "width:100%;margin:8px 0 0";
+        continue;
+      }
+      el.style.cssText = "display:block;box-sizing:border-box;width:100%;" +
+        "font:inherit;font-weight:400;padding:12px 14px;margin:4px 0 0;" +
+        "border:1px solid #8886;border-radius:12px;background:transparent;" +
+        "color:inherit";
+    }
+    for (const el of box.querySelectorAll("button")) {
+      const primary = el.hasAttribute("data-primary");
+      el.style.cssText = "display:block;box-sizing:border-box;width:100%;" +
+        "margin:8px 0;padding:12px 18px;border-radius:999px;font:inherit;" +
+        "font-weight:500;cursor:pointer;" + (primary
+          ? "background:#1a73e8;color:#fff;border:1px solid transparent"
+          : "background:transparent;color:inherit;border:1px solid #8886");
+    }
     root.append(box);
     document.body.append(root);
     return root;
@@ -936,7 +971,7 @@
         <canvas hidden width="512" height="512" style="width:100%;border-radius:50%"></canvas>
         <label hidden>Zoom<input type="range" min="1" max="3" step=".05" value="1"></label>
         <p role="status">Your app’s image host will receive the cropped photo when you upload. Saving your profile is a separate step.</p>
-        <button disabled>Upload photo</button><button>Cancel</button>`);
+        <button disabled data-primary>Upload photo</button><button>Cancel</button>`);
       const [file, zoom] = panel.querySelectorAll("input");
       file.parentElement.querySelector("canvas").style.display = "none";
       const [send, cancel] = panel.querySelectorAll("button");
@@ -1007,7 +1042,7 @@
         <label>Picture URL<input name="pfp" type="url" maxlength="256" placeholder="Leave empty for initials"></label>
         <button type="button" data-photo>Choose photo</button>
         <p role="status">Loading profile…</p>
-        <button type="submit">Save profile</button>
+        <button type="submit" data-primary>Save profile</button>
         <button type="button" data-cancel>Cancel</button>
       </form>`);
     panel.querySelector("strong").textContent += sess.fid;
