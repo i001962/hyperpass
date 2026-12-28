@@ -2,7 +2,7 @@
   "format": 2,
   "alg": "Ed25519",
   "version": "dev",
-  "issued": "2026-12-28T17:22:20.230Z",
+  "issued": "2026-12-28T17:28:28.140Z",
   "files": {
     "auth.html": "sha256:415a95e4f1f538859853ed5d94c8fcdb1c310cf6f30ab72b871fe2c6772f5b25",
     "confirm-export.html": "sha256:93a41629b02d95cd2396ddf7775734b71f55db2d4496f902bbaaf087b45e7bd8",
@@ -16,6 +16,7 @@
     "anchor.js": "sha256:62a760238d75812149f9ce0deb139b9c81596fb1f7aedea6808c706b404d2914",
     "qrcode.min.js": "sha256:bb2365e4902f4f84852cf4025e6f6a60325a682aeafa43fb63b7fc8f098d1ef2",
     "bip39.js": "sha256:379701453ca6a72c21236907cc0177b508361182b3e4c83b12f9091228946c19",
-    "byo-wallet.js": "sha256:a151a61477021eee91a58b1c963a7e7687d765b9e063da761f55709e0f006988"
+    "byo-wallet.js": "sha256:a151a61477021eee91a58b1c963a7e7687d765b9e063da761f55709e0f006988",
+    "hyperpass-recovery.download": "sha256:61937901bd8ebdfa46a14011d0673bd9c190e8cbccb28c88c1539c194cd223c9"
   }
 }

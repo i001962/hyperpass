@@ -12,7 +12,8 @@ Local:  pip install grpcio protobuf
 Env:    HS_GRPC=grpc.castrater.xyz:3383  PORT=8765
 """
 import hashlib, json, os, re, sys, threading, urllib.request
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer
+from static_assets import PublicFiles
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -90,7 +91,7 @@ def ed25519_verify(pub, msg, sig):
     except Exception:
         return False
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(PublicFiles):
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -110,7 +111,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def __init__(self, *a, **kw):
-        super().__init__(*a, directory=HERE, **kw)
+        super().__init__(*a, directory=os.environ.get("PUBLIC_DIR") or HERE, **kw)
 
     def log_message(self, fmt, *args):
         print(fmt % args, flush=True)

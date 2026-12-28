@@ -70,7 +70,9 @@ display name and set a profile picture from a link.</p>
 <h2>Moving your passkey to another provider</h2>
 <p>Your passkey provider controls sync and transfer between providers, such as Apple, Google, or a password manager. Moving providers can preserve sign-in but break the passkey's ability to unlock your encrypted backup. If that happens, Hyperpass will send you to recovery instead of treating it as the wrong account: unlock with your recovery code, backup password, or encrypted backup file, create a fresh passkey on this device, then save your updated backup. Keep the recovery code separately from the backup file.</p>
 <h2>Open and portable</h2>
-<p>Hyperpass is open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase or private key and leave anytime.</p>
+<p>Before losing access, save the <a href="/hyperpass-recovery.download" download="hyperpass-recovery.html">offline recovery tool</a> from a release you trust. This HTML file contains the tool only. You still need your encrypted account file and the code or password for that copy.</p>
+<p>Disconnect from the network and open the downloaded HTML file on a trusted computer. Choose your encrypted backup and check that the address matches your own records. You do not need to reveal the private key to check a file. The tool cannot restore an app-key bundle or recover a missing file.</p>
+<p>Prefer to build your own copy? Follow the <a href="https://github.com/i001962/hyperpass/tree/main/recovery">source and verification instructions</a>. Never enter recovery secrets into an online copy of the tool.</p>
 <p><a href="/auth.html">Back to Sign into Hypersnap</a>. If you came from an app,
 close this tab to return to it.</p>
 <footer><a href="/help.html">Help</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></footer>

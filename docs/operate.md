@@ -7,11 +7,14 @@ Read [release procedures](releases.md) before serving code. For Cloudflare see [
 ## Run locally
 
 ```sh
+node recovery/build.mjs hyperpass-recovery.download  # first run, use a fresh output on updates
 python3 relay.py            # serves http://localhost:8765
 ```
 
 Passkeys require HTTPS or exactly `localhost`. Open
 `http://localhost:8765/index.html`. Needs `grpcio` and `protobuf`.
+
+The Python server serves only approved public files. Point PUBLIC_DIR at a dedicated static build if preferred. Keep the bundle database outside that directory. The Docker build packages public assets and the offline download automatically. Node is a build tool only.
 
 ## Deploy
 

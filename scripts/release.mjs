@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { createHash, verify } from "node:crypto";
+import { buildOfflinePage } from "../recovery/page.mjs";
 const path = name => new URL("../" + name, import.meta.url);
 const read = name => readFile(path(name), "utf8");
 const digest = (data, algo = "sha256", format = "hex") =>
@@ -7,7 +8,7 @@ const digest = (data, algo = "sha256", format = "hex") =>
 export const manifestPath = path(".well-known/hyperpass-manifest.json");
 const files = ["auth.html", "confirm-export.html", "hyperpass.js", "auth-crypto.js", "account-backup.js", "hypersnap.js",
   "pako.js", "app-key.js", "consent.js", "anchor.js", "qrcode.min.js",
-  "bip39.js", "byo-wallet.js"];
+  "bip39.js", "byo-wallet.js", "hyperpass-recovery.download"];
 
 export function canonical(m) {
   return JSON.stringify({
@@ -18,7 +19,8 @@ export function canonical(m) {
 export async function hashes() {
   const result = {};
   for (const file of files)
-    result[file] = "sha256:" + digest(await readFile(path(file)));
+    result[file] = "sha256:" + digest(file === "hyperpass-recovery.download"
+      ? await buildOfflinePage() : await readFile(path(file)));
   return result;
 }
 export async function pins(write = false) {

@@ -6,7 +6,7 @@ Use a trusted computer. Nobody helping you needs the file, code, password or pri
 
 1. In Settings → Backup, save the **encrypted account backup**. The app-key bundle (.pako.json) is a different file. Export it separately if you use app keys.
 2. Keep the matching recovery code or backup password separately from the file. Keep another copy of the encrypted file on a different device. Record your public custody address independently so you can compare it during recovery.
-3. From a trusted checkout with Node 22 or newer, run `node recovery/build.mjs` from the repository root. No install, account, SDK, relay, or network is required. Archive the generated `hyperpass-recovery.html` and its SHA-256 separately from the backup. Use a fresh output path to rebuild.
+3. Save the offline HTML tool from a trusted release or build it independently. From a trusted checkout with Node 22 or newer, run `node recovery/build.mjs` from the repository root. No install, account, SDK, relay, or network is required. Archive the generated `hyperpass-recovery.html` and its SHA-256 separately from the backup. Use a fresh output path to rebuild.
 4. Disconnect from the network. Open that local HTML file directly in a trusted browser with Web Crypto. Choose your file and enter its code or password. **Check this file** confirms that the secret opens this copy and the key matches the address. Compare the address with your own record. Clear the page. Do not reveal a private key for a rehearsal.
 5. Repeat after changing recovery methods. An old copy may still open with its old secret. Replacing the secret does not revoke copies that have already left your control.
 
