@@ -420,7 +420,7 @@ you: choose your own name and picture.</p>
 <button id="backupPassSet" class="secondary">Set backup password</button><p id="backupPassNote"></p>
 </details>
 </div>
-<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>3. Check your copy</b><br>Find the file in the location you chose. In Settings → Backup, use Check a saved backup to confirm you can open it.</p>
+<div id="backupDone" style="display:none"><p style="color:var(--hp-ok)"><b>3. Check your copy</b><br>Find the file in the location you chose. Check it here or later in Settings → Backup.</p>
 <p>Keep your recovery code separately. Your passkey opens the backup normally; the recovery code or backup password is for when your passkey is unavailable.</p>
 <button id="backupFinish">Done</button></div>
 <button id="backupSkip" class="quiet">Do this later</button>
@@ -575,6 +575,8 @@ no server record, anyone can re-check it.</p>
 <p id="settingsBackupNote" aria-live="polite"></p>
 <details id="fileCheck"><summary>Check a saved backup</summary>
 <p>Choose the file you saved, then enter its recovery code or backup password. This checks your copy on this device without importing it or changing accounts.</p>
+<p>Keep this public address for comparison if you recover offline. You never need to reveal a private key to check a backup.</p>
+<code id="fileCheckAddress" style="display:block;overflow-wrap:anywhere;margin-bottom:14px"></code>
 <label for="fileCheckPick" class="field">Encrypted account backup (.json)</label>
 <input id="fileCheckPick" type="file" accept=".json,application/json">
 <label for="fileCheckSecret" class="field">Recovery code or backup password</label>
@@ -4446,6 +4448,7 @@ function setSession(s, how) {
   clearFileCheck();
   if (session && session !== s) wipeCustodyBuffers(session);
   session = s;
+  $("fileCheckAddress").textContent = "";
   if (s && s.custodyPriv) armCustodyTimer();
   if (s && s.fid && navigator.storage && navigator.storage.persist)
     navigator.storage.persist().catch(() => {});
@@ -6805,7 +6808,12 @@ if (location.hash.includes("view=profile")) {
   setTimeout(() => { $("profileSettings").scrollIntoView(); }, 300);
 }
 function showPanel(id) {
-  if (currentPanel === "stepKeys" && id !== "stepKeys") { clearFileCheck(); hideCustodyExport(); }
+  if ((currentPanel === "stepKeys" || currentPanel === "stepBackup") && currentPanel !== id) {
+    clearFileCheck();
+    $("fileCheck").open = false;
+    hideCustodyExport();
+  }
+  if (id === "stepKeys") placeFileCheck(false);
   currentPanel = id;
   if (document.body.classList.contains("hp-sandbox-blocked")) {
     for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
@@ -8265,6 +8273,16 @@ async function verifyRecovery(secret) {
   renderRecoveryCheck();
   return true;
 }
+function placeFileCheck(inSetup) {
+  const box = $("fileCheck");
+  if (inSetup && box.parentNode !== $("backupDone")) {
+    $("backupFinish").before(box);
+  } else if (!inSetup && box.parentNode !== $("settingsBackupDetails")) {
+    $("settingsBackupNote").after(box);
+  }
+  box.hidden = isGuestSession();
+  $("fileCheckAddress").textContent = box.hidden ? "" : (session?.custody || "");
+}
 function clearFileCheck() {
   fileCheckEpoch++;
   $("fileCheckSecret").value = $("fileCheckPick").value = "";
@@ -8388,6 +8406,7 @@ function renderBackupStep() {
     : backupComplete(rec) ? "backupDone" : "backupSave";
   for (const id of ["backupCode", "backupSave", "backupDone"])
     $(id).style.display = id === step ? "block" : "none";
+  if (step === "backupDone") placeFileCheck(true);
   $("backupSkip").style.display = step === "backupDone" ? "none" : "";
   if (step === "backupCode")
     $("backupCodeOut").textContent = $("codeOut").textContent || "";

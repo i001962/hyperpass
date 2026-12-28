@@ -1,4 +1,5 @@
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
+const engine = { chromium, firefox, webkit }[process.env.TEST_BROWSER || "chromium"];
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -21,7 +22,7 @@ test("local file checks a backup offline, gates reveal and clears the UI", { tim
       A.enc.encode(JSON.stringify({ custodyPriv: A.hex(key) })), "custody:" + custody) };
   const checksum = A.hex(await crypto.subtle.digest("SHA-256", A.enc.encode(JSON.stringify(record))));
   const buffer = Buffer.from(JSON.stringify({ type: "hyperpass-encrypted-backup", version: 1, record, checksum }));
-  const browser = await chromium.launch();
+  const browser = await engine.launch();
   t.after(() => browser.close());
   const context = await browser.newContext({ offline: true, viewport: { width: 360, height: 740 } });
   const page = await context.newPage();

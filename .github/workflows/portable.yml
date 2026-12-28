@@ -4,6 +4,10 @@ permissions:
   contents: read
 jobs:
   independent:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -16,5 +20,7 @@ jobs:
       - run: if test -f verifier/test.mjs; then node --test verifier/test.mjs; fi
       - run: node --test tests/recovery.test.mjs
       - run: npm install --prefix tests --ignore-scripts
-      - run: tests/node_modules/.bin/playwright-core install --with-deps chromium-headless-shell
+      - run: tests/node_modules/.bin/playwright-core install --with-deps ${{ matrix.browser }}
       - run: node --test tests/offline-browser.mjs
+        env:
+          TEST_BROWSER: ${{ matrix.browser }}

@@ -836,6 +836,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         document.getElementById("backupReminder").style.display === "none" &&
         document.getElementById("backupDone").style.display !== "none";
     }));
+    await page.click("#backupDone #fileCheck summary");
+    await page.setInputFiles("#fileCheckPick", backupPath);
+    await page.fill("#fileCheckSecret", password);
+    await page.click("#fileCheckRun");
+    await page.waitForFunction(() => document.getElementById("fileCheckNote")
+      .textContent.includes("This copy opens your account"), null, { timeout: 10000 });
+    check("first-run rehearsal shows only the public address and clears inputs",
+      (await page.textContent("#fileCheckAddress")) === recovered &&
+      !(await page.inputValue("#fileCheckSecret")) &&
+      !(await page.inputValue("#fileCheckPick")));
     await page.click("#backupFinish");
   }
   const life = await page.evaluate(() => {
