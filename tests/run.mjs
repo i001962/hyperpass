@@ -1647,6 +1647,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     return route.fulfill({ contentType: "text/html", body: `<script>
       const payload = JSON.parse(atob(location.hash.slice(5).replace(/-/g, "+").replace(/_/g, "/")));
       function respond(q) {
+        if (q.text === "lost reply") return;
         const reply = { type: "hyperpass-result", id: q.id };
         if (q.type === "vault.pubkey") reply.result = { vaultPersistent: true };
         else if (q.type === "identity.read" && q.interactive) {
@@ -1695,6 +1696,18 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await prompt.click({ timeout: 10000 });
   check("permission failure shows explicit renewal and returns the approved cast",
     await p.evaluate(async () => (await window.reauth).hash === "approved"));
+  const beforeTimeout = loads;
+  const timeout = await p.evaluate(async () => {
+    const original = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) =>
+      original(fn, ms === 45000 ? 100 : ms, ...args);
+    try {
+      await Hyperpass.request({ type: "cast.publish", app: "flash-test", text: "lost reply" });
+    } catch (e) { return e.message; }
+    finally { window.setTimeout = original; }
+  });
+  check("missing cast reply never triggers replay or consent", loads === beforeTimeout &&
+    /timed out/.test(timeout) && !await p.locator("[data-hyperpass-overlay]").count(), timeout);
   await context.close();
 }
 

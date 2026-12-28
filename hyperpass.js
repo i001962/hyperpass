@@ -459,12 +459,17 @@
         // this. Only a request still pending after it earns a
         // visible loading shell.
         const grace = setTimeout(() => {
-          if (!requireReady && pending.has(id)) showLoading();
-        }, 1500);
-        shellRef = { teardown };
-        const cleanup = teardown;
-        pending.set(id, { resolve: v => { clearTimeout(grace); cleanup(); resolve(v); },
-          reject: e => { clearTimeout(grace); cleanup(); reject(e); }, reveal });
+          if (!pending.has(id)) return;
+          if (!requireReady) return showLoading();
+          pending.delete(id);
+          teardown();
+          reject(new Error("No signer reply. Check whether the cast posted before retrying."));
+        }, requireReady ? 45000 : 1500);
+        const cleanup = () => { clearTimeout(grace); teardown(); };
+        shellRef = { teardown: cleanup };
+        pending.set(id, { resolve: v => { cleanup(); resolve(v); },
+          reject: e => { cleanup(); reject(e); },
+          reveal: () => { clearTimeout(grace); reveal(); } });
         overlay.onclick = e => { if (e.target === overlay) cancel(); };
         frame.src = origin + "/auth.html#sdk=" + payloadFor({ ...req, interactive: true }, id);
         document.body.appendChild(overlay);
@@ -2497,7 +2502,7 @@
         }
       }
       const identity = await window.Hyperpass.connect({ app,
-        scopes: cast ? ["cast.publish"] : (req.scopes?.length ? req.scopes : [req.type]),
+        scopes: Array.isArray(req.scopes) && req.scopes.length ? req.scopes : [req.type],
         pendingAction: req });
       if (identity && identity.pendingResult) return identity.pendingResult;
       try {
