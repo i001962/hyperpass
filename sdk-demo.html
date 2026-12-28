@@ -116,9 +116,10 @@ img.pfp{width:64px;height:64px;border-radius:50%;object-fit:cover}
      Hyperpass.button({ el: document.getElementById("hyperpass"),
        app: "my-app-name", appName: "My App", scopes: ["cast.publish"] });
    </script>
-   Signed out it renders "Connect with Hypersnap". Signed in it renders the user's pfp and name with a menu for Switch account, Settings, and Disconnect. Do not build your own connect, profile, backup, recovery, or settings UI; Hyperpass.settings() is the canonical surface.
+   Signed out it renders "Connect with Hypersnap". Signed in it renders the user's pfp and name with a menu for Edit profile, Switch account, Settings, and Disconnect. Do not build your own connect, profile, backup, recovery, or settings UI; Hyperpass.settings() is the canonical surface.
 3. Pick a stable app name and only the scopes the app needs: cast.publish, cast.remove, reaction.like, reaction.recast, reaction.remove, link.follow, link.unfollow, profile.update. The user approves once on a Continue to My App consent screen; actions then sign silently with a scoped, expiring, revocable signer. No popup per action.
 4. React to identity: Hyperpass.session() returns { fid, custody, displayName, pfp, handle } or null. Hyperpass.onChange(fn) fires on connect, disconnect, and account switch. Gate write actions on session().
+   On profile changes repaint the name and photo from onChange. Use await Hyperpass.profile() to check missing fields. Offer an optional Complete profile action calling Hyperpass.editProfile({ app: "my-app-name" }). Keep drafts intact and allow skipping. Do not request profile.update for user-initiated edits. Photo hosting is optional.
 5. Show who is acting at the point of action: Hyperpass.identityChip(el, { prefix: "Posting as" }).
 6. Act: await Hyperpass.request({ type: "cast.publish", app: "my-app-name", text: "..." }). Also reaction.like, link.follow, profile.update, identity.read.
 7. Read publicly straight from a Hypersnap node, no auth: Hyperpass.casts({ parentUrl }) or Hyperpass.casts({ parentFid, parentHash }), and Hyperpass.request({ type: "profile.read", fid }). Presentation, refresh, and polling are the app's job, not the SDK's.

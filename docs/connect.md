@@ -37,6 +37,73 @@ Hyperpass.configure({ origin: "https://pass.example.com",
 
 Demo exercising every call: https://hyperpass.castrater.xyz/sdk-demo.html
 
+### Let people edit their public profile
+
+Use the same app ID as the sign-in button. The standard account menu includes
+**Edit profile**. The app can also offer a dismissible shortcut near a post.
+Keep the draft and let people publish without adding a name or picture.
+
+```js
+const app = "croptop";
+const edit = document.querySelector("#complete-profile");
+edit.onclick = () => Hyperpass.editProfile({ app });
+async function refresh(identity) {
+  edit.hidden = true;
+  if (!identity) return;
+  try {
+    const profile = await Hyperpass.profile({ fid: identity.fid });
+    if (String(Hyperpass.session()?.fid) === String(profile.fid))
+      edit.hidden = profile.complete;
+  } catch { /* A failed read says nothing about completeness. */ }
+}
+Hyperpass.onChange(refresh);
+refresh(Hyperpass.session());
+```
+
+`profile()` reads the active public FID. Pass `{ fid }` to read another public
+profile. The result contains `fid`, `displayName`, `pfp`, `bio`, `url`, `missing`
+and `complete`. The last two describe just the display name and picture URL.
+Initials are a valid preference. Remember dismissal per FID and avoid repeated
+prompts. Public reads may lag a save. Use the identity from `onChange` to repaint
+the name and picture immediately. The edit call resolves when the surface opens.
+
+Keep posting scopes unchanged. Reserve `profile.update` for applications that
+need delegated profile writes. Passkey users save through the Hyperpass
+account panel with their device signer. Wallet users confirm the same custody
+account and approve a separate profile-only signer for the batch. Its network
+record lasts one day and counts toward the network signer limit. The SDK
+keeps this key in memory for the save and leaves the existing app signer
+alone. Wallet code runs in the host page, so use it only on trusted sites.
+Fields publish individually. After a partial failure review the saved fields
+before retrying.
+
+#### Optional image hosting
+
+Paste a public HTTPS URL or clear the field to remove it. To enable **Choose
+photo** in the in-page editor, supply your own uploader.
+
+```js
+Hyperpass.configure({
+  async uploadAvatar(jpeg) {
+    const response = await fetch("/api/my-avatar", {
+      method: "POST", body: jpeg, headers: { "Content-Type": "image/jpeg" }
+    });
+    if (!response.ok) throw Error("Could not upload this photo.");
+    return (await response.json()).url;
+  }
+});
+```
+
+This example assumes your app provides an authenticated upload route.
+Keep provider secrets server-side. The SDK accepts JPEG, PNG or WebP up to
+10 MB and re-encodes the zoomed center crop as a 512 × 512 JPEG. Only after
+the user presses Upload does the callback receive that blob. Return a public
+HTTPS URL up to 256 characters without embedded credentials. The user
+reviews the URL before saving. Cancelling or replacing a picture does not
+delete hosted files. Set `uploadAvatar: null` to disable the picker. Standalone
+and popup passkey settings retain URL entry. No image provider is required.
+
+
 ### Standard sign-in affordance
 
 `Hyperpass.button({ el, app, scopes })` renders the standard
@@ -299,7 +366,7 @@ Hyperpass.button({ el, app: "my-app", scopes: ["cast.publish"],
   label: "Sign in", className: "my-btn", style: "padding:12px 20px" });
 Hyperpass.identityChip(el, { prefix: "Posting as", format: "name" });
 Hyperpass.account({ sections: ["security"], placement: "popup-centered" });
-Hyperpass.settings({ app: "my-app", placement: "modal" }); // profile: display name + picture URL
+Hyperpass.settings({ app: "my-app", placement: "modal" }); // account settings including profile
 ```
 
 Theme also reads CSS variables `--hyperpass-bg`, `--hyperpass-fg`,

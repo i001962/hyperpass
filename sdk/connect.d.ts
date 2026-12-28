@@ -25,7 +25,17 @@ export interface App {
   durationDays?: number;
 }
 export type Placement = "modal" | "drawer" | "popup" | "popup-centered";
+export interface PublicProfile {
+  fid: Fid;
+  displayName: string | null;
+  pfp: string | null;
+  bio: string | null;
+  url: string | null;
+  missing: ("displayName" | "pfp")[];
+  complete: boolean;
+}
 export interface Configuration {
+  uploadAvatar?: ((jpeg: Blob) => Promise<string>) | null;
   origin?: string;
   hypersnapNodes?: readonly string[];
   network?: 1 | 2;
@@ -64,6 +74,8 @@ export interface ConnectClient {
   session(app?: string): Identity | null;
   onChange(handler: (identity: Identity | null) => void): () => void;
   connect(options: App & { prompt?: "select_account" | "switch_account" | "create_account" }): Promise<Identity>;
+  profile(options?: { app?: string; fid?: Fid }): Promise<PublicProfile>;
+  editProfile(options?: { app?: string; placement?: Placement; walletConnect?: { projectId: string } }): Promise<unknown>;
   settings(options?: { app?: string; placement?: Placement }): Promise<unknown>;
   disconnect(app?: string): Promise<unknown>;
   request(request: { type: "profile.read"; fid: Fid }): Promise<{ fid: Fid; profile: Record<string, string | null | undefined> }>;

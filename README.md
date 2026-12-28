@@ -18,6 +18,8 @@ Give people a Hypersnap identity and let them choose what apps and agents can do
 
 ## Connect a page
 
+Offer [Edit profile](docs/connect.md#let-people-edit-their-public-profile) from the account menu or call `Hyperpass.editProfile({ app })`. Users can add a name, bio, website and picture while your app keeps its existing permissions. Image hosting is optional.
+
 Use the script from the release you deploy. The hosted demo can advance independently of this branch. If the hashes differ, use the matching build or serve your reviewed copy. Keep the integrity attribute.
 
 ```html
