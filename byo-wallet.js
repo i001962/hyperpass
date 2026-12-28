@@ -446,7 +446,8 @@
     const overlay = document.createElement("div");
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
-    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483000;" +
+    // Match the wallet modal so this later body child paints above it.
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483647;" +
       "background:rgba(0,0,0,.45);display:flex;align-items:center;" +
       "justify-content:center;padding:16px";
     const card = document.createElement("div");
