@@ -1,8 +1,8 @@
 {
   "format": 2,
   "alg": "Ed25519",
-  "version": "dev",
-  "issued": "2026-12-28T17:30:44.302Z",
+  "version": "v2026.12.28-1130",
+  "issued": "2026-12-28T19:30:23.653Z",
   "files": {
     "auth.html": "sha256:ec6c7877a44091da0d7d138ff0e0b680155f3182ec18ffa6d16e51e26444e15d",
     "confirm-export.html": "sha256:93a41629b02d95cd2396ddf7775734b71f55db2d4496f902bbaaf087b45e7bd8",

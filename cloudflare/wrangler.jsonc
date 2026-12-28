@@ -51,7 +51,7 @@
     "IPNS_HOST_BINDING_PREFIX": "",
     "IPNS_HOST_HEADER_PREFIX": "",
     "IPNS_ROUTING_BASE": "",
-    "AVATAR_HOSTS": ""
+    "AVATAR_HOSTS": "*"
   },
   "workers_dev": true,
   "triggers": {
