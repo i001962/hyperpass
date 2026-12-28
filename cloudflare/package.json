@@ -3,7 +3,7 @@
     "hpack": "1.0.0"
   },
   "devDependencies": {
-    "wrangler": "^4.175.0"
+    "wrangler": "^4.177.0"
   },
   "name": "hyperpass-cloudflare",
   "private": true,
