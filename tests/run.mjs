@@ -405,7 +405,25 @@ console.log("serving", base);
 }
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext();
+// Apply to every tab, popup, iframe and worker request in each context.
+// Later test-specific mock routes can fulfill fixtures without going online.
+async function isolatedContext(options = {}) {
+  const context = await browser.newContext({ ...options, serviceWorkers: "block" });
+  await context.route("**/*", route => {
+    const target = new URL(route.request().url());
+    return target.origin === base ? route.continue() : route.abort("blockedbyclient");
+  });
+  return context;
+}
+async function readyAppKeyFrame(page) {
+  const iframe = await page.waitForSelector("[data-hyperpass-overlay] iframe", { state: "attached" });
+  const frame = await iframe.contentFrame();
+  await frame.waitForURL(url => url.hash.startsWith("#app-key="), { waitUntil: "domcontentloaded" });
+  await frame.waitForFunction(() => window.Pako && window.Anchor && window.Consent &&
+    typeof showPanel === "function" && !!document.getElementById("adoptPrimary"));
+  return frame;
+}
+const ctx = await isolatedContext();
 const page = await ctx.newPage();
 page.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
 // Virtual passkey authenticator with PRF.
@@ -479,7 +497,7 @@ check("FTUE two doors, passkey-help collapsed",
 // Mobile: same two doors; recover + another-device are one
 // collapsed path, and pairing is reachable from it.
 {
-  const ctxM = await browser.newContext({
+  const ctxM = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => { console.log("PAGEERROR mobile chooser", e.message); failures++; });
@@ -786,9 +804,24 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     check("Save your backup downloads one encrypted backup file",
       /^hyperpass-encrypted-backup-fid-\d+\.json$/.test(dl.suggestedFilename()),
       dl.suggestedFilename());
-    const backupPath = "/tmp/hyperpass-harness-backup.json";
-    await dl.saveAs(backupPath);
-    const wrapper = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+    const backupPath = await dl.path();
+    if (!backupPath) throw new Error("missing backup download");
+    const savedText = fs.readFileSync(backupPath, "utf8");
+    const wrapper = JSON.parse(savedText);
+    const { inspectBackup, openBackup } = await import("../recovery/backup.mjs");
+    const { createRequire } = await import("node:module");
+    const reader = createRequire(import.meta.url)("../auth-crypto.js");
+    const offlineCopy = await inspectBackup(reader, savedText);
+    const password = "lantern velvet harbor cactus";
+    const recovered = await openBackup(reader, offlineCopy, "password", password,
+      address => address);
+    check("offline reader opens a real browser export", recovered === wrapper.record.custody);
+    const rehearsal = await page.evaluate(async ({ savedText, password }) => {
+      const before = localStorage.getItem("hs-auth-v1");
+      await AccountBackup.rehearse(A, savedText, load(), password, opensRecoveryCopy);
+      return before === localStorage.getItem("hs-auth-v1");
+    }, { savedText, password });
+    check("checking a downloaded copy leaves local identity untouched", rehearsal);
     check("one file contains account recovery and saved stamp",
       wrapper.type === "hyperpass-encrypted-backup" &&
       !!wrapper.record.recoverySealed && !!wrapper.record.passphraseSealed &&
@@ -803,6 +836,16 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
         document.getElementById("backupReminder").style.display === "none" &&
         document.getElementById("backupDone").style.display !== "none";
     }));
+    await page.click("#backupDone #fileCheck summary");
+    await page.setInputFiles("#fileCheckPick", backupPath);
+    await page.fill("#fileCheckSecret", password);
+    await page.click("#fileCheckRun");
+    await page.waitForFunction(() => document.getElementById("fileCheckNote")
+      .textContent.includes("This copy opens your account"), null, { timeout: 10000 });
+    check("first-run rehearsal shows only the public address and clears inputs",
+      (await page.textContent("#fileCheckAddress")) === recovered &&
+      !(await page.inputValue("#fileCheckSecret")) &&
+      !(await page.inputValue("#fileCheckPick")));
     await page.click("#backupFinish");
   }
   const life = await page.evaluate(() => {
@@ -947,7 +990,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       document.querySelectorAll("#accountSwitch .acctRow").length >= 2 &&
       document.getElementById("authHeadline").textContent === "Choose an account"));
   await page.evaluate(() => startCreateNew());
-  const ctxS = await browser.newContext({
+  const ctxS = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
@@ -1013,7 +1056,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // demo, secondary manages the ID on /auth. No divergent account
 // UI (profile editor, signer lists) on the landing.
 {
-  const ctx2 = await browser.newContext();
+  const ctx2 = await isolatedContext();
   const p2 = await ctx2.newPage();
   p2.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await p2.goto(base + "/");
@@ -1045,7 +1088,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // 5. Stranded in-app browser: Discord UA gets the bring-your-ID panel.
 {
-  const ctx3 = await browser.newContext({ userAgent:
+  const ctx3 = await isolatedContext({ userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Discord/123" });
   const p3 = await ctx3.newPage();
   await p3.goto(base + "/auth");
@@ -1088,7 +1131,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // button overrides an unreadable fg against its surface.
 {
   const enc = o => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const ctx4 = await browser.newContext();
+  const ctx4 = await isolatedContext();
   const p4 = await ctx4.newPage();
   const probe = async theme => {
     await p4.goto(base + "/auth?probe=" + Math.random() + "#theme=" + enc(theme));
@@ -1126,7 +1169,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
     const el = document.createElement("div"); el.id = "hp-mount";
     document.body.appendChild(el);
-    window.Hyperpass.configure({ ui: { theme: { surface: "#ffffff", fg: "#ffffff" } } });
+    window.Hyperpass.configure({ origin: location.origin, hypersnapNodes: [location.origin], ui: { theme: { surface: "#ffffff", fg: "#ffffff" } } });
     window.Hyperpass.button({ el, app: "contrast-test" });
   }, base + "/hyperpass.js");
   await p4.waitForTimeout(300);
@@ -1180,7 +1223,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // 7. Default design (2026-12-18): white/system-dark, small brand,
 // caller app prominent as Continue to <app>, sentence case.
 {
-  const ctx5 = await browser.newContext({ colorScheme: "light" });
+  const ctx5 = await isolatedContext({ colorScheme: "light" });
   const p5 = await ctx5.newPage();
   await p5.goto(base + "/auth");
   await p5.waitForTimeout(500);
@@ -1237,7 +1280,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     slug.create === "Create my Hypersnap ID",
     JSON.stringify(slug));
   await ctx5.close();
-  const ctx6 = await browser.newContext({ colorScheme: "dark" });
+  const ctx6 = await isolatedContext({ colorScheme: "dark" });
   const p6 = await ctx6.newPage();
   await p6.goto(base + "/auth");
   await p6.waitForTimeout(500);
@@ -1258,7 +1301,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // SDK sign-in pill lightly shaded with stronger border on white.
 {
   const probePage = async (scheme, path, btnId) => {
-    const c = await browser.newContext({ colorScheme: scheme });
+    const c = await isolatedContext({ colorScheme: scheme });
     const pg = await c.newPage();
     await pg.goto(base + path);
     await pg.waitForTimeout(600);
@@ -1375,7 +1418,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // provider create/sign-in UI must stay open inside the frame, and the
 // connect promise must not reject consent-required.
 {
-  const ctxM = await browser.newContext();
+  const ctxM = await isolatedContext();
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pM.goto(base + "/sdk-demo");
@@ -1425,7 +1468,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // replies success without hyperpass-ready. The SDK mounts the modal
 // frame hidden; sampled frames must never show a visible overlay.
 {
-  const ctxF = await browser.newContext();
+  const ctxF = await isolatedContext();
   const pF = await ctxF.newPage();
   pF.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pF.route("**/auth.html*", route => {
@@ -1470,7 +1513,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // Hardening: non-extractable vault key, origin-bound sealed leaf,
 // passphrase KDF floor. Real auth page, lexical-scope access.
 {
-  const ctxH = await browser.newContext();
+  const ctxH = await isolatedContext();
   const pH = await ctxH.newPage();
   pH.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pH.goto(base + "/auth");
@@ -1663,7 +1706,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // Profile settings: prefill, validation, preview fallback, save
 // submits USER_DATA, XSS fixture renders as text.
 {
-  const ctxP = await browser.newContext();
+  const ctxP = await isolatedContext();
   const pP = await ctxP.newPage();
   pP.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pP.goto(base + "/auth#account=1&view=profile");
@@ -2042,10 +2085,10 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     backupIdle.primary && backupIdle.primaryClass === "" &&
     backupIdle.primaryText === "Save your backup" &&
     JSON.stringify(backupIdle.order) === JSON.stringify(
-      ["settingsSaveBackup","settingsBackupFullAccess","settingsSavePako"]) &&
+      ["settingsSaveBackup","settingsBackupFullAccess","fileCheckRun","settingsSavePako"]) &&
     !backupIdle.duplicateDoors.length &&
     /One encrypted file for recovery/.test(backupIdle.upfront) &&
-    /Backup saved|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
+    /Backup exported|Save your one encrypted backup file|Check your recovery code/.test(backupIdle.status),
     JSON.stringify(backupIdle));
   await pP.locator("#settingsBackupRow").screenshot({ path:
     path.join(shotDirP, "hyperpass-settings-backup-one-file.png") });
@@ -2387,7 +2430,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // Education line + Help/Privacy/Terms footer and pages.
 {
-  const ctxE = await browser.newContext();
+  const ctxE = await isolatedContext();
   const pE = await ctxE.newPage();
   pE.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   const shotDir = path.join(ROOT, "..", "your_files", "hyperpass-harness");
@@ -2492,7 +2535,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 // Direct transport + incognito modal (subtraction slices 0-2).
 {
-  const ctxT = await browser.newContext();
+  const ctxT = await isolatedContext();
   const pT = await ctxT.newPage();
   pT.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pT.goto(base + "/auth");
@@ -2574,7 +2617,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
   // Incognito-like clean profile: no session/grant, comment request
   // must show a stable sign-in modal with plain reason, not vanish.
-  const ctxI = await browser.newContext();
+  const ctxI = await isolatedContext();
   const pI = await ctxI.newPage();
   pI.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pI.goto(base + "/sdk-demo.html");
@@ -2621,7 +2664,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
   // Persistent vault frame: two silent requests reuse one frame and
   // one in-memory vault keypair, the incognito consent-loop fix.
-  const ctxV = await browser.newContext();
+  const ctxV = await isolatedContext();
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pV.goto(base + "/sdk-demo.html");
@@ -3397,7 +3440,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
       "profile.update"],
     pubkey: "ef".repeat(32), durationDays: 30 };
   state.pairingDecision = null;
-  const ctxF = await browser.newContext({ viewport: { width: 390, height: 844 },
+  const ctxF = await isolatedContext({ viewport: { width: 390, height: 844 },
     isMobile: true, hasTouch: true });
   const pF = await ctxF.newPage();
   pF.on("pageerror", e => { console.log("PAGEERROR fw-pairing", e.message); failures++; });
@@ -3500,8 +3543,8 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   state.signers = []; state.signersByFid = null;
   const mobileOpts = { viewport: { width: 390, height: 844 },
     isMobile: true, hasTouch: true };
-  const ctxR = await browser.newContext(mobileOpts);
-  const ctxS = await browser.newContext(mobileOpts);
+  const ctxR = await isolatedContext(mobileOpts);
+  const ctxS = await isolatedContext(mobileOpts);
   const pR = await ctxR.newPage(), pS = await ctxS.newPage();
   pR.on("pageerror", e => { console.log("PAGEERROR receiver", e.message); failures++; });
   pS.on("pageerror", e => { console.log("PAGEERROR sender", e.message); failures++; });
@@ -3974,7 +4017,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 }
 { // Encrypted backup file: checksum wrapper, picker import,
   // tamper rejected, legacy paste still parses.
-  const ctxB = await browser.newContext();
+  const ctxB = await isolatedContext();
   const pB = await ctxB.newPage();
   pB.on("pageerror", e => { console.log("PAGEERROR backup file", e.message); failures++; });
   await pB.goto(base + "/auth", { waitUntil: "load" });
@@ -4015,7 +4058,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 { // Provider transfer: PRF absent or different routes to recovery,
   // never a dead end or wrong-account error. UV flag is enforced.
-  const ctxP = await browser.newContext({
+  const ctxP = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pP = await ctxP.newPage();
   pP.on("pageerror", e => { console.log("PAGEERROR prf", e.message); failures++; });
@@ -4086,7 +4129,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Video flow: passkey prompt fired before account select. Cold
   // select_account connect must render the account chooser first
   // with zero WebAuthn calls; passkey only after the explicit tap.
-  const ctxV = await browser.newContext({
+  const ctxV = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR video", e.message); failures++; });
@@ -4149,7 +4192,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // switch is silent: no consent, no passkey, no KEY_ADD. Then
   // hp-accounts is wiped (partitioned jar loss): app-remembered
   // identity rows still list every account.
-  const ctxM = await browser.newContext({
+  const ctxM = await isolatedContext({
     viewport: { width: 390, height: 844 } });
   const pM = await ctxM.newPage();
   pM.on("pageerror", e => {
@@ -4297,7 +4340,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 // reply carries the chosen name and no picture.
 {
   state.profileDisplay = null;
-  const ctxG = await browser.newContext({
+  const ctxG = await isolatedContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pG = await ctxG.newPage();
   pG.on("pageerror", e => { console.log("PAGEERROR profile-gate", e.message); failures++; });
@@ -4311,6 +4354,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   await pG.evaluate(() => {
     Hyperpass.configure({ origin: location.origin, authHash: null,
       ui: { placement: "modal" } });
+    Hyperpass.configure({ hypersnapNodes: [location.origin] });
     window.__gate = "pending";
     Hyperpass.connect({ app: "example-gate-test",
       appName: "Example Gate App", scopes: ["cast.publish"],
@@ -4401,14 +4445,15 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     gateResult && gateResult.displayName === "Typed Name" &&
     !gateResult.pfp && String(gateResult.fid) === String(state.fid) &&
     state.submits.length > submitsBeforeGate,
-    JSON.stringify(gateResult));
+    JSON.stringify({ fid: gateResult?.fid, expected: state.fid,
+      submitted: state.submits.length > submitsBeforeGate }));
   state.profileDisplay = undefined;
   await ctxG.close();
 }
 
 { // Generic app-key release/seal: consent overlay inside host
   // page/sheet, purpose supplied by app, cancel rejects plainly.
-  const ctxA = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const ctxA = await isolatedContext({ viewport: { width: 420, height: 900 } });
   const pA = await ctxA.newPage();
   pA.on("pageerror", e => { console.log("PAGEERROR app-key", e.message); failures++; });
   await pA.goto(base + "/sdk-demo.html");
@@ -4433,7 +4478,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameA = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameA = await readyAppKeyFrame(pA);
   await frameA.waitForFunction(() =>
     document.getElementById("stepAdopt")?.style.display === "block" &&
     /Release this app key/.test(
@@ -4478,7 +4523,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameB = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameB = await readyAppKeyFrame(pA);
   await frameB.waitForFunction(() =>
     /Save this app key/.test(
       document.getElementById("authHeadline").textContent),
@@ -4509,7 +4554,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameC = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameC = await readyAppKeyFrame(pA);
   await frameC.waitForFunction(() =>
     /Allow Example App access\?/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4622,7 +4667,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameD = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameD = await readyAppKeyFrame(pA);
   await frameD.waitForFunction(() =>
     /Set up your Thing/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4660,7 +4705,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameCold = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameCold = await readyAppKeyFrame(pA);
   await frameCold.waitForFunction(() =>
     /Set up your Main key/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -4717,7 +4762,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameE = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameE = await readyAppKeyFrame(pA);
   await frameE.waitForFunction(() =>
     /Allow Example App to publish as Agent Author\?/.test(
       document.getElementById("authHeadline").textContent) &&
@@ -5009,7 +5054,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pA.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameF = pA.frames().find(f => f.url().includes("#app-key="));
+  const frameF = await readyAppKeyFrame(pA);
   await frameF.evaluate(async anchor => {
     const custody = "0x" + "11".repeat(20);
     const now = Math.floor(Date.now() / 1000);
@@ -5245,7 +5290,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   // account + app + permission + requested end, Unlock primary,
   // Wrong account collapsed, no Create visible anywhere.
   {
-    const ctxL = await browser.newContext({
+    const ctxL = await isolatedContext({
       viewport: { width: 390, height: 844 },
       isMobile: true, hasTouch: true });
     const pL = await ctxL.newPage();
@@ -5367,7 +5412,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     }, { requestId, sequence });
     await pA.waitForSelector("[data-hyperpass-overlay] iframe",
       { timeout: 15000 });
-    return pA.frames().find(f => f.url().includes("#app-key="));
+    return await readyAppKeyFrame(pA);
   };
   const seedExistingFrame = async (frame, opts) => {
     await frame.evaluate(async ({ anchor, sequence, expires,
@@ -5527,7 +5572,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("native setup payload refused off relay",
     sealReq.code === 400 && /payload/.test(sealReq.body.error),
     JSON.stringify(sealReq.body));
-  const ctxN = await browser.newContext(
+  const ctxN = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pN = await ctxN.newPage();
   pN.on("pageerror", e => {
@@ -5734,7 +5779,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 
 { // First-seal generic: copy another sealed item, paste/create/
   // import offered; no derived existing item.
-  const ctxV = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const ctxV = await isolatedContext({ viewport: { width: 420, height: 900 } });
   const pV = await ctxV.newPage();
   pV.on("pageerror", e => { console.log("PAGEERROR first-seal", e.message); failures++; });
   await pV.goto(base + "/auth.html");
@@ -5898,7 +5943,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Human -> agent invite relay: defaults once, copyable
   // prompt/link/code, agent claims destination keys only,
   // exact request auto-registered, human pending approval.
-  const ctxI = await browser.newContext(
+  const ctxI = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pI = await ctxI.newPage();
   pI.on("pageerror", e => {
@@ -6002,7 +6047,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
 { // Cold setup E2E, virtual passkey: no ID -> profile-first
   // create -> register -> profile -> backup skip -> open app
   // keys -> create+seal item -> approve -> result meta flags.
-  const ctxS = await browser.newContext(
+  const ctxS = await isolatedContext(
     { viewport: { width: 420, height: 900 } });
   const pS = await ctxS.newPage();
   pS.on("pageerror", e => {
@@ -6034,7 +6079,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   });
   await pS.waitForSelector("[data-hyperpass-overlay] iframe",
     { timeout: 15000 });
-  const frameS = pS.frames().find(f => f.url().includes("#app-key="));
+  const frameS = await readyAppKeyFrame(pS);
   await frameS.waitForFunction(() =>
     document.getElementById("adoptSetupName") &&
     document.getElementById("adoptPrimary").textContent ===
@@ -6095,7 +6140,26 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("cold setup: item created+sealed, approve is last step", true);
   await pS.screenshot({ path: path.join(ROOT, "..", "your_files",
     "hyperpass-app-key", "setup-cold-approve.png") });
-  await frameS.click("#adoptPrimary");
+  const openReview = async () => {
+    const popup = pS.waitForEvent("popup", { timeout: 10000 });
+    await frameS.click("#adoptPrimary");
+    const review = await popup;
+    await review.waitForSelector("#review");
+    return review;
+  };
+  const cancelledReview = await openReview();
+  check("review is a separate signer page with no credential material",
+    new URL(cancelledReview.url()).origin === base &&
+    new URL(cancelledReview.url()).pathname === "/confirm-export.html" &&
+    await cancelledReview.isDisabled("#approve") &&
+    await cancelledReview.textContent("#site") === base);
+  await cancelledReview.click("#cancel");
+  await frameS.waitForFunction(() => !reviewingExport);
+  check("cancelling permanent release keeps the result pending",
+    await pS.evaluate(() => window.__setup === "pending"));
+  const approvedReview = await openReview();
+  await approvedReview.check("#understand");
+  await approvedReview.click("#approve");
   await pS.waitForFunction(() => window.__setup !== "pending",
     null, { timeout: 60000 });
   const setupResult = await pS.evaluate(() => window.__setup);

@@ -39,18 +39,14 @@ document.documentElement.classList.add("embed");</script>
 *{box-sizing:border-box}
 body{margin:0;background:var(--hp-surface);color:var(--hp-fg);
  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:15px}
-button{font:inherit;font-size:15px;font-weight:500;background:var(--hp-bg);
- color:var(--hp-on-bg);border:1px solid transparent;border-radius:999px;
- padding:12px 20px;cursor:pointer}
-button:hover{filter:brightness(1.06)}
-button.secondary{background:transparent;color:var(--hp-bg);
- border:1px solid var(--hp-border)}
-button.secondary:hover{background:var(--hp-surface2);filter:none}
-button:disabled{opacity:.45;cursor:default}
-input,textarea{font:inherit;background:var(--hp-surface);color:var(--hp-fg);
- border:1px solid var(--hp-border);border-radius:10px;padding:12px 14px}
-input:focus,textarea:focus{outline:2px solid var(--hp-bg);outline-offset:-1px}
-a{color:var(--hp-bg)}
+a{color:var(--hp-bg);text-underline-offset:3px}
+a:focus-visible{outline:3px solid var(--hp-bg);outline-offset:4px}
+.action{display:block;width:100%;margin:10px 0;text-decoration:none;
+ text-align:center;font-weight:600;background:var(--hp-bg);color:var(--hp-on-bg);
+ padding:13px 20px;border-radius:999px;border:1px solid transparent}
+.action.secondary{background:transparent;color:var(--hp-bg);border-color:var(--hp-border)}
+.action:hover{filter:brightness(1.06)}
+.action.secondary:hover{background:var(--hp-surface2)}
  .wrap{max-width:560px;margin:0 auto;padding:28px 24px 40px}
 .brand{display:flex;align-items:center;gap:8px;margin:4px 0 28px;
  font-size:15px;font-weight:500;color:var(--hp-muted)}
@@ -61,61 +57,43 @@ a{color:var(--hp-bg)}
 h1{font-size:28px;font-weight:500;line-height:1.3;margin:0 0 10px}
 h1 span{color:inherit}
 .sub{color:var(--hp-muted);line-height:1.55;font-size:15px;margin:0 0 20px}
-button{display:block;width:100%;margin:10px 0}
-#status{white-space:pre-wrap;word-break:break-all;color:var(--hp-muted);
- font-size:14px;line-height:1.55;margin-top:14px}
-#status:empty{display:none}
-html.embed .wrap{max-width:none;padding:20px}
-html.embed .door.dev,html.embed .brand{display:none}
-.door{border:1px solid var(--hp-border);border-radius:16px;
- padding:20px;margin:16px 0;text-align:left}
-.door h2{margin:0 0 8px;font-size:17px;font-weight:500}
-.door p{color:var(--hp-muted);font-size:14px;line-height:1.55;margin:0 0 8px}
-.door a{display:inline-block;margin:8px 16px 0 0;font-weight:500;text-decoration:none}
-.door a:hover{text-decoration:underline}
-.field{width:100%;margin:8px 0}
-.muted{color:var(--hp-muted)}
-.small{font-size:14px}
-#idCard{display:flex;gap:14px;align-items:center;margin:14px 0}
-#idPfp{width:64px;height:64px;border-radius:50%;background:var(--hp-surface2);object-fit:cover}
-#idName{font-size:20px;font-weight:500}
-.sectionTitle{font-size:16px;font-weight:500;margin:22px 0 8px}
-summary{cursor:pointer;color:var(--hp-bg);font-weight:500;margin:10px 0}
-.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;
- border-top-color:transparent;border-radius:50%;animation:sp .7s linear infinite;
- vertical-align:-2px;margin-right:8px}
-@keyframes sp{to{transform:rotate(360deg)}}
-button.busy{opacity:.75;pointer-events:none}
-details.appRow{border-bottom:1px solid var(--hp-border);padding:10px 2px;margin:0}
-details.appRow summary{color:var(--hp-fg);font-weight:400;margin:0}
-details.section{margin:22px 0 8px}
-details.section>summary{color:var(--hp-fg);font-size:16px;font-weight:500;
- margin:0;list-style:none;display:flex;align-items:center;gap:8px}
-details.section>summary::-webkit-details-marker{display:none}
-details.section>summary::after{content:"›";color:var(--hp-muted);
- font-size:20px;line-height:1;transition:transform .15s}
-details.section[open]>summary::after{transform:rotate(90deg)}
-details.section .count{color:var(--hp-muted);font-size:13px;font-weight:400}
-#attention{display:none;background:var(--hp-warn-bg);color:var(--hp-warn-fg);
- border-radius:12px;padding:12px 14px;margin:12px 0;font-size:14px;line-height:1.5}
-#version{color:var(--hp-muted);font-size:12px;margin-top:24px;text-align:center}
+.notice{font-size:14px;line-height:1.5;background:var(--hp-warn-bg);color:var(--hp-warn-fg);
+ border-radius:12px;padding:10px 14px;margin:18px 0}
+.guide{margin:26px 0}
+.guide h2{margin:0 0 8px;font-size:19px;font-weight:600}
+.guide a{display:block;padding:14px 0;border-top:1px solid var(--hp-border);
+ font-size:16px;font-weight:600;text-decoration:none}
+.guide a:hover{text-decoration:underline}
+.guide a span{display:block;color:var(--hp-muted);font-size:14px;
+ line-height:1.5;margin-top:4px;font-weight:400}
+footer{display:flex;align-items:center;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--hp-muted)}
+#version{margin-left:auto}
+.embed .guide,.embed footer{display:none}
+.embed .wrap{padding:18px}
+.embed .brand{margin-bottom:14px}
 </style></head><body><div class="wrap">
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <h1 id="headline"><span>Sign into Hypersnap</span></h1>
-<p class="sub" id="sub">Your passkey unlocks your encrypted backup. Apps get scoped, expiring permission. What you post is public.</p>
-<a href="/sdk-demo" style="text-decoration:none"><button id="tryDemo">Try Sign into Hypersnap</button></a>
-<a href="/auth" style="text-decoration:none"><button id="manageId" class="secondary">Manage your Hypersnap ID</button></a>
-<p class="muted small">Create or use your Hypersnap ID in the demo. It works in every Hypersnap app, and the account is yours. Profile, backup, recovery, and switching accounts live in one place.</p>
-<div class="door dev"><h2>For builders</h2>
-<p>One script tag adds Sign into Hypersnap, powered by Hyperpass, to your app. Users approve scoped, expiring permission once, then actions sign silently. Open source. Your encrypted backup is portable. Hyperpass cannot open it or act as you. Export your seed phrase or private key and leave anytime.</p>
-<a href="/sdk-demo">SDK demo</a>
-<a href="/sdk-demo">Give this to your agent</a>
-<a href="https://github.com/i001962/hyperpass">GitHub</a>
-</div>
-<div id="version"></div>
+<p class="sub" id="sub">Use a passkey to open your account. Choose what each app or agent can do and when its access ends.</p>
+<p class="notice">Experimental and unaudited. Use a test account. Keep funds and production keys out.</p>
+<a class="action" id="tryDemo" href="/sdk-demo">Try Sign into Hypersnap</a>
+<a class="action secondary" id="manageId" href="/auth">Manage your Hypersnap ID</a>
+<section class="guide" aria-labelledby="accountGuide">
+<h2 id="accountGuide">Keep access to your account</h2>
+<a href="/help">Lost a device?<span>Try a synced passkey or open the backup you saved.</span></a>
+<a href="/hyperpass-recovery.download" download="hyperpass-recovery.html">Download the offline recovery tool<span>Save the tool before you need it. Open the downloaded file while offline on a trusted computer.</span></a>
+</section>
+<section class="guide" aria-labelledby="builderGuide">
+<h2 id="builderGuide">For builders</h2>
+<a href="https://github.com/i001962/hyperpass#connect-a-page">Add sign-in<span>Start with identity alone. Request permission when your app needs it.</span></a>
+<a href="https://github.com/i001962/hyperpass/blob/main/docs/agent-access.md">Authorize an agent<span>Grant limited access without sharing a permanent key.</span></a>
+<a href="https://github.com/i001962/hyperpass/tree/main/verifier">Verify an action<span>Check a delegate’s permission using your own records.</span></a>
+<a href="https://github.com/i001962/hyperpass/blob/main/docs/operate.md">Run your own service<span>Choose your signer domain, relay and optional integrations.</span></a>
+</section>
+<footer><a href="https://github.com/i001962/hyperpass">Source</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><span id="version"></span></footer>
 </div>
 <script>
 "use strict";
-document.getElementById("version").textContent = "v2026.12.27-2058";
+document.getElementById("version").textContent = "Experimental";
 </script>
 </body></html>

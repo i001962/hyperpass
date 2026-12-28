@@ -1,0 +1,56 @@
+name: Hyperpass checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: python3 tests/test_public_assets.py
+      - run: npm --prefix tests test
+      - run: npm ci --prefix cloudflare --ignore-scripts
+      - run: npm --prefix cloudflare test
+      - run: npm --prefix cloudflare run build
+      - run: |
+          node recovery/build.mjs "$RUNNER_TEMP/independent.html"
+          cmp "$RUNNER_TEMP/independent.html" cloudflare/public/hyperpass-recovery.download
+  python-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: docker build -t hyperpass-local-check .
+      - run: |
+          docker run --rm --network none -i hyperpass-local-check python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import relay
+          from static_assets import public_asset, PUBLIC
+          root = Path(os.environ["PUBLIC_DIR"])
+          assert all(public_asset(root, "/" + name) for name in PUBLIC)
+          assert public_asset(root, "/hyperpass-recovery.download")
+          assert not Path("/app/tests").exists()
+          assert not Path("/app/.git").exists()
+          PY
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm install --prefix tests --ignore-scripts
+      - run: tests/node_modules/.bin/playwright-core install --with-deps chromium-headless-shell
+      - run: npm --prefix tests run test:browser

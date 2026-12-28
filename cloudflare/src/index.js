@@ -11,10 +11,6 @@ import { validateHandoffRequest, validateHandoffResult,
   from "./app-key-handoff.js";
 import { createRelayInvite, claimRelayInvite, inviteSummary,
   invitePrompt } from "./agent-invite-relay.js";
-import { verifyIpnsRecord, pushToRouting, decodeRecordBase64 }
-  from "./ipns-record.js";
-import { relayIpnsPush, relayIpnsKeys } from "./ipns-host.js";
-
 const MAX_BODY = 262144;
 // Device signer scopes. Bundle write accepts any live signer holding
 // these; requiring verify scope 12 broke framed/partitioned sessions
@@ -392,30 +388,9 @@ async function directoryWrite(request, env, id) {
     { stored: result.stored });
 }
 
-async function xVerify(request, hypersnap) {
-  const { fid, url } = await readJson(request);
-  if (!/^https:\/\/(x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d+/.test(String(url))) {
-    return json(400, { error: "paste the post URL, like https://x.com/you/status/123" });
-  }
-  const response = await fetch(
-    `https://publish.twitter.com/oembed?url=${encodeURIComponent(url)}`,
-  );
-  if (!response.ok) return json(502, { error: "could not read that post" });
-  const post = await response.json();
-  const handle = String(post.author_url || "").replace(/\/$/, "").split("/").pop();
-  const match = String(post.html || "").match(/\b([0-9a-fA-F]{128})\b/);
-  if (!handle || !match) return json(400, { error: "no proof signature found in that post" });
-  const statement = `hypersnap-x-link-v1 fid=${fid} handle=${handle.toLowerCase()}`;
-  const signers = await hypersnap.signers(fid);
-  for (const signer of signers) {
-    if (await verifyEd25519(signer.key, statement, match[1])) {
-      return json(200, { verified: true, fid: String(fid), handle, postUrl: url });
-    }
-  }
-  return json(400, { error: `signature in that post does not match FID ${fid} and @${handle}` });
-}
-
-export default {
+// The core entry point has no publishing, image or X dependencies.
+export function createRelay(services = []) {
+  return {
   async fetch(request, env) {
     const url = new URL(request.url);
     const hypersnap = new Hypersnap(env);
@@ -563,40 +538,6 @@ export default {
         }
         if (request.method === "PUT")
           return appKeyBundleWrite(request, env, cid, hypersnap);
-      }
-      if (url.pathname === "/api/pfp" && request.method === "GET") {
-        // Generic profile-picture proxy: sandboxed embeds cannot load
-        // arbitrary image hosts (CSP, CORS). Resolve pfp URL from node
-        // user data, fetch with size cap, serve with CORS + cache.
-        const fid = url.searchParams.get("fid") || "";
-        if (!/^\d{1,19}$/.test(fid)) return json(400, { error: "bad fid" });
-        const nodeBase = env.HYPERSNAP_NODE || "https://hypersnap.castrater.xyz";
-        const ud = await fetch(nodeBase + "/v1/userDataByFid?fid=" + fid);
-        if (!ud.ok) return json(502, { error: "node read failed" });
-        const messages = (await ud.json()).messages || [];
-        let pfp = null;
-        for (const m of messages) {
-          const b = m.data && m.data.userDataBody;
-          if (b && b.type === "USER_DATA_TYPE_PFP") pfp = b.value;
-        }
-        if (!pfp) return json(404, { error: "no pfp" });
-        let target;
-        try { target = new URL(pfp); } catch { return json(502, { error: "bad pfp url" }); }
-        if (target.protocol !== "https:" ||
-            /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(target.hostname))
-          return json(502, { error: "pfp url not allowed" });
-        const img = await fetch(target, { redirect: "follow" });
-        const type = img.headers.get("content-type") || "";
-        if (!img.ok || !type.startsWith("image/"))
-          return json(502, { error: "pfp fetch failed" });
-        const buf = await img.arrayBuffer();
-        if (buf.byteLength > 2097152) return json(502, { error: "pfp too large" });
-        return new Response(buf, { headers: {
-          "content-type": type,
-          "cache-control": "public, max-age=86400",
-          "access-control-allow-origin": "*",
-          "x-content-type-options": "nosniff",
-        } });
       }
       if (url.pathname === "/api/registration-info") {
         return json(200, await hypersnap.registrationInfo());
@@ -940,50 +881,13 @@ export default {
           return json(200, { status: rec ? rec.status : "expired" });
         }
       }
-      if (url.pathname === "/api/x-verify" && request.method === "POST") {
-        return xVerify(request, hypersnap);
-      }
-      if (url.pathname.startsWith("/api/ipns-record/") && request.method === "GET") {
-        const name = decodeURIComponent(url.pathname.slice("/api/ipns-record/".length));
-        const rec = await env.BUNDLES.getByName("ipns:" + name).ipnsGet();
-        // Unknown name is an expected state, not an error.
-        return rec
-          ? json(200, { name, published: true, value: rec.value, sequence: rec.sequence, validity: rec.validity })
-          : json(200, { name, published: false, sequence: 0 });
-      }
-      if (url.pathname === "/api/ipns-record" && request.method === "POST") {
-        const { name, record } = await readJson(request);
-        if (typeof name !== "string" || typeof record !== "string" || record.length > 8192)
-          return json(400, { error: "name and record required" });
-        const decoded = decodeRecordBase64(record);
-        if (!decoded)
-          return json(400, { error: "record must be base64" });
-        const envelope = decoded.bytes;
-        const verified = await verifyIpnsRecord(name, envelope);
-        if (verified.error) return json(400, { error: verified.error });
-        const stored = await env.BUNDLES.getByName("ipns:" + name).ipnsPut({
-          value: verified.value, sequence: verified.sequence,
-          validity: verified.validity,
-          record: decoded.normalized,
-        });
-        if (stored.status !== 200) return json(stored.status, stored);
-        await env.BUNDLES.getByName("ipns:index").ipnsIndexAdd(name);
-        const routed = await pushToRouting(name, envelope, env).catch(() => false);
-        return json(200, { name, value: verified.value,
-          sequence: verified.sequence, routed });
-      }
-      if (url.pathname === "/api/ipns-host/push" && request.method === "POST") {
-        const pushed = await relayIpnsPush(request, env);
-        return json(pushed.status, pushed.body);
-      }
-      if (url.pathname.startsWith("/api/ipns-host/keys/") && request.method === "GET") {
-        const name = decodeURIComponent(url.pathname.slice("/api/ipns-host/keys/".length));
-        const host = await relayIpnsKeys(name, env);
-        return json(host.status, host.body);
-      }
       if (url.pathname === "/api/submit" && request.method === "POST") {
         const { message } = await readJson(request);
         return json(200, await hypersnap.submit(fromHex(message)));
+      }
+      for (const service of services) {
+        if (!service.matches(url.pathname, request.method)) continue;
+        return await service.handle({ request, env, url, hypersnap, json, readJson, verifyEd25519 });
       }
       return json(404, { error: "not found" });
     } catch (error) {
@@ -995,16 +899,10 @@ export default {
     }
   },
 
-  // IPNS records expire out of routing; re-push stored records daily
-  // while they are still valid. Only the signed record is held, so
-  // this cannot move anyone's pointer, only keep it alive.
   async scheduled(event, env) {
-    const names = await env.BUNDLES.getByName("ipns:index").ipnsIndexList();
-    for (const name of names) {
-      const rec = await env.BUNDLES.getByName("ipns:" + name).ipnsGet();
-      if (!rec || Date.parse(rec.validity) < Date.now() + 86400e3) continue;
-      const envelope = Uint8Array.from(atob(rec.record), (c) => c.charCodeAt(0));
-      await pushToRouting(name, envelope, env).catch(() => false);
-    }
+    for (const service of services) await service.scheduled?.(event, env);
   },
-};
+  };
+}
+
+export default createRelay();

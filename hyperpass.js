@@ -8,12 +8,10 @@
 (function () {
   "use strict";
   let origin = "https://hyperpass.castrater.xyz";
-  // Code-delivery trust: SHA-256 of the signer page this SDK release
-  // expects. SRI pins this SDK in the app page; this pins the signer
-  // page the SDK opens. A host serving tampered signer code fails
-  // verification and the popup never opens. Self-hosters set their
-  // own via configure({ authHash }); null disables for local dev.
-  let authHash = "79e37993423a1ede2d28f087536a3aa0a94fd2b8470de731bfd6331a50988ab9";
+  // Deployment preflight checks the fetched page. Browser navigation is
+  // a separate request and still requires a trusted signer origin.
+  // A signed manifest supplements the SDK pin. It cannot replace it.
+  let authHash = "ec6c7877a44091da0d7d138ff0e0b680155f3182ec18ffa6d16e51e26444e15d";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -62,6 +60,7 @@
   // hash to match the manifest. Release key never lives on server.
   let manifestKey = null;
   async function verifySignerPage() {
+    if (!authHash && manifestKey) throw new Error("manifest requires a signer page pin");
     if (!authHash) return true;
     if (authVerified === origin) return true;
     let expected = authHash;
@@ -84,9 +83,14 @@
       if (!mr.ok) throw new Error("release manifest unreachable");
       const m = await mr.json();
       if (!m.sig) throw new Error("release manifest unsigned");
-      const canonical = JSON.stringify(
-        { version: m.version, files: m.files, issued: m.issued },
-        ["files", "issued", "version"]);
+      if (m.format !== 2 || m.alg !== "Ed25519" ||
+          !m.files || typeof m.files !== "object" || Array.isArray(m.files) ||
+          !Object.values(m.files).every(v => /^sha256:[0-9a-f]{64}$/.test(v)))
+        throw new Error("unsupported release manifest");
+      const canonical = JSON.stringify({
+        format: 2, alg: "Ed25519", version: m.version, issued: m.issued,
+        files: Object.entries(m.files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+      });
       const pub = await crypto.subtle.importKey("raw",
         Uint8Array.from(atob(manifestKey), c => c.charCodeAt(0)),
         { name: "Ed25519" }, false, ["verify"]);
@@ -94,7 +98,8 @@
         Uint8Array.from(atob(m.sig), c => c.charCodeAt(0)),
         new TextEncoder().encode(canonical));
       if (!ok) throw new Error("release manifest signature invalid");
-      expected = (m.files["auth.html"] || "").replace("sha256:", "");
+      if (m.files["auth.html"] !== "sha256:" + expected)
+        throw new Error("release does not match the pinned signer page");
     }
     // Code assets are no-store, but a stale edge/browser copy can
     // still answer once after a deploy. On mismatch, retry once

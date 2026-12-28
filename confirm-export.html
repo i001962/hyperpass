@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Review a permanent copy · Hyperpass</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;color:#18251f;background:#f4f6f4;margin:0}
+main{margin:3vh auto;max-width:30rem;padding:1.5rem;background:white;border-radius:1.25rem}
+h1{font-size:1.7rem;line-height:1.1;letter-spacing:-.03em}small,dt{color:#526258;font-weight:600}
+dl{padding:1rem;background:#f4f6f4;border-radius:.75rem}dd{margin:0 0 .65rem;font-weight:600;overflow-wrap:anywhere}
+dd:last-child{margin:0}label{display:block;padding:.5rem 0}input{width:1.15rem;height:1.15rem;vertical-align:middle}
+button{background:white;border:1px solid #65786e;border-radius:.75rem;padding:.85rem;width:100%;font:inherit;font-weight:600;margin-top:.65rem;cursor:pointer}
+#approve{background:#8b3122;color:white;border-color:transparent}#approve:disabled{opacity:.45;cursor:default}
+</style></head>
+<body><main><small>HYPERPASS / KEY EXPORT</small>
+<p id="waiting" role="status">Start this review from a Hyperpass export request.</p>
+<section id="review" hidden>
+<h1>Share a permanent copy?</h1>
+<p>This app can keep using the key after you disconnect. You cannot recall the copy. For temporary access, cancel and request a limited permission instead.</p>
+<dl>
+<dt>Requesting site</dt><dd id="site"></dd>
+<dt>App ID provided by the site</dt><dd id="app"></dd>
+<dt>Selected app key</dt><dd id="item"></dd>
+<dt>Your Hypersnap ID</dt><dd id="fid"></dd>
+</dl>
+<label><input type="checkbox" id="understand" autocomplete="off"> I trust this destination with a permanent copy.</label>
+<button id="cancel" type="button">Cancel</button>
+<button id="approve" type="button" disabled>Share a permanent copy</button>
+</section></main>
+<script>
+"use strict";
+if (window.top === window && window.opener && location.origin !== "null") {
+  const el = id => document.getElementById(id);
+  const parentWindow = window.opener;
+  const send = data => parentWindow.postMessage(data, location.origin);
+  let received = false;
+  window.addEventListener("message", event => {
+    if (received || event.source !== parentWindow || event.origin !== location.origin ||
+        event.data?.type !== "hp-export-review") return;
+    received = true;
+    for (const id of ["site", "app", "item", "fid"])
+      el(id).textContent = event.data[id];
+    el("waiting").hidden = true;
+    el("review").hidden = false;
+    el("understand").checked = false;
+    el("understand").onchange = () => { el("approve").disabled = !el("understand").checked; };
+    const finish = approved => {
+      el("review").hidden = true;
+      send({ type: "hp-export-decision", approved });
+    };
+    el("cancel").onclick = () => finish(false);
+    el("approve").onclick = () => { if (el("understand").checked) finish(true); };
+    el("cancel").focus();
+  });
+  send({ type: "hp-export-ready" });
+}
+</script></body></html>

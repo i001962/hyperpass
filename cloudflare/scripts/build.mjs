@@ -1,20 +1,13 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const publicDir = path.resolve(here, "../public");
-const assets = [
-  "index.html", "auth.html", "sdk-demo.html", "help.html",
-  "privacy.html", "terms.html", "hyperpass.js", "byo-wallet.js",
-  "auth-crypto.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
-  "pako.js", "app-key.js", "consent.js", "anchor.js",
-  "player.png", "og.png", "logo.jpg", "logo.svg", "logo-inverse.svg",
-  "favicon.svg", "favicon.png", "favicon.ico", "apple-touch-icon.png",
-  "icon-192.png", "icon-512.png", "avatar.png",
-];
+const assets = JSON.parse(await readFile(path.join(root, "public-assets.json"), "utf8"));
 
 await rm(publicDir, { recursive: true, force: true });
 await mkdir(publicDir, { recursive: true });
@@ -26,6 +19,9 @@ await cp(path.join(root, "brand"), path.join(publicDir, "brand"),
 await mkdir(path.join(publicDir, ".well-known"), { recursive: true });
 await copyFile(path.join(root, ".well-known/hyperpass-manifest.json"),
   path.join(publicDir, ".well-known/hyperpass-manifest.json"));
+// Serve as an attachment, never as a hosted recovery surface.
+execFileSync(process.execPath, [path.join(root, "recovery/build.mjs"),
+  path.join(publicDir, "hyperpass-recovery.download")]);
 // CSP: inline scripts/styles are allowed by exact SHA-256 hash,
 // never 'unsafe-inline' for scripts. Hashes are computed from the
 // shipped HTML at build time, so a code change cannot silently
@@ -48,7 +44,7 @@ const inlineHashes = async (files, tag) => {
   }
   return [...hashes].join(" ");
 };
-const htmlFiles = ["index.html", "auth.html", "sdk-demo.html",
+const htmlFiles = ["confirm-export.html", "index.html", "auth.html", "sdk-demo.html",
   "help.html", "privacy.html", "terms.html"];
 const scriptHashes = await inlineHashes(htmlFiles, "script");
 const styleHashes = await inlineHashes(htmlFiles, "style");
@@ -65,5 +61,8 @@ await writeFile(path.join(publicDir, "_headers"), `/*
   Cache-Control: no-store
 /auth
   Cache-Control: no-store
+/hyperpass-recovery.download
+  Content-Disposition: attachment; filename="hyperpass-recovery.html"
+  Content-Type: application/octet-stream
 `);
 console.log(`copied ${assets.length} public assets`);
