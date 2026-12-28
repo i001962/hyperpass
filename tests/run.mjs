@@ -6115,7 +6115,26 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("cold setup: item created+sealed, approve is last step", true);
   await pS.screenshot({ path: path.join(ROOT, "..", "your_files",
     "hyperpass-app-key", "setup-cold-approve.png") });
-  await frameS.click("#adoptPrimary");
+  const openReview = async () => {
+    const popup = pS.waitForEvent("popup", { timeout: 10000 });
+    await frameS.click("#adoptPrimary");
+    const review = await popup;
+    await review.waitForSelector("#review");
+    return review;
+  };
+  const cancelledReview = await openReview();
+  check("review is a separate signer page with no credential material",
+    new URL(cancelledReview.url()).origin === base &&
+    new URL(cancelledReview.url()).pathname === "/confirm-export.html" &&
+    await cancelledReview.isDisabled("#approve") &&
+    await cancelledReview.textContent("#site") === base);
+  await cancelledReview.click("#cancel");
+  await frameS.waitForFunction(() => !reviewingExport);
+  check("cancelling permanent release keeps the result pending",
+    await pS.evaluate(() => window.__setup === "pending"));
+  const approvedReview = await openReview();
+  await approvedReview.check("#understand");
+  await approvedReview.click("#approve");
   await pS.waitForFunction(() => window.__setup !== "pending",
     null, { timeout: 60000 });
   const setupResult = await pS.evaluate(() => window.__setup);

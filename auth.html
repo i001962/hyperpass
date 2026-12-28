@@ -4442,6 +4442,7 @@ async function refreshProfile() {
 }
 let pairingReq = null;
 function setSession(s, how) {
+  hideCustodyExport();
   clearFileCheck();
   if (session && session !== s) wipeCustodyBuffers(session);
   session = s;
@@ -6804,7 +6805,7 @@ if (location.hash.includes("view=profile")) {
   setTimeout(() => { $("profileSettings").scrollIntoView(); }, 300);
 }
 function showPanel(id) {
-  if (currentPanel === "stepKeys" && id !== "stepKeys") clearFileCheck();
+  if (currentPanel === "stepKeys" && id !== "stepKeys") { clearFileCheck(); hideCustodyExport(); }
   currentPanel = id;
   if (document.body.classList.contains("hp-sandbox-blocked")) {
     for (const el of document.querySelectorAll("[id^='step'], #confirmBox"))
@@ -9258,7 +9259,69 @@ function delegateDurationOptions() {
         .toLocaleDateString() + " (as requested)" });
   return opts;
 }
-async function appKeyApprove() {
+// The embedded sheet selects the item. Only the separate signer-origin
+// window can approve exporting a permanent copy. It sees labels, no keys.
+let reviewingExport = false;
+function reviewCopy(request, selected) {
+  if (window.top === window)
+    return askConfirm("Give " + request.app + " a permanent copy of " +
+      (selected.label || request.item) + " for FID " + session.fid +
+      "? Disconnecting cannot recall the copy. Only continue if you trust the destination.");
+  let site = location.ancestorOrigins?.[0];
+  if (!site && document.referrer) {
+    try { site = new URL(document.referrer).origin; } catch {}
+  }
+  if (!site || site === "null") throw new Error("Cannot identify the requesting site. Open the app directly and try again.");
+  const review = window.open("/confirm-export.html", "_blank", "popup,width=490,height=760");
+  if (!review) throw new Error("Allow the Hyperpass review window to continue. Nothing was shared.");
+  const details = { type: "hp-export-review", site, app: request.app,
+    item: (selected.label || request.item) + " (" + request.item + ")",
+    fid: String(session.fid) };
+  return new Promise(resolve => {
+    const finish = decision => {
+      clearInterval(poll);
+      window.removeEventListener("message", receive);
+      window.removeEventListener("pagehide", cancel);
+      try { review.close(); } catch {}
+      resolve(decision);
+    };
+    const cancel = () => finish(false);
+    const receive = event => {
+      if (event.origin !== location.origin || event.source !== review) return;
+      if (event.data?.type === "hp-export-ready") review.postMessage(details, location.origin);
+      if (event.data?.type === "hp-export-decision") finish(event.data.approved === true);
+    };
+    const stop = Math.min(request.expires, Date.now() + 120000);
+    const poll = setInterval(() => {
+      if (review.closed || Date.now() >= stop || request !== adoptReq ||
+          request.resultSent || selected.id !== appKeySelectedId) cancel();
+    }, 300);
+    window.addEventListener("message", receive);
+    window.addEventListener("pagehide", cancel);
+  });
+}
+async function reviewPermanentCopy() {
+  if (reviewingExport || !session || !adoptReq || adoptState === "sending") return;
+  const request = adoptReq, owner = session;
+  const item = appKeyItems.find(entry => entry.id === appKeySelectedId);
+  if (!item) return;
+  const recipient = request.publicKey;
+  reviewingExport = true;
+  try {
+    const approved = await reviewCopy(request, item);
+    if (request !== adoptReq || request.resultSent || session !== owner) return;
+    if (!approved || recipient !== request.publicKey || item.id !== appKeySelectedId ||
+        !appKeyItems?.includes(item) || Date.now() >= request.expires) {
+      adoptNoteText = "Nothing was shared. Review the selected key before trying again.";
+      renderAdopt();
+      return;
+    }
+    await appKeyApprove({ request, owner, item, recipient });
+  } catch (err) {
+    if (request === adoptReq) { adoptNoteText = err.message; renderAdopt(); }
+  } finally { reviewingExport = false; }
+}
+async function appKeyApprove(review) {
   if (!adoptReq || adoptState === "sending") return;
   const { appKeyExpired, sealReleasePayload } =
     await import("./app-key.js");
@@ -9431,6 +9494,10 @@ async function appKeyApprove() {
     }
     const item = appKeyItems.find(i => i.id === appKeySelectedId);
     if (!item) throw new Error("Choose an app key first, or create one.");
+    if (!review || review.request !== adoptReq || review.owner !== session ||
+        review.item !== item || review.recipient !== adoptReq.publicKey ||
+        adoptReq.resultSent || appKeyExpired(adoptReq))
+      throw new Error("Review this permanent copy again. Nothing was shared.");
     // Record consent in the Pako core, then release only this
     // app's own item under that consent.
     const now = Math.floor(Date.now() / 1000);
@@ -10762,7 +10829,7 @@ function renderAdopt() {
     primary.textContent = adoptState === "sending"
       ? "Releasing…" : "Approve — release app key";
     primary.disabled = adoptState === "sending";
-    primary.onclick = appKeyApprove;
+    primary.onclick = reviewPermanentCopy;
   } else if (actingForMismatch()) {
     if (isAnchorReq()) renderAnchorIdentity(extra);
     site.textContent =
@@ -11095,8 +11162,23 @@ $("newRecovery").onclick = async () => {
   $("recovery").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
+function hideCustodyExport() {
+  $("keysOut").value = "";
+  $("keysOut").style.display = "none";
+}
+window.addEventListener("pagehide", hideCustodyExport);
+document.addEventListener("visibilitychange", () => { if (document.hidden) hideCustodyExport(); });
 $("exportKeys").onclick = async () => {
   if (!session) return;
+  if (window.top !== window) {
+    const link = document.createElement("a");
+    link.href = location.origin + "/auth";
+    link.rel = "noopener noreferrer";
+    link.target = "_blank";
+    link.textContent = "Open Hyperpass in a separate tab";
+    $("keysNote").replaceChildren("For a private export, open Settings → Passkeys and recovery there. ", link);
+    return;
+  }
   if (!(await requireCustody())) return;
   if (!(await askConfirm("Show your private keys?\n\nAnyone with the private key controls your FID forever. Never paste it into a website you do not trust, never share it. Only do this to import into another Hypersnap client you control."))) return;
   const phrase = session.entropy
@@ -11110,8 +11192,7 @@ $("exportKeys").onclick = async () => {
     "Signer public key: " + A.hex(session.signerPub);
   showPanel("stepKeys");
   $("keysOut").style.display = "block";
-  setTimeout(() => { $("keysOut").value = "";
-    $("keysOut").style.display = "none"; }, 120000);
+  setTimeout(hideCustodyExport, 30000);
   $("keysOut").scrollIntoView({ behavior: "smooth", block: "center" });
   $("keysNote").textContent = session.entropy
     ? "This export is for another wallet or client, not everyday Hyperpass sign-in. Write the seed phrase down offline. Importing it in MetaMask or another Hypersnap client recovers this custody account. Keep it secret." +

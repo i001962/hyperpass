@@ -7,7 +7,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const publicDir = path.resolve(here, "../public");
 const assets = [
-  "index.html", "auth.html", "sdk-demo.html", "help.html",
+  "index.html", "auth.html", "confirm-export.html", "sdk-demo.html", "help.html",
   "privacy.html", "terms.html", "hyperpass.js", "byo-wallet.js",
   "auth-crypto.js", "account-backup.js", "hypersnap.js", "bip39.js", "qrcode.min.js",
   "pako.js", "app-key.js", "consent.js", "anchor.js",
@@ -48,7 +48,7 @@ const inlineHashes = async (files, tag) => {
   }
   return [...hashes].join(" ");
 };
-const htmlFiles = ["index.html", "auth.html", "sdk-demo.html",
+const htmlFiles = ["confirm-export.html", "index.html", "auth.html", "sdk-demo.html",
   "help.html", "privacy.html", "terms.html"];
 const scriptHashes = await inlineHashes(htmlFiles, "script");
 const styleHashes = await inlineHashes(htmlFiles, "style");
