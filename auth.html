@@ -9213,6 +9213,16 @@ function actingForSentence() {
     roleName(roles.sponsor, "you") + ". Operator: " +
     operator + ". " + initiationSentence();
 }
+// Human initiation is request metadata, never proof of ownership.
+// Preserve the full review for mismatched identities and sponsor changes.
+function humanAccessReview() {
+  if (!adoptReq || !adoptReq.initiationVerified ||
+      adoptReq.initiation?.initiatedBy !== "human" ||
+      adoptReq.kind !== "setup" || isAnchorRenewReq()) return false;
+  const roles = actingForDisplay();
+  return !!(roles && roles.mode === "agent" && !roles.blocked &&
+    !roles.sponsorChanged);
+}
 function adoptConsentTitle() {
   const roles = actingForDisplay();
   const scopes = (adoptReq && adoptReq.scopes) || [];
@@ -9222,6 +9232,7 @@ function adoptConsentTitle() {
   if (roles && roles.mode === "agent") {
     const author = roleName(roles.author, "the agent");
     if (roles.blocked) return "Choose a sponsor account";
+    if (humanAccessReview()) return "Review permissions for " + author + "?";
     if (isAnchorRenewReq())
       return "Renew " + author + " publishing access?";
     return verb ? "Allow " + adoptAppName() + " to " + verb +
@@ -10390,6 +10401,31 @@ function renderAdopt() {
         "released, that copy cannot be taken back or expired. " +
         "Hyperpass does not know " +
         "what the item is for.";
+  const reviewing = humanAccessReview();
+  if (reviewing) {
+    const roles = actingForDisplay();
+    const ctx = adoptReq.context || {};
+    const where = ctx.destination?.label || ctx.label || adoptReq.label;
+    const operator = roleName(roles.operator, adoptAppName());
+    const author = roleName(roles.author, "the agent");
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Request details";
+    const description = document.createElement("p");
+    description.textContent = actingForSentence() +
+      "Request ID: " + adoptReq.initiation.requestDigest;
+    details.append(summary, description);
+    extra.appendChild(details);
+    body.textContent = (where ? where + " · " : "") +
+      (ctx.detail ? ctx.detail + ". " : "") +
+      (operator !== author ? "Operated by " + operator + ". " : "") +
+      adoptReq.scopes.map(delegateScopeWords).join(", ") +
+      ". Requested until " + new Date(adoptReq.until * 1000)
+        .toLocaleDateString() + ". " +
+      (roles.authenticated ? "Approving uses " +
+        roleLabel(roles.sponsor, "this account") + "."
+        : "Unlock your account to review. This does not grant access.");
+  }
   const selected = appKeySelectedCustody();
   const allAccounts = knownAccounts().filter(a => !a.guest)
     .slice().sort((a, b) =>
@@ -10449,12 +10485,12 @@ function renderAdopt() {
     const choose = document.createElement("button");
     choose.className = "secondary";
     choose.id = "chooseSponsorAccount";
-    choose.textContent = "Choose a different sponsor account";
+    choose.textContent = reviewing ? "Switch account" : "Choose a different sponsor account";
     choose.onclick = () => { adoptReq.showAccounts = true;
       renderAdopt(); };
     box.appendChild(choose);
   }
-  if (allAccounts.length > 1 && !adoptReq.showAccounts) {
+  if (!reviewing && allAccounts.length > 1 && !adoptReq.showAccounts) {
     const wrong = document.createElement("details");
     wrong.id = "wrongAccount";
     const sum = document.createElement("summary");
@@ -10512,6 +10548,8 @@ function renderAdopt() {
           : roles && roles.mode === "agent"
             ? "Choose sponsor account" : "Unlock with passkey";
         primary.disabled = false;
+        if (reviewing && roles.account?.fid)
+          primary.textContent = "Unlock to review permissions";
         primary.onclick = () => appKeyUnlockAccount(null);
       }
       if (adoptReq.kind === "setup" && !isAnchorRenewReq() &&
@@ -10636,7 +10674,7 @@ function renderAdopt() {
       ? "Your wallet will sign this permission once."
       : isAnchorRenewReq()
         ? "Current access is below."
-        : "Nothing is shared until you tap Allow.";
+        : reviewing ? "Review access before approving." : "Nothing is shared until you tap Allow.";
     const anchorIdentity = isAnchorReq()
       ? renderAnchorIdentity(extra) : null;
     if (!mismatch && isAnchorReq() && appKeyItems.length) {
@@ -10846,6 +10884,8 @@ function renderAdopt() {
         ? "Choose your main key" : "Checking your main key…"
       : adoptReq.wallet ? "Allow with wallet"
       : renewExisting ? "Extend access" : "Allow";
+    if (reviewing && !anchorBlocked && !adoptReq.wallet && adoptState !== "sending")
+      primary.textContent = "Approve permissions";
     primary.disabled = adoptState === "sending" || anchorBlocked ||
       !delegateGrant().scopes.length ||
       !!actingForSponsorChange();
