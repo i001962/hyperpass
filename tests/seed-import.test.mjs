@@ -82,7 +82,8 @@ async function newPage() {
     automaticPresenceSimulation: true } });
   await page.goto(base + "/auth");
   await page.waitForTimeout(600);
-  // One tap from the chooser to the phrase field.
+  check("seed import starts collapsed", !await page.isVisible("#seedPhraseDoor"));
+  await page.click("#otherWays summary");
   await page.click("#seedPhraseDoor");
   await page.waitForTimeout(400);
   const door = await page.evaluate(() => ({
@@ -91,7 +92,7 @@ async function newPage() {
     seed: document.getElementById("seedImportAdvanced").open,
     visible: document.getElementById("seedPhrase").offsetParent !== null,
     focused: document.activeElement.id === "seedPhrase" }));
-  check("seed phrase door: one tap to focused phrase field",
+  check("seed phrase door opens focused phrase field",
     !door.otherWays && !door.recover && door.seed && door.visible &&
     door.focused, JSON.stringify(door));
   return { ctx, page };

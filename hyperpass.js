@@ -11,7 +11,7 @@
   // Deployment preflight checks the fetched page. Browser navigation is
   // a separate request and still requires a trusted signer origin.
   // A signed manifest supplements the SDK pin. It cannot replace it.
-  let authHash = "09862a92d4c6063e177d32497c9385d5986c8cc930a62ad23130a755ebdad3b6";
+  let authHash = "6a5602d165c6ab5a20c934d514def552f7ed1cb9f1b635515adc402be54482bc";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has
@@ -418,8 +418,9 @@
     const x = document.createElement("button");
     x.type = "button"; x.textContent = "\u00d7";
     x.setAttribute("aria-label", "Close");
-    x.style.cssText = "position:absolute;top:14px;right:14px;z-index:2;width:36px;height:36px;" +
-      "border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer";
+    x.style.cssText = "position:absolute;top:14px;right:14px;z-index:2;width:40px;height:40px;" +
+      "display:grid;place-items:center;padding:0;margin:0;box-sizing:border-box;" +
+      "border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font:24px/1 system-ui;cursor:pointer";
     const onKey = e => { if (e.key === "Escape" && onClose) onClose(); };
     x.onclick = () => { if (onClose) onClose(); };
     document.addEventListener("keydown", onKey);

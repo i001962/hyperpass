@@ -85,16 +85,6 @@ details:not([open])>:not(summary){display:none!important}
 #settingsXDetails button.quiet{width:auto;text-align:left;padding-left:0}
 #accountSwitch{margin:14px 0 4px}
 #stepStart.choosing{display:flex;flex-direction:column}
-#stepStart.choosing #accountSwitch{order:1}
-#stepStart.choosing #unlock{order:2}
-#stepStart.choosing #guestChoice{order:3}
-#stepStart.choosing #walletDoor{order:4}
-#stepStart.choosing #walletDoorNote{order:5}
-#stepStart.choosing #seedPhraseDoor{order:6}
-#stepStart.choosing #seedPhraseDoorNote{order:7}
-#stepStart.choosing #create{order:8}
-#stepStart.choosing #otherWays{order:9}
-#stepStart.choosing #seedImportAdvanced{order:10}
 .choiceLabel{margin:18px 0 2px;color:var(--hp-muted);font-size:13px;font-weight:600;text-align:center}
 #guestChoice p{margin:2px 0 8px;text-align:center;font-size:13px}
 .acctChevron{flex:none;color:var(--hp-muted);font-size:22px;line-height:1}
@@ -238,6 +228,34 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 .setupSteps li{flex:1;text-align:center;font-size:12px;color:var(--hp-muted);border:1px solid var(--hp-border);border-radius:999px;padding:6px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .setupSteps li.on{background:var(--hp-bg);color:var(--hp-on-bg);border-color:transparent;font-weight:600}
 .setupSteps li.done{opacity:.65}
+/* Keep visual order and keyboard order identical. */
+#stepStart #accountSwitch:empty,#stepStart #startHint:empty{display:none}
+#stepStart #accountSwitch .acctName{white-space:normal;overflow-wrap:anywhere}
+#stepStart #accountSwitch .acctRow[data-directory-show-all]{background:var(--hp-surface2)}
+#stepStart button,#stepStart summary{touch-action:manipulation}
+#stepStart #justUseHere{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='5' y='2' width='14' height='20' rx='3'/%3E%3Cpath d='M10 18h4M8 10l3 3 5-6'/%3E%3C/svg%3E")}
+#stepStart #accountSwitch{max-height:clamp(160px,36dvh,300px);overflow:auto;margin:6px 0 12px}
+#stepStart #accountSwitch:has(.acctRow:nth-child(4)){border-bottom:1px solid var(--hp-border)}
+#stepStart #accountSwitch .acctFid{opacity:1;white-space:normal}
+#stepStart #accountSwitch .secondary .acctFid{color:var(--hp-muted)}
+#stepStart #accountSwitch button{margin:0 0 8px}
+#stepStart :is(#create,#walletDoor,#unlock,#seedPhraseDoor,#justUseHere),#otherWays>summary{
+ display:flex;align-items:center;gap:12px;min-height:54px;padding:14px 16px;border-radius:14px;
+ text-align:left;font-weight:600;line-height:1.35;margin:5px 0}
+#stepStart :is(#create,#walletDoor,#unlock,#seedPhraseDoor,#justUseHere)::before{
+ content:"";flex:none;width:22px;height:22px;background:currentColor;mask:var(--glyph) center/contain no-repeat}
+#stepStart #walletDoor{border:1px solid var(--hp-border);background:var(--hp-surface2);color:var(--hp-fg)}
+#stepStart #walletDoorNote,#stepStart #guestChoice p,#stepStart #seedPhraseDoorNote{text-align:left;margin:2px 4px 10px;line-height:1.4}
+#stepStart #otherWays>summary{list-style:none;justify-content:space-between;padding-inline:4px;border-top:1px solid var(--hp-border);border-radius:0;margin:12px 0 0!important;color:var(--hp-bg)}
+#otherWays>summary::-webkit-details-marker{display:none}
+#otherWays>summary:after{content:"+";font-size:21px}
+#otherWays[open]>summary:after{content:"−"}
+#stepStart button:focus-visible,#stepStart summary:focus-visible{outline:3px solid var(--hp-bg);outline-offset:-3px}
+#stepStart button:not(.secondary,.quiet):focus-visible{outline-color:var(--hp-on-bg)}
+#stepStart #seedPhraseDoor{border:1px solid var(--hp-border)}
+#stepStart #create{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M2 21v-2a7 6 0 0 1 13-3M19 10v10m-5-5h10'/%3E%3C/svg%3E")}
+#stepStart #walletDoor{--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M21 11V7H5a2 2 0 0 1 0-4h13v4M3 5v14q0 2 2 2h16v-5M22 11h-5a2.5 2.5 0 0 0 0 5h5Z'/%3E%3C/svg%3E")}
+#stepStart :is(#unlock,#seedPhraseDoor){--glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='7' cy='12' r='5'/%3E%3Cpath d='M12 12h10v4m-5-4v4'/%3E%3C/svg%3E")}
 </style></head><body>
 <div class="brand"><img class="mark-light" src="/logo.svg" alt=""><img class="mark-dark" src="/logo-inverse.svg" alt=""><span>Powered by Hyperpass</span></div>
 <img id="appIcon" class="appbrand" alt="">
@@ -251,12 +269,9 @@ button.quiet:hover{background:var(--hp-surface2);filter:none}
 <p id="ftueNote">Powered by Hyperpass. Your passkey unlocks your encrypted backup.</p>
 <div id="accountSwitch"></div>
 <button id="create">Create my Hypersnap ID</button>
+<button id="walletDoor" class="secondary" aria-describedby="walletDoorNote">Use my wallet</button>
+<p id="walletDoorNote">Temporary access via MetaMask or WalletConnect.</p>
 <button id="unlock" class="secondary">Use my Hypersnap ID</button>
-<div id="guestChoice" style="display:none"><p class="choiceLabel">Not your device?</p><button id="justUseHere" class="secondary">Use a guest pass instead</button><p>Approve from another device. This device gets temporary permission only.</p></div>
-<button id="seedPhraseDoor" class="quiet">Use a seed phrase</button>
-<p id="seedPhraseDoorNote">For an existing Farcaster or Hypersnap ID. We show the account before saving anything.</p>
-<button id="walletDoor" class="quiet">Use my wallet</button>
-<p id="walletDoorNote">MetaMask or WalletConnect approves temporary permission for this app. No passkey needed.</p>
 <p id="startHint" role="alert" aria-live="polite"></p>
 <p id="iosHint" style="display:none">On iPhone, passkeys may not work inside the X app.
 <a href="/auth.html" target="_blank" style="color:var(--hp-bg)">Open this page in Safari</a>
@@ -268,6 +283,9 @@ and unlock there, or use your recovery code below.</p>
 </div>
 
 <details id="otherWays"><summary style="cursor:pointer;margin:14px 0">Can't use your passkey here?</summary>
+<div id="guestChoice" style="display:none"><button id="justUseHere" class="secondary">Approve on another device</button><p>Give this device temporary access.</p></div>
+<button id="seedPhraseDoor" class="quiet">Use a seed phrase</button>
+<p id="seedPhraseDoorNote">Only for an existing ID. Check the site address before entering a phrase.</p>
 <p id="otherWaysIntro">Approve from another device or your wallet. This device gets temporary permission only; your account stays where it is.</p>
 <button id="haveElsewhere">Use a guest pass instead</button>
 <button id="haveWallet" class="secondary">Approve with my wallet instead</button>
@@ -1292,7 +1310,7 @@ window.addEventListener("message", e => {
 });
 let sdkStage = null; // consent | passkey | account-options
 let pairingRecovery = false; // approving device recovering same ID first
-let walletEligibleNow = false;
+
 // Create intent: prompt:"create_account" from the app, or the
 // switcher's Create a new ID. Never silently reuse an existing
 // passkey/FID for it; the user explicitly creates a separate ID
@@ -3395,21 +3413,12 @@ function showStep() {
   const creating = wantsCreate() && !createdInFlow;
   const choosing = selectChooser && !selectChooserDone;
   const choosingAny = choosing || switchChooser;
-  // Two doors only. Intent decides hierarchy: create intent and
-  // first run lead with Create; sign-in leads with the existing
-  // account. Recovery and bringing an ID from another device are
-  // one collapsed Other ways path, never extra chooser buttons.
-  // select_account means the user already said "I have an ID"
-  // (template FTUE) or tapped sign-in: do not re-ask Create vs
-  // existing. Park Create inside collapsed Other ways as the
-  // escape hatch; switch_account keeps it visible as a door.
   const createBtn = $("create"), otherWays = $("otherWays");
-  // Existing-account and app-connect intents lead with the
-  // account the user came to use; Create is an other-ways
-  // escape there, never a competing door. It stays visible
-  // only for first-run, explicit create, and switch chooser.
-  const createCollapsed = choosing ||
-    (known && !creating && !switchChooser);
+  const savedRows = accounts.length || rememberedWalletAccounts().length || rememberedIdentities().length;
+  const returning = known || savedRows;
+  const createCollapsed = !creating && !!returning;
+  const firstVisit = !returning && !creating && !pairingRecovery &&
+    stage === "stepStart" && sdkStage !== "passkey" && sdkReq?.type === "identity.read";
   if (createCollapsed) {
     if (createBtn.parentNode !== otherWays)
       otherWays.insertBefore(createBtn,
@@ -3437,8 +3446,7 @@ function showStep() {
   // a separate Pick passkey button would duplicate them. With no
   // known account, Use existing opens the passkey picker.
   $("unlock").style.display =
-    choosingAny && (accounts.length ||
-      rememberedWalletAccounts().length) ? "none" : "block";
+    choosingAny && savedRows ? "none" : "flex";
   $("unlock").textContent = pairingRecovery ? "Try synced passkey again"
     : choosing ? "Use my passkey"
     : creating || !known || otherKnown
@@ -3446,9 +3454,14 @@ function showStep() {
   $("unlock").className =
     (known && !creating) || (choosingAny && !accounts.length)
       ? "" : "secondary";
+  if (firstVisit) {
+    createBtn.textContent = "Create a Hypersnap ID";
+    $("unlock").textContent = "Sign in with a passkey";
+    $("unlock").className = "secondary";
+  }
   $("otherWays").style.display = sdkStage === "passkey" ? "none" : "";
-  $("otherWays").querySelector("summary").textContent = choosingAny
-    ? "Create or recover an account"
+  $("otherWays").querySelector("summary").textContent = choosingAny || firstVisit
+    ? "More sign-in options"
     : createCollapsed ? "Other ways in"
     : "Can't use your passkey here?";
   $("otherWays").querySelector("summary").style.display =
@@ -3456,10 +3469,7 @@ function showStep() {
   const deviceChoice = choosingAny && !pairingRecovery &&
     sdkStage !== "passkey";
   $("guestChoice").style.display = deviceChoice ? "" : "none";
-  // Seed import is an existing-ID door, not first-time create
-  // clutter: visible beside Use existing / device choice, hidden
-  // only when the user explicitly chose Create or is approving a
-  // pairing for a specific ID.
+  // Keep seed import in the disclosure and out of ID-specific approval.
   const seedDoor = !creating && !pairingRecovery &&
     sdkStage !== "passkey" && stage === "stepStart" &&
     (choosingAny || !known);
@@ -3470,9 +3480,8 @@ function showStep() {
   const walletEligible = !creating && !pairingRecovery &&
     sdkStage !== "passkey" && sdkReq &&
     sdkReq.type === "identity.read";
-  walletEligibleNow = !!walletEligible;
   const walletDoor = walletEligible && stage === "stepStart" &&
-    (choosingAny || !known) && !$("otherWays").open;
+    (choosingAny || !known);
   $("walletDoor").style.display = walletDoor ? "" : "none";
   $("walletDoorNote").style.display = walletDoor ? "" : "none";
   $("walletDoor").textContent = rememberedWalletAccounts().length
@@ -3482,15 +3491,15 @@ function showStep() {
   // Can't-use-passkey and on the waiting receiver panel, so a user
   // who started device pass is never stuck sharing a link when the
   // wallet is right here. Same eligibility as the chooser door.
-  $("haveWallet").style.display = walletEligible ? "" : "none";
-  $("haveWalletNote").style.display = walletEligible ? "" : "none";
+  $("haveWallet").style.display = walletEligible && !walletDoor ? "" : "none";
+  $("haveWalletNote").style.display = walletEligible && !walletDoor ? "" : "none";
   $("devicePassWallet").style.display = walletEligible ? "" : "none";
   $("devicePassWalletNote").style.display = walletEligible ? "" : "none";
   $("seedImportAdvanced").style.display = seedDoor ? "" : "none";
   $("haveElsewhere").style.display =
     pairingRecovery || deviceChoice ? "none" : "";
   $("otherWaysIntro").style.display =
-    pairingRecovery || deviceChoice ? "none" : "";
+    pairingRecovery || deviceChoice || firstVisit ? "none" : "";
   $("recoverAccount").querySelector("summary").textContent = pairingRecovery
     ? "Choose how to open your encrypted backup"
     : "Recover your account instead";
@@ -3636,7 +3645,7 @@ function showStep() {
       : sdkStage === "passkey"
       ? "Confirm with your passkey to continue to " + appName + "."
       : choosing
-      ? (accounts.length || rememberedWalletAccounts().length
+      ? (savedRows
         ? "Tap an account to continue."
         : "Use your passkey on this device, or approve a guest pass from another device.")
       : appName + " wants to sign you in with your Hypersnap ID " +
@@ -3650,7 +3659,7 @@ function showStep() {
       : session && session.fid ? "Your Hypersnap ID"
       : hasBundle ? "Welcome back" : "Sign into Hypersnap";
     $("authIntro").textContent = choosingAny
-      ? (accounts.length || rememberedWalletAccounts().length
+      ? (savedRows
         ? "Tap an account to continue."
         : "Use your passkey on this device, or approve a guest pass from another device.")
       : creating
@@ -3667,6 +3676,7 @@ function showStep() {
       ? "Unlock to continue."
       : "Create or use your Hypersnap ID.";
   }
+  if (firstVisit) $("authIntro").textContent = "Create an ID with a passkey, or use an existing ID.";
   if (stage === "stepBackup") renderBackupStep();
   if (stage === "stepAdopt") $("noPrf").style.display = "none";
   $("startHint").textContent = "";
@@ -3675,7 +3685,7 @@ function showStep() {
   // asks the device question; repeating permission copy there was
   // three paragraphs saying the same thing (Banny screenshot).
   $("eduLine").style.display =
-    !pairingRecovery && !choosingAny && stage !== "stepAdopt" &&
+    !firstVisit && !pairingRecovery && !choosingAny && stage !== "stepAdopt" &&
     (stage === "stepStart" || sdkStage === "consent") ? "" : "none";
   // One signed-in statement max: statusLine, and not in the
   // chooser (account rows say it) or create intent (intro says it).
@@ -5228,9 +5238,7 @@ function renderAccountSwitch() {
     // No profile URL in the chooser row: a long address is noise,
     // unrecognizable, and overflowed the row. Name + FID + access
     // level identify the account; the link lives in Settings.
-    const idKind = a.fid && Number(a.fid) < 4294967296
-      ? "Farcaster ID" : "Hypersnap ID";
-    fd.textContent = (a.fid ? "FID " + a.fid + " · " + idKind
+    fd.textContent = (a.fid ? "FID " + a.fid
         : "Not registered yet") +
       (isWallet ? " · Wallet guest pass" +
         (!a.expiresAt || a.expiresAt <= Date.now()
@@ -5293,7 +5301,7 @@ function renderAccountSwitch() {
   const sn = document.createElement("span"); sn.className = "acctName";
   sn.textContent = "Show all my IDs";
   const sf = document.createElement("span"); sf.className = "acctFid";
-  sf.textContent = "Use any synced passkey · private directory";
+  sf.textContent = "Find IDs saved with a synced passkey.";
   sm.append(sn, sf); showAll.append(sm);
   showAll.onclick = async () => {
     showAll.disabled = true;
@@ -5548,14 +5556,6 @@ $("haveWallet").onclick = () => {
   $("otherWays").open = false;
   startWalletGuestPass();
 };
-$("otherWays").addEventListener("toggle", () => {
-  // One wallet door at a time: expanded Can't-use-passkey shows
-  // Approve with my wallet instead, so the chooser Use my wallet
-  // door hides until it closes. No duplicate doors on one screen.
-  const show = walletEligibleNow && !$("otherWays").open;
-  $("walletDoor").style.display = show ? "" : "none";
-  $("walletDoorNote").style.display = show ? "" : "none";
-});
 $("devicePassWallet").onclick = async () => {
   // Switching approvers cancels the pending device pass: stop the
   // poll loop and delete its pending signer so no orphan guest
@@ -5577,6 +5577,7 @@ $("seedImportCancelTop").onclick = () => {
   $("seedImportNote").textContent =
     "Import cancelled. Nothing was saved.";
   $("seedImportAdvanced").open = false;
+  $("otherWays").open = true;
   $("seedPhraseDoor").focus();
   $("seedPhraseDoor").scrollIntoView({ behavior: "smooth",
     block: "center" });

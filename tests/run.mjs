@@ -654,8 +654,7 @@ const ftueDoors = await page.evaluate(() => ({
 }));
 check("FTUE two doors, passkey-help collapsed",
   JSON.stringify(ftueDoors.visibleButtons) ===
-    JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-      "Use a seed phrase"]) &&
+    JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
   ftueDoors.createPrimary && ftueDoors.unlockSecondary &&
   !ftueDoors.otherWaysOpen && !ftueDoors.duplicateDoors.length,
   JSON.stringify(ftueDoors));
@@ -676,8 +675,7 @@ check("FTUE two doors, passkey-help collapsed",
   }));
   check("mobile FTUE two doors + collapsed passkey help",
     JSON.stringify(mobile.visibleButtons) ===
-      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-        "Use a seed phrase"]) &&
+      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]) &&
     !mobile.otherWaysOpen && mobile.summary === "Can't use your passkey here?",
     JSON.stringify(mobile));
   await pM.screenshot({ path: process.env.HOME +
@@ -1073,14 +1071,11 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("chooser other account selectable row with name",
     ch.rows.some(r => r.includes("Kevin") && r.includes("FID 4163")));
   check("chooser Create quiet secondary, never primary in sign-in",
-    ch.createVisible && ch.createSecondary);
-  check("chooser rows + Create + guest, Other ways collapsed",
+    !ch.createVisible && ch.createSecondary);
+  check("chooser rows alone, alternatives collapsed",
     !ch.unlockVisible && !ch.otherWaysOpen && !ch.duplicateDoors.length &&
-    ch.visibleButtons.length === 6 &&
-    ch.visibleButtons[2].startsWith("Show all my IDs") &&
-    ch.visibleButtons[3] === "Create a new ID" &&
-    ch.visibleButtons[4] === "Use a guest pass instead" &&
-    ch.visibleButtons[5] === "Use a seed phrase",
+    ch.visibleButtons.length === 3 &&
+    ch.visibleButtons[2].startsWith("Show all my IDs"),
     JSON.stringify(ch.visibleButtons));
   check("chooser one signed-in statement (status hidden)",
     ch.statusHidden && ch.headline === "Choose an account");
@@ -1161,8 +1156,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   pS.on("pageerror", e => { console.log("PAGEERROR", e.message); failures++; });
   await pS.goto(base + "/auth");
   await pS.waitForTimeout(600);
-  // I have an ID with no known account: one primary passkey door,
-  // Create hidden in Other ways, no Create/Use-existing question.
+  // New device without a saved identity: show all common paths.
   await pS.evaluate(() => {
     selectChooser = true; selectChooserDone = false;
     sdkReq = { type: "identity.read", prompt: "select_account",
@@ -1180,19 +1174,14 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     unlockPrimary: !document.getElementById("unlock").classList.contains("secondary"),
     createInOtherWays: document.getElementById("create").parentNode.id === "otherWays",
     otherWaysOpen: document.getElementById("otherWays").open,
-    choiceText: document.getElementById("authIntro").textContent ===
-        "Use your passkey on this device, or approve a guest pass from another device." &&
+    choiceText: /Create an ID with a passkey/.test(document.getElementById("authIntro").textContent) &&
       document.getElementById("eduLine").offsetParent === null &&
-      document.getElementById("ftueNote").offsetParent === null &&
-      /Not your device\?/ && /temporary permission only/.test(
-      document.getElementById("guestChoice").textContent) &&
-      !/scoped, expiring permission/.test(document.body.innerText),
+      document.getElementById("ftueNote").offsetParent === null,
     headline: document.getElementById("authHeadline").textContent }));
-  check("I have an ID, no known account: my device vs guest choice",
+  check("No known account: create, wallet or passkey",
     JSON.stringify(ih2.visibleButtons) ===
-      JSON.stringify(["Use my passkey", "Use a guest pass instead",
-        "Use my wallet", "Use a seed phrase"]) &&
-    ih2.unlockPrimary && ih2.createInOtherWays && !ih2.otherWaysOpen &&
+      JSON.stringify(["Create a Hypersnap ID", "Use my wallet", "Sign in with a passkey"]) &&
+    !ih2.unlockPrimary && !ih2.createInOtherWays && !ih2.otherWaysOpen &&
     ih2.headline === "Continue to Banny Fan Club" && ih2.choiceText,
     JSON.stringify(ih2));
   await pS.screenshot({ path: process.env.HOME +
@@ -1211,8 +1200,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("signed-out leads with Create, no chooser rows",
     so.createPrimary && so.rows === 0 && !so.otherWaysOpen &&
     JSON.stringify(so.visibleButtons) ===
-      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID",
-        "Use a seed phrase"]),
+      JSON.stringify(["Create my Hypersnap ID", "Use my Hypersnap ID"]),
     JSON.stringify(so));
   await ctxS.close();
 }

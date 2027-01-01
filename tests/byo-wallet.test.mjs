@@ -649,11 +649,10 @@ fs.mkdirSync(shotDir, { recursive: true });
     [...document.querySelectorAll("#stepStart button")]
       .filter(b => b.offsetParent !== null)
       .map(b => b.textContent.trim()));
-  check("unified chooser has passkey/guest/seed/wallet doors",
-    doors.includes("Use my passkey") &&
-    doors.includes("Use a guest pass instead") &&
-    doors.includes("Use a seed phrase") &&
-    doors.includes("Use my wallet"), doors.join(" | "));
+  check("new device shows create, wallet and passkey only",
+    JSON.stringify(doors) === JSON.stringify([
+      "Create a Hypersnap ID", "Use my wallet", "Sign in with a passkey"
+    ]), doors.join(" | "));
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(shotDir,
     "byo-unified-chooser-mobile.png") });
@@ -794,25 +793,19 @@ fs.mkdirSync(shotDir, { recursive: true });
   await frame.waitForSelector("#walletDoor", { timeout: 10000 });
   await frame.click("#otherWays summary");
   const bring = await frame.evaluate(() => ({
-    devicePrimary: document.getElementById("justUseHere")
-      .offsetParent !== null,
-    wallet: document.getElementById("haveWallet").offsetParent !== null,
-    walletSecondary: document.getElementById("haveWallet")
-      .classList.contains("secondary"),
-    walletText: document.getElementById("haveWallet").textContent.trim(),
-    note: document.getElementById("haveWalletNote").textContent,
+    device: document.getElementById("justUseHere").offsetParent !== null,
+    wallet: document.getElementById("walletDoor").offsetParent !== null,
+    duplicate: document.getElementById("haveWallet").offsetParent !== null,
+    seed: document.getElementById("seedPhraseDoor").offsetParent !== null,
     recoverClosed: !document.getElementById("recoverAccount").open,
   }));
-  check("can't-use-passkey: device primary, wallet second approver",
-    bring.devicePrimary && bring.wallet && bring.walletSecondary &&
-    bring.walletText === "Approve with my wallet instead" &&
-    /temporary permission/.test(bring.note) &&
-    /No passkey needed/.test(bring.note) &&
+  check("disclosure adds guest and seed access with one stable wallet action",
+    bring.device && bring.wallet && !bring.duplicate && bring.seed &&
     bring.recoverClosed, JSON.stringify(bring));
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(shotDir,
     "byo-bring-wallet-mobile.png") });
-  await frame.click("#haveWallet");
+  await frame.click("#walletDoor");
   await page.waitForSelector("#hp-byo-w0", { timeout: 10000 });
   await page.click("#hp-byo-w0");
   await page.waitForSelector("#hp-byo-allow", { timeout: 10000 });
@@ -855,6 +848,7 @@ fs.mkdirSync(shotDir, { recursive: true });
     { timeout: 10000 });
   const frames = page.frames().filter(f => f !== page.mainFrame());
   const frame = frames[frames.length - 1];
+  await frame.click("#otherWays summary");
   await frame.waitForSelector("#justUseHere", { timeout: 10000 });
   await frame.click("#justUseHere");
   await frame.waitForFunction(() =>
