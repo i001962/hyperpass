@@ -25,7 +25,7 @@ account's access.
 | switch-account | Switch account from home/settings/consent | Choose an account | Continue as <active account> row | Other rows, Show all my IDs, Create a new ID, guest pass, seed; recovery collapsed | Signed-in + sign-in competing primaries | Chosen account active; app request resumes |
 | app-connect | SDK identity.read, known account, grant missing/expired | Continue to <app> | Account row / unlock, then Allow | Other ways in collapsed (create, guest, wallet, recovery) | Create door, seed/wallet doors beside primary | Consent → signed result to app |
 | app-passkey | Custody step-up inside app request | Authorize this device and browser | Passkey prompt | Cancel/close only | Create, other ways, seed, wallet, chooser | Returns to consent/request |
-| app-consent | Scopes ask (new, wider, signer renewal) | Continue to <app> | Allow / Allow selected / Continue | Scope checkboxes (granted locked "Already allowed"), duration, Not you? switch quiet, Cancel | Create, recovery, settings, post/comment actions | Signed result; covered scopes silent next time |
+| app-consent | Scopes ask (new, wider, signer renewal) | Continue to <app> | Allow / Allow selected / Continue | Scope checkboxes (granted locked "Already allowed"), duration, Cancel | Account switch, create, recovery, settings, post/comment actions | Signed result; covered scopes silent next time |
 | silent-grant | Covered live grant + signer | (no screen) | (none) | — | Any consent/chooser/passkey re-ask | Identity/signing returns to app silently |
 | setup-release | setupAppKey release; account known or not | Set up your <label>? | No ID: profile-first Create; known locked: Unlock; item ready: Approve | Wrong account? collapsed (accounts, create-new escape); copy/paste/import collapsed under Use existing item | Create beside Unlock; account list/search before Wrong account | Sealed result + meta, Return to app |
 | setup-delegate | setupAppKey delegate | Allow <app> to <verb>? / Set up your <label>? | Unlock, then Allow | Scope/duration choices; wallet approve secondary; Wrong account? collapsed | Create beside Unlock; full-key release copy | Scoped grant result; renew/remove in Connected apps & devices |
@@ -59,3 +59,10 @@ primary, Wrong account? collapsed, and no Create text visible
 anywhere in the sheet.
 
 Scoped consent with `actingFor.mode:"agent"` leads with author, selected/authenticated sponsor, and operator, treats requested sponsor names as context not proof, and says it will not publish as the sponsor; `self` says publish for me. See [acting-for.md](acting-for.md).
+
+SDK permission consent stays bound to the selected account. To use another
+ID, cancel and start the explicit account chooser from the app. A signer is
+bound to its proven caller origin and custody. A different origin or browser
+can require a new signer even for the same app name. Never reuse an origin's
+signer or grant for an unverified domain alias. Covered live signers at the
+same proven origin are reused, including after an app-name change.

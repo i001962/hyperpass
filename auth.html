@@ -2510,7 +2510,9 @@ function askScopeConsent(app, scopes, labels, reason, locked) {
       dur.appendChild(note); box.appendChild(dur);
     }
     const yes = $("confirmYes"), no = $("confirmNo"), sw = $("confirmSwitch");
-    sw.style.display = ""; sw.textContent = "Not you? Use a different Hypersnap ID";
+    // Consent is bound to the account that started this request. Switching
+    // identities belongs in the explicit account chooser, before consent.
+    sw.style.display = "none"; sw.onclick = null;
     const sync = () => {
       const n = newChecks.filter(c => c.cb.checked).length;
       yes.textContent = !scopes.length || !newChecks.length ? "Continue"
@@ -2531,7 +2533,6 @@ function askScopeConsent(app, scopes, labels, reason, locked) {
     };
     yes.onclick = () => done({ scopes: checks.filter(c => c.cb.checked).map(c => c.scope), days: chosenDays });
     no.onclick = () => done(null);
-    sw.onclick = () => done("switch");
   });
 }
 let helloWaited = false;

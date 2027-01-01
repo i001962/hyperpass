@@ -11,7 +11,7 @@
   // Deployment preflight checks the fetched page. Browser navigation is
   // a separate request and still requires a trusted signer origin.
   // A signed manifest supplements the SDK pin. It cannot replace it.
-  let authHash = "ef663f4e01c575201f5af7ea98dc4337f0ea080fd2f0aaf362941df91c346cb2";
+  let authHash = "09862a92d4c6063e177d32497c9385d5986c8cc930a62ad23130a755ebdad3b6";
   let authVerified = null;
   // Sandboxed embed (e.g. a console preview: site pages get
   // CSP `sandbox` with no allow-same-origin, so this document has

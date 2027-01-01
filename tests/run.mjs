@@ -2664,6 +2664,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
     const out = {
       text: document.getElementById("confirmText").textContent,
       checks: document.querySelectorAll("#confirmScopes input").length,
+      switchVisible: getComputedStyle(document.getElementById("confirmSwitch")).display !== "none",
       yes: document.getElementById("confirmYes").textContent };
     document.getElementById("confirmYes").click();
     out.result = await window.__renewal;
@@ -2672,7 +2673,7 @@ check("storage keys sane", keys.length > 0, keys.join(",").slice(0, 160));
   check("renewal screen: reason, no checkboxes, Continue not Allow",
     renewal.text.includes("still allowed") &&
     renewal.text.includes("Nothing new is being allowed") &&
-    renewal.checks === 0 && renewal.yes === "Continue" &&
+    renewal.checks === 0 && !renewal.switchVisible && renewal.yes === "Continue" &&
     renewal.result && renewal.result.scopes.length === 0,
     JSON.stringify(renewal));
   // One new scope beside granted: reason names it, granted locked.

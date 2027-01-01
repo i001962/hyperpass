@@ -1,12 +1,12 @@
 {
   "format": 2,
   "alg": "Ed25519",
-  "version": "v2026.12.28-2125",
-  "issued": "2026-12-29T05:24:08.935Z",
+  "version": "dev",
+  "issued": "2027-01-01T06:31:51.511Z",
   "files": {
-    "auth.html": "sha256:ef663f4e01c575201f5af7ea98dc4337f0ea080fd2f0aaf362941df91c346cb2",
+    "auth.html": "sha256:09862a92d4c6063e177d32497c9385d5986c8cc930a62ad23130a755ebdad3b6",
     "confirm-export.html": "sha256:93a41629b02d95cd2396ddf7775734b71f55db2d4496f902bbaaf087b45e7bd8",
-    "hyperpass.js": "sha256:7f73b5fee4760d20c8c5de105c27d14140cf2a8e994300654e843e7306e85c5b",
+    "hyperpass.js": "sha256:cd7ef115cfa0d370dae37a31d8fbba384433a283beeb88ca43a86c41a57ab11c",
     "auth-crypto.js": "sha256:d9943feb35ad9888d5b773ca6e5beaeda4274069d93777aa8b28e17c02059dea",
     "account-backup.js": "sha256:533e8b847a0496e5b7270ec72b1bb42c118fff54ded77c63c6139ac600140edf",
     "hypersnap.js": "sha256:1d7e06dc90b0fb305746a03bab4959033c064a8b7316a17cbedd276baee8f881",
