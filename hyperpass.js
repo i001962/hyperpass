@@ -855,7 +855,9 @@
         !e.key.startsWith("hyperpass-byo-session:") &&
         !e.key.startsWith("hyperpass-disconnected:"))) return;
     const before = memoryIdentity && String(memoryIdentity.fid);
-    memoryAt = 0;
+    // A peer may have just removed the shared session. Never let this
+    // tab re-persist its old identity with a fresh timestamp.
+    memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
     const after = reconcileIdentity();
     if (before !== (after && String(after.fid))) emitChange();
   });
@@ -1845,15 +1847,13 @@
       // auto-connect or a stale jar from another tab.
       memoryIdentity = null; memoryOrigin = null; memoryAt = 0;
       try {
-        localStorage.removeItem(SESSION_KEY);
-        for (const walletApp of walletApps) {
-          localStorage.removeItem(
-            "hyperpass-byo-session:" + walletApp);
+        // Mark first so a peer reading between removals sees the intent.
+        for (const walletApp of walletApps)
           writeDisconnect(walletApp,
             (wallets.find(w => w.app === walletApp) || sess || {}).fid);
-        }
-        if (app && !walletApps.includes(app))
-          writeDisconnect(app, sess && sess.fid);
+        localStorage.removeItem(SESSION_KEY);
+        for (const walletApp of walletApps)
+          localStorage.removeItem("hyperpass-byo-session:" + walletApp);
       } catch (e) {}
       emitChange();
       // BYO cleanup (pending signer delete) runs in the background
